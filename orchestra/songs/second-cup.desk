@@ -1,5 +1,5 @@
 steady 0.24
-mix cello.cello 2 -5
+mix cello.cello 6 -5
 mix keys 9 -3
 mix left 8 -3
 mix horn 2 -8
@@ -13,6 +13,5 @@ ride 200.5 -3
 ride 203 -5
 ride 206.3 -34
 mix flute.flute 7
-mix cello.cello 4
 mix basses.bass -4.5
 mix clar.clarinet 7.5

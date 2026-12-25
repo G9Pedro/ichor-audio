@@ -3,7 +3,7 @@ mix fiddle 5 -5
 mix flute 4 -5
 mix clar 4 -5
 mix keys 2 -4
-mix keys.piano.felt 6 -3
+mix keys.piano.felt 8 -3
 mix left.piano.felt 5 -3
 mix violas 3 -5
 mix first 1
@@ -12,5 +12,4 @@ mix side.snare 2
 mix horns.horn -2
 mix flute.flute 6.5
 mix basses.bass -2
-mix keys.piano.felt 2
 mix second.violin.pluck -2.5
