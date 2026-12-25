@@ -72,6 +72,7 @@ pub fn read_song(text: str) -> Song {
         chords: []
         marks: []
         cues: []
+        happenings: []
         notes: []
         remarks: []
     }

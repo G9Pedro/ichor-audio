@@ -2,8 +2,8 @@
 namespace ichor
 
 /// The lines of a desk that make sense as a flag: those that need no part above them.
-priv const FLAGS: [str; 12] = [
-    "hall", "tone", "equaliser", "mix", "together", "ringing", "moving", "loudness", "shine", "steady", "early", "tail"
+priv const FLAGS: [str; 13] = [
+    "hall", "tone", "equaliser", "mix", "together", "ringing", "moving", "loudness", "shine", "steady", "early", "tail", "sound"
 ]
 
 /// What was typed after the name of a command.

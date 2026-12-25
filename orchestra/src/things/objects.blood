@@ -1,0 +1,213 @@
+/// Things that are not instruments: a crate, a sheet of steel, a pane of glass, a drum as wide as a door.
+///
+/// Anything solid shakes in shapes of its own, and which ones follows from what it is made of and how large it is. A thing here is that
+/// list of shapes. What is done to it is worked out with it, force by force: struck by something with a weight and a hardness
+/// (`Object.struck`), or rubbed by something that sticks and slips (`Object.rubbed`). Nothing is recorded, played backwards or
+/// swept by a filter.
+namespace orchestra
+
+/// What a thing is made of: weight (kg/m3), how fast a push runs through it (m/s), and the share of its motion it loses every radian.
+@derive(Copy)
+pub struct Stuff { pub heavy: f32, pub quick: f32, pub loss: f32 }
+/// Handbook numbers. The losses are of things as they lie about, touching something, not of samples hung on threads.
+pub const STUFFS: [(str, Stuff); 6] = [
+    ("steel", Stuff { heavy: 7850.0, quick: 5200.0, loss: 0.0012 }), ("bronze", Stuff { heavy: 8700.0, quick: 3700.0, loss: 0.0010 })
+    ("glass", Stuff { heavy: 2500.0, quick: 5400.0, loss: 0.0045 }), ("stone", Stuff { heavy: 2600.0, quick: 4300.0, loss: 0.012 })
+    ("oak", Stuff { heavy: 700.0, quick: 3900.0, loss: 0.022 }), ("pine", Stuff { heavy: 450.0, quick: 4600.0, loss: 0.018 })
+]
+/// The stuff of that name.
+pub fn stuff_of(name: str) -> Option<Stuff> { for (n, s) in STUFFS { if n == name { return .Some(s) } }; .None }
+
+/// One shape a thing shakes in: its pitch, how long it lasts, how easily it is moved where it is touched (one over the square root of
+/// kilograms), how much of it reaches the air, and to which side.
+@derive(Copy)
+pub struct Shape { pub f: f32, pub long: f32, pub give: f32, pub out: f32, pub side: f32 }
+/// A solid thing.
+pub struct Object { pub shapes: Vec<Shape> }
+
+/// How well something `wide` metres across sends out a pitch: air slips round it when the wave is longer than it is.
+fn sends_out(f: f32, wide: f32) -> f32 { let x = f * wide / 110.0; x * x / (1.0 + x * x) }
+
+/// A plate `a` by `b` metres and `thick`, touched at a random place away from its middle. `most` shapes at the most.
+pub fn plate_of(s: Stuff, a: f32, b: f32, thick: f32, most: u64, seed: u32) -> Object {
+    let k = Luck { s: seed * 7919u32 + 77u32 }
+    let _ = k.next(); let _ = k.next()
+    let (x, y) = (0.5 + 0.33 * k.next(), 0.5 + 0.33 * k.next())
+    let grip = 2.0 / std.f32.sqrt(s.heavy * a * b * thick)
+    let shapes: Vec<Shape> = []
+    for m in 0..40u32 { for n in 0..40u32 {
+        if m + n < 2 { continue }
+        // free edges sit a little lower than the round numbers of a held plate
+        let (p, q) = (std.num.max(m.to_f32() - 0.35, 0.0) / a, std.num.max(n.to_f32() - 0.35, 0.0) / b)
+        let f = 0.453 * s.quick * thick * (p * p + q * q) * (1.0 + 0.02 * k.next())
+        if f < 40.0 || f > 15000.0 { continue }
+        let here = std.f32.cos(PI * m.to_f32() * x) * std.f32.cos(PI * n.to_f32() * y)
+        shapes.push(Shape { f, long: 2.2 / (s.loss * f + 0.4), give: grip * here, out: sends_out(f, std.num.min(a, b)), side: 0.5 + 0.35 * k.next() })
+    } }
+    shapes.sort_by(|p, q| if p.f < q.f { std.Ordering.Less } else if p.f > q.f { std.Ordering.Greater } else { std.Ordering.Equal })
+    if shapes.len() > most { shapes.truncate(most) }
+    Object { shapes }
+}
+/// Six boards round some air. The air has a note too, and boards that are nailed together do not ring for long.
+pub fn crate_of(s: Stuff, wide: f32, thick: f32, seed: u32) -> Object {
+    let out: Vec<Shape> = []
+    for i in 0..3u32 {
+        let k = 1.0 - 0.13 * i.to_f32()
+        for x in plate_of(s, wide * k, wide * (1.06 - 0.1 * i.to_f32()), thick, 26, seed + i * 31u32).shapes {
+            let y = x
+            y.long = std.num.min(x.long, 0.05 + 26.0 / (x.f + 60.0)); y.give *= 0.6; out.push(y)
+        }
+    }
+    let air = 343.0 / (2.0 * wide)
+    out.push(Shape { f: air * 0.55, long: 0.16, give: 0.5 / std.f32.sqrt(s.heavy * wide * wide * thick), out: 0.8, side: 0.5 })
+    Object { shapes: out }
+}
+/// One more thing touching the first, so that a force on one is a force on both.
+pub fn Object.with(t: Object, other: Object, share: f32) -> Object {
+    let out = [x for x in t.shapes]
+    for x in other.shapes { let y = x; y.give *= share; out.push(y) }
+    Object { shapes: out }
+}
+/// The same with everything lasting only so many times as long: a hand on it, or a floor under it.
+pub fn Object.held(t: Object, by: f32) -> Object { Object { shapes: [{ let y = x; y.long *= by; y } for x in t.shapes] } }
+
+/// A thing while it moves: for each shape how far it is out and how fast, in units that make a turn a plain rotation.
+struct Moving { shapes: Vec<Shape>, far: Vec<f32>, fast: Vec<f32>, turn: Vec<(f32, f32)>, step: f32 }
+/// Steps taken for each sample while something touches it: a hard contact is over in a few of them.
+priv const FINE: u64 = 4
+
+fn Object.moving(t: Object, each: u64) -> Moving {
+    let step = 1.0 / (RATE * each.to_f32())
+    let turn: Vec<(f32, f32)> = []
+    for s in t.shapes {
+        let (w, fade) = (TAU * s.f * step, std.f32.exp(-6.9078 * step / s.long))
+        turn.push((std.f32.cos(w) * fade, std.f32.sin(w) * fade))
+    }
+    Moving { shapes: t.shapes.clone(), far: Vec.filled(t.shapes.len(), 0.0), fast: Vec.filled(t.shapes.len(), 0.0), turn, step }
+}
+/// Lets it swing for one step.
+@inline
+fn Moving.swing(mut m: Moving) {
+    for i in 0..m.far.len() {
+        let (c, s) = m.turn[i]
+        let (x, v) = (m.far[i], m.fast[i])
+        m.far[i] = x * c + v * s; m.fast[i] = v * c - x * s
+    }
+}
+/// How fast the place that is touched moves.
+@inline
+fn Moving.speed(m: Moving) -> f32 { let v: f32 = 0.0; for i in 0..m.far.len() { v += m.shapes[i].give * m.fast[i] }; v }
+/// How far that place is from where it rests.
+@inline
+fn Moving.place(m: Moving) -> f32 { let x: f32 = 0.0; for i in 0..m.far.len() { x += m.shapes[i].give * m.far[i] / (TAU * m.shapes[i].f) }; x }
+/// Pushes it for one step.
+@inline
+fn Moving.pushed(mut m: Moving, force: f32) { for i in 0..m.far.len() { m.fast[i] += m.shapes[i].give * force * m.step } }
+/// What it gives to the air on both sides.
+@inline
+fn Moving.heard(m: Moving) -> (f32, f32) {
+    let (a, b): (f32, f32) = (0.0, 0.0)
+    for i in 0..m.far.len() { let x = m.fast[i] * m.shapes[i].out; a += x * (1.0 - m.shapes[i].side); b += x * m.shapes[i].side }
+    (a, b)
+}
+
+/// What strikes: its weight (kg), how hard its face is (N/m^1.5), and how much of the blow the face itself swallows.
+@derive(Copy)
+pub struct Striker { pub heavy: f32, pub hard: f32, pub soft: f32 = 0.2 }
+
+/// `striker` lands at `fast` metres a second. It presses in, is thrown back, and may be hit again by the thing itself on the way: how
+/// long they touch, and so how bright the sound is, comes out of that and is not asked for.
+pub fn Row.struck(mut t: Row, at: f32, thing: Object, by: Striker, fast: f32, loud: f32, side: f32) {
+    let m = thing.moving(FINE)
+    let start = frame(at)
+    let (x, v): (f32, f32) = (0.0, fast)
+    let i: u64 = 0
+    // touching, step by small step; whatever weighs something falls back within a few hundredths of a second
+    while i < 2400 {
+        for _ in 0..FINE {
+            m.swing()
+            let deep = x - m.place()
+            let force: f32 = 0.0
+            if deep > 0.0 { force = std.num.max(by.hard * deep * std.f32.sqrt(deep) * (1.0 + by.soft * (v - m.speed())), 0.0) }
+            m.pushed(force)
+            v -= force / by.heavy * m.step; x += v * m.step
+        }
+        let (a, b) = m.heard()
+        t.add(start + i, a * loud * 2.0 * (1.0 - side), 0.0); t.add(start + i, b * loud * 2.0 * side, 1.0)
+        i += 1
+        if i > 24 && x < m.place() - 0.0004 && v <= 0.0 { break }
+    }
+    t.rings_on(m, start + i, loud, side)
+}
+/// Whatever is left in it dies away by itself, each shape for as long as it can be heard.
+fn Row.rings_on(mut t: Row, m: Moving, from: u64, loud: f32, side: f32) {
+    for j in 0..m.far.len() {
+        let s = m.shapes[j]
+        let size = std.f32.sqrt(m.far[j] * m.far[j] + m.fast[j] * m.fast[j]) * s.out * loud
+        if size < 0.0000005 { continue }
+        let (w, fade) = (TAU * s.f / RATE, std.f32.exp(-6.9078 / (RATE * s.long)))
+        let (c, d) = (std.f32.cos(w) * fade, std.f32.sin(w) * fade)
+        let (x, v) = (m.far[j] * s.out * loud * 2.0, m.fast[j] * s.out * loud * 2.0)
+        let (l, r) = ((1.0 - s.side) * (1.0 - side), s.side * side)
+        let n = std.num.min(frame(s.long * std.num.clamp(std.f32.ln(size / 0.0000005) / 6.9078, 0.0, 1.6)), std.num.max(t.a.len(), from) - from)
+        for i in 0..n {
+            let y = x * c + v * d
+            v = v * c - x * d; x = y
+            t.a[from + i] += v * l; t.b[from + i] += v * r
+        }
+    }
+}
+
+/// Something drawn across a thing: for every moment how fast (m/s) and how hard it is pressed (N). `spring` is how stiffly the hand holds
+/// it (N/m); a loose hold sticks, loads and lets go, which is a creak, and a stiff one keeps a plate singing, which is a bowed cymbal.
+pub struct Rub { pub fast: Vec<(f32, f32)>, pub press: Vec<(f32, f32)>, pub spring: f32, pub heavy: f32, pub grip: f32, pub slide: f32 }
+/// Reads a line drawn through points.
+fn along(points: Vec<(f32, f32)>, x: f32) -> f32 {
+    if points.len() == 0 { return 0.0 }
+    if x <= points[0].0 { return points[0].1 }
+    for i in 1..points.len() { if x < points[i].0 { return mix(points[i - 1].1, points[i].1, (x - points[i - 1].0) / (points[i].0 - points[i - 1].0)) } }
+    points[points.len() - 1].1
+}
+/// Rubs it from `at` for `long` seconds.
+pub fn Row.rubbed(mut t: Row, at: f32, long: f32, thing: Object, r: Rub, loud: f32, side: f32) {
+    let m = thing.moving(2)
+    let start = frame(at)
+    let give: f32 = 0.0
+    for s in thing.shapes { give += s.give * s.give }
+    // what rubs has a weight of its own, and hangs on the hand by a spring
+    let ease_ = m.step * (give + 1.0 / r.heavy)
+    let (v, load): (f32, f32) = (0.0, 0.0)
+    let k = luck(at, 40.0, 61)
+    let rough: f32 = 0.0
+    let n = frame(long)
+    for i in 0..n {
+        let u = i.to_f32() / RATE
+        let (fast, press) = (along(r.fast, u), std.num.max(along(r.press, u), 0.0))
+        // no two places of a surface are equally rough
+        rough += 0.002 * (k.next() - rough)
+        let hold = press * (1.0 + 2.2 * rough)
+        for _ in 0..2u64 {
+            m.swing()
+            load += (fast - v) * r.spring * m.step
+            v += (load - 0.02 * r.spring * m.step * v) / r.heavy * m.step
+            // the force that would stop them sliding, and the most there is while they do
+            let slip = v - m.speed()
+            let need = slip / ease_
+            let force = need
+            if std.f32.abs(need) > hold * r.grip {
+                force = 0.0
+                let way: f32 = if slip > 0.0 { 1.0 } else { -1.0 }
+                for _ in 0..4u32 {
+                    let left = std.f32.abs(slip - force * ease_)
+                    let want = way * hold * (r.slide + (r.grip - r.slide) * std.f32.exp(left * -22.0))
+                    force += 0.6 * (want - force)
+                }
+                if std.f32.abs(force) > std.f32.abs(need) { force = need }
+            }
+            m.pushed(force); v -= force / r.heavy * m.step
+        }
+        let (a, b) = m.heard()
+        t.add(start + i, a * loud * 2.0 * (1.0 - side), 0.0); t.add(start + i, b * loud * 2.0 * side, 1.0)
+    }
+    t.rings_on(m, start + n, loud, side)
+}

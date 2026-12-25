@@ -1,0 +1,65 @@
+/// Something going through the air fast enough to be heard.
+///
+/// Air cannot close behind a moving stick; it peels off in turns from one side and the other, a fifth of the speed over the thickness
+/// times a second (Strouhal 1878), and each turn pushes the stick sideways, which is the sound. Its pressure grows with the cube of the
+/// speed (Curle 1955), so a swing is silent, then there, then gone, with nobody riding a fader. The rest is the plain rush of torn air
+/// above it. What comes nearer sounds higher than what leaves, because every push has less far to go than the one before.
+namespace orchestra
+
+/// How something passes: thickness (m), length (m), top speed (m/s), how near it comes (m), and how long the speed takes to build and
+/// to go again (s), counted from the moment it is nearest.
+@derive(Copy)
+pub struct Pass { pub thick: f32, pub long: f32, pub fast: f32, pub near: f32, pub before: f32, pub after: f32 }
+
+/// Plays it so that it is nearest at `at`, going from the left to the right, or back when `way` is below nought.
+pub fn Row.passes(mut t: Row, at: f32, p: Pass, way: f32, loud: f32) {
+    let k = luck(at, p.thick * 100.0, 71)
+    let pieces: u32 = 9
+    let n = frame(p.before + p.after)
+    for piece in 0..pieces {
+        // no stick is equally thick all along, and its ends go at another speed than its middle
+        let along_ = (piece.to_f32() + 0.5) / pieces.to_f32() - 0.5
+        let thick = p.thick * (1.0 + 0.55 * along_ + 0.12 * k.next())
+        let swing = 1.0 - 0.45 * std.f32.abs(along_ - 0.2)
+        let (tone, second, rush, floor_) = (filter(100.0, 5.0), filter(200.0, 4.0), filter(800.0, 0.6), filter(60.0, 0.7))
+        let (x, wander): (f32, f32) = (0.0, 0.0)
+        // where it is at the start, so that it is nearest on time
+        for i in 0..n { let u = i.to_f32() / RATE - p.before; if u < 0.0 { x -= p.fast * swing * pace(u, p) / RATE } }
+        let speed: f32 = 0.0
+        for i in 0..n {
+            let u = i.to_f32() / RATE - p.before
+            if i % 16 == 0 {
+                speed = p.fast * swing * pace(u, p)
+                // the peeling is never quite regular
+                wander += 0.06 * (k.next() - wander)
+                let f = 0.2 * std.num.max(speed, 0.5) / thick * (1.0 + 0.5 * wander)
+                tone.tune(std.num.min(f, 14000.0), 7.0); second.tune(std.num.min(f * 2.0, 15000.0), 3.0)
+                rush.tune(std.num.clamp(f * 5.0, 300.0, 9000.0), 0.55)
+            }
+            x += speed / RATE
+            let (a, b) = (k.next(), k.next())
+            tone.feed(a); second.feed(b); rush.feed(a)
+            let far = std.f32.sqrt(x * x + p.near * p.near + 0.3 * along_ * along_)
+            let s = speed / 40.0
+            // pushed sideways, it is loudest beside its path and silent ahead of it
+            let beside = p.near / far
+            let push = s * s * s * (tone.band * 1.8 + second.band * 0.35 * beside + rush.band * 0.16 * std.num.min(s, 1.5)) * std.f32.sqrt(p.long * thick) * 14.0 / far * (0.25 + 0.75 * beside)
+            floor_.feed(push)
+            let gone = far / 343.0 * RATE
+            let where_ = i.to_f32() + frame(std.num.max(at - p.before, 0.0)).to_f32() + gone
+            let place = std.num.clamp(0.5 + 0.5 * way * x / (std.f32.abs(x) + 1.6 * p.near), 0.04, 0.96)
+            t.late(where_, floor_.high * loud, place)
+        }
+    }
+}
+/// The share of its top speed something has, `u` seconds from the moment it is nearest.
+priv fn pace(u: f32, p: Pass) -> f32 {
+    if u < 0.0 { let x = std.num.clamp(1.0 + u / p.before, 0.0, 1.0); x * x * (3.0 - 2.0 * x) } else { let x = std.num.clamp(1.0 - u / p.after, 0.0, 1.0); std.f32.sqrt(x) * x }
+}
+/// Adds a sample at a moment between two of them.
+@inline
+priv fn Row.late(mut t: Row, at: f32, x: f32, side: f32) {
+    let i = at.to_u64()
+    let w = at - i.to_f32()
+    t.add(i, x * (1.0 - w), side); t.add(i + 1, x * w, side)
+}

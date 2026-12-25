@@ -175,9 +175,9 @@ priv fn read_cell(mut s: Song, row: str, w: Vec<Word>, line: i64) {
 }
 
 /// Words that mean something inside a section, so no part can have them for a name.
-priv const TAKEN: [str; 13] = [
+priv const TAKEN: [str; 14] = [
     "chords", "lead", "key", "tempo", "metre", "rit", "accel", "fermata", "lift", "land", "peak",
-    "others", "section"
+    "others", "section", "sound"
 ]
 
 priv const PART_HELP: str = "write: part tune = violin 12 octave 4 as tune + flute 8va"

@@ -507,3 +507,15 @@ test "a piece goes on until its hall is quiet, whatever is changed about the hal
     let ends = [perform(staged("hall $h")).length for h in ["SMALL", "ROOM ring 1.2", "BOX-ROOM", "HALL", "my.hall", "CATHEDRAL"]]
     assert ends[0] < ends[1] && ends[1] == ends[2] && ends[2] < ends[3] && ends[3] == ends[4] && ends[4] < ends[5]
 }
+
+test "a sound is written by bar and beat and happens on that second, with its words left for the orchestra" {
+    let bars = "section one bars 2\n  tempo 120\n  chords | C | C |\n"
+    let s = read_song("part tune = violin 1 as tune\nfeel strict\n$bars  sound drum 1:1 2:2.5 0.9 count 4\n")
+    let lines = [l.clone() for l in perform(s).text().split("\n") if l.starts_with("sound ")]
+    assert lines.len() == 2 && lines[0].starts_with("sound drum 0.0000 0.9 count 4")
+    assert lines[1].starts_with("sound drum 2.7") && lines[1].ends_with(" 0.9 count 4")
+    let none = read_song("part tune = violin 1 as tune\n$bars  sound drum 0.9\n")
+    assert none.remarks.any({ r => r.says == "this sound does not say what and where" })
+    let lost = read_song("part tune = violin 1 as tune\n$bars  sound drum 1:0\n")
+    assert lost.remarks.any({ r => r.says == "`1:0` is not a place in this section" })
+}

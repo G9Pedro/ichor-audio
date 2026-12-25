@@ -1,0 +1,78 @@
+/// Tests of what is not an instrument: each happens when it should, as hard as it should, and where it should.
+namespace orchestra
+
+/// One sound by itself, from the words of a `sound` line.
+fn by_itself(line: str, seconds: f32) -> Row {
+    let words: Vec<str> = [w.clone() for w in line.split(" ")]
+    let (s, wrong) = Sound.read(words)
+    assert wrong == ""
+    let r = Row.new(seconds)
+    r.sounds(s)
+    r
+}
+/// How strong both sides are together between two moments, in decibels.
+fn strong(r: Row, from: f32, to: f32) -> f32 {
+    let n = frame(to) - frame(from)
+    tens(power(r.a, frame(from), n) + power(r.b, frame(from), n) + 0.000000000001)
+}
+
+/// How much of the first tenth of a second from 0.1 is high, against what is low, in decibels.
+fn edge(r: Row) -> f32 { tens(power(octave_of(r.a, 2000.0), frame(0.1), 4800) / power(octave_of(r.a, 125.0), frame(0.1), 4800)) }
+
+test "a sound line is read, and says what it takes when it is wrong" {
+    let (s, wrong) = Sound.read(["drum", "2.5", "0.9", "count", "4"])
+    assert wrong == "" && s.at == 2.5 && s.v == 0.9 && s.words[0] == 4.0 && s.words[1] == 74.0
+    let (_, unknown) = Sound.read(["riser", "1"])
+    assert unknown.starts_with("there is no sound called riser; there are drum, pass")
+    let (_, when) = Sound.read(["glass"])
+    assert when == "sound glass wants the second it happens at"
+    let (_, hard) = Sound.read(["glass", "1", "1.5"])
+    assert hard == "sound glass: how hard goes from 0 to 1"
+    let (_, word) = Sound.read(["glass", "1", "0.5", "thick", "2"])
+    assert word == "sound glass: cannot read `thick 2.0`; it takes wide, high, count"
+    let (_, far) = Sound.read(["creak", "1", "0.5", "long", "100000"])
+    assert far.starts_with("sound creak: 100000 is out of reach for long")
+    let (_, never) = Sound.read(["creak", "-1"])
+    assert never == "sound creak: -1 is not a second of the music"
+    let (_, still) = Sound.read(["switch", "1", "0.5", "held", "0", "side", "-1"])
+    assert still == ""
+}
+test "a blow lands on its moment, and nothing is heard before it" {
+    for what in ["drum", "glass", "switch", "crate", "stone"] {
+        let r = by_itself("$what 0.5 0.8", 1.5)
+        assert strong(r, 0.0, 0.47) < strong(r, 0.5, 0.56) - 50.0
+    }
+}
+test "what grows ends on its moment" {
+    for what in ["wind", "spin", "sing"] {
+        let r = by_itself("$what 2.5 0.8 long 2", 4.5)
+        assert strong(r, 0.0, 0.45) < -90.0
+        assert strong(r, 2.2, 2.5) > strong(r, 1.0, 1.3) + 3.0
+        assert strong(r, 3.5, 4.0) < strong(r, 2.2, 2.5) - 15.0
+    }
+}
+test "something thrown past is loudest when it is nearest, and crosses from side to side" {
+    let r = by_itself("pass 1 0.8 before 0.6 after 0.6", 2.0)
+    assert strong(r, 0.9, 1.1) > strong(r, 0.6, 0.8) + 6.0 && strong(r, 0.9, 1.1) > strong(r, 1.2, 1.4) + 6.0
+    let n = frame(0.1)
+    assert power(r.a, frame(0.85), n) > power(r.b, frame(0.85), n) && power(r.b, frame(1.05), n) > power(r.a, frame(1.05), n)
+    let back = by_itself("pass 1 0.8 before 0.6 after 0.6 way -1", 2.0)
+    assert power(back.b, frame(0.85), n) > power(back.a, frame(0.85), n)
+}
+test "a drum struck harder is louder and brighter, and has no deep hum under it" {
+    let (soft, hard) = (by_itself("drum 0.1 0.3", 1.5), by_itself("drum 0.1 0.95", 1.5))
+    assert strong(hard, 0.1, 0.4) > strong(soft, 0.1, 0.4) + 6.0
+    assert edge(hard) > edge(soft) + 3.0
+    assert tens(power(octave_of(hard.a, 31.5), frame(0.1), 24000) / power(octave_of(hard.a, 125.0), frame(0.1), 24000)) < -10.0
+}
+test "a sound is in the hall with the players, and a mix line moves it alone" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let page = "hall ROOM\nlength 1.5\ntogether 0\nringing 0\nsound crate 0.2 0.8\n"
+        let (plain, more) = (read_score(page).play().out, read_score("${page}mix crate 6\n").play().out)
+        assert std.f32.abs(strong(more, 0.2, 1.0) - strong(plain, 0.2, 1.0) - 6.0) < 0.05
+        // the hall answers after the crate itself is still
+        assert strong(plain, 0.8, 1.1) > strong(by_itself("crate 0.2 0.8", 1.5), 0.8, 1.1) + 20.0
+        assert read_score("${page}sound riser 1\n").wrong.len() == 1
+        assert read_score("hall ROOM\nlength 1\nsound crate 3 0.8\n").length > 3.0
+    }
+}

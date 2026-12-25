@@ -1,0 +1,208 @@
+/// What people and gravity do to things: a drum as wide as a door, a pane that breaks, a ratchet wound up, a coin that spins down, a
+/// switch, a crate put down, a door that creaks, a cymbal under a bow.
+namespace orchestra
+
+/// The ring shapes of a skin with an even pull, against its lowest, and how well a blow halfway to the rim wakes each.
+priv const SKIN: [(f32, f32); 22] = [
+    (1.0, 1.0), (1.593, 0.85), (2.135, 0.7), (2.295, 0.8), (2.653, 0.6), (2.917, 0.65), (3.155, 0.5), (3.5, 0.55), (3.598, 0.5), (3.652, 0.45)
+    (4.059, 0.45), (4.154, 0.4), (4.601, 0.4), (4.832, 0.35), (5.131, 0.35), (5.412, 0.33), (5.977, 0.3), (6.528, 0.27), (7.106, 0.24)
+    (7.7, 0.21), (8.65, 0.18), (9.76, 0.15)
+]
+/// A big drum: two skins on a hollow trunk. `tune` is its lowest note in hertz. A hard blow stretches the skin, so the note starts high and
+/// falls into place; that is worked out from how far it swings.
+pub fn Row.drum(mut t: Row, at: f32, v: f32, tune: f32, side: f32, seed: u32) {
+    let k = Luck { s: seed * 104729u32 + (at * 1000.0).to_u32() }
+    let _ = k.next(); let _ = k.next()
+    let start = frame(at)
+    let n = frame(1.5)
+    // the stick: a third of a kilo of oak on leather. The harder it lands, the sooner it is off again
+    let touch = 0.0044 * std.f32.exp(-0.9 * v)
+    let own = tune * (1.0 + 0.012 * k.next())
+    let state: Vec<(f32, f32, f32, f32, f32, f32)> = []
+    for i in 0..SKIN.len() {
+        let (r, g) = SKIN[i]
+        let f = own * r * (1.0 + 0.006 * k.next())
+        // a half-sine push of that length, as a shape that swings at f feels it
+        let y = 2.0 * f * touch
+        let feels = std.f32.abs(std.f32.cos(0.5 * PI * y) / (1.0 - y * y + 0.0001))
+        // the lowest is a pump and gives itself away to the air at once; the other skin keeps the next ones going
+        let long = if i == 0 { 0.42 } else { 0.75 / (1.0 + 0.16 * r * r) + 0.06 }
+        state.push((f, long, g * std.num.min(feels, 1.0) * (0.85 + 0.15 * k.next()), 0.0, 0.0, std.num.clamp(side + 0.10 * k.next() * r * 0.4, 0.0, 1.0)))
+    }
+    for q in 0..state.len() {
+        let (f, long, g, _, _, where_) = state[q]
+        let a = v * g * 0.30
+        let fade = std.f32.exp(-6.9078 / (RATE * long))
+        let (size, turn): (f32, f32) = (a, 0.0)
+        // the whole skin stretches together, by the square of how far it swings
+        let pull = 0.085 * v * v
+        let down = std.f32.exp(-1.0 / (0.045 * RATE))
+        for i in 0..n {
+            pull *= down; size *= fade
+            turn += TAU * f * (1.0 + pull) / RATE
+            if turn > TAU { turn -= TAU }
+            if size < 0.000002 { break }
+            t.add(start + i, size * std.f32.sin(turn), where_)
+        }
+    }
+    // the trunk under it, and the slap of the stick on the hide
+    let trunk = crate_of(Stuff { heavy: 650.0, quick: 3900.0, loss: 0.03 }, 0.62, 0.03, seed + 5)
+    t.struck(at, trunk.held(0.6), Striker { heavy: 0.10, hard: 2.0e7 }, 2.2 * v, 0.10 * v, side)
+    let (slap, top) = (filter(900.0 + 1500.0 * v, 0.7), filter(210.0, 0.7))
+    for i in 0..frame(0.05) {
+        slap.feed(k.next()); top.feed(slap.low)
+        t.add(start + i, top.high * 0.55 * v * v * std.f32.exp(-i.to_f32() / (RATE * 0.0055)) * std.num.min(i.to_f32() / 20.0, 1.0), side)
+    }
+}
+/// `count` people at drums of their own, side by side, who mean the same moment and miss it by a few thousandths of a second.
+pub fn Row.drums(mut t: Row, at: f32, v: f32, tune: f32, count: u32) {
+    let k = luck(at, tune, 81)
+    for i in 0..count {
+        let side = if count < 2 { 0.5 } else { 0.12 + 0.76 * i.to_f32() / (count - 1).to_f32() }
+        let late = 0.0055 * (k.next() + k.next())
+        t.drum(std.num.max(at + late, 0.0), std.num.clamp(v * (1.0 + 0.10 * k.next()), 0.02, 1.0), tune * (1.0 + 0.055 * (i % 3).to_f32()), side, 11u32 + i * 7u32)
+    }
+}
+
+/// A pane of glass `wide` metres across breaks at `at` and falls `high` metres. The crack runs through it before anything has moved; then
+/// every piece is a small pane with notes of its own, falls for as long as falling takes, and hops until it lies.
+pub fn Row.shattered(mut t: Row, at: f32, v: f32, wide: f32, high: f32, count: u32) {
+    let k = luck(at, 88.0, 82)
+    let glass = Stuff { heavy: 2500.0, quick: 5400.0, loss: 0.0045 }
+    t.struck(at, plate_of(glass, wide, wide * 0.8, 0.004, 400, 3).held(0.05), Striker { heavy: 0.02, hard: 6.0e8 }, 9.0 * v, 0.9 * v, 0.5)
+    // the crack itself: many small snaps in the time it takes to run across at 1500 metres a second, and to branch
+    for _ in 0..140u32 {
+        let u = std.f32.abs(k.next()) * std.f32.abs(k.next()) * 0.055
+        let small = plate_of(glass, 0.025 + 0.07 * std.f32.abs(k.next()), 0.03, 0.004, 9, (u * 1000000.0).to_u32())
+        t.struck(at + u, small.held(0.25), Striker { heavy: 0.004, hard: 9.0e8 }, 5.0 * v, 0.16 * v, 0.5 + 0.4 * k.next())
+    }
+    for i in 0..count {
+        // many small ones for every large one
+        let size = std.num.min(0.020 / std.f32.sqrt(std.num.max(1.0 - std.f32.abs(k.next()), 0.006)), std.num.min(wide * 0.35, 0.17))
+        let from = high * std.f32.abs(k.next())
+        let away = k.next()
+        let piece = plate_of(glass, size, size * (0.55 + 0.4 * std.f32.abs(k.next())), 0.004, 7, i + 100)
+        let fast = std.f32.sqrt(2.0 * 9.81 * from)
+        let when = at + 0.02 + fast / 9.81
+        for hop in 0..3u32 {
+            if fast < 0.25 { break }
+            // a long time in the air is a clean ring; lying down is not
+            let held = if hop == 2 { 0.16 } else { 0.5 }
+            t.struck(when, piece.held(held), Striker { heavy: 0.4 * 2500.0 * size * size * 0.004 + 0.002, hard: 6.0e8 }, fast, 0.34 * v, std.num.clamp(0.5 + 0.45 * away, 0.0, 1.0))
+            fast *= 0.20 + 0.18 * std.f32.abs(k.next())
+            when += 2.0 * fast / 9.81
+        }
+    }
+}
+
+/// A toothed wheel wound faster and faster: `from` teeth a second at the start and `to` at the end. The pawl is lifted by each tooth and
+/// thrown down by its spring. Late in the run it is still in the air when the next tooth arrives, and lands where it can.
+pub fn Row.wound(mut t: Row, at: f32, long: f32, v: f32, from: f32, to: f32, side: f32) {
+    let k = luck(at, from, 83)
+    let steel = Stuff { heavy: 7850.0, quick: 5200.0, loss: 0.006 }
+    let wheel = plate_of(steel, 0.075, 0.075, 0.004, 24, 9).with(crate_of(Stuff { heavy: 700.0, quick: 3900.0, loss: 0.03 }, 0.17, 0.007, 4), 0.55)
+    let (teeth, u): (f32, f32) = (0.0, 0.0)
+    let free: f32 = 0.0
+    while u < long {
+        // winding: the rate climbs by the same share every moment
+        let x = u / long
+        let rate = from * std.f32.exp(std.f32.ln(to / from) * x)
+        if u >= free {
+            // two millimetres up the tooth, thrown back by a spring that pulls with forty times its weight
+            let fall = std.f32.sqrt(2.0 * 0.002 / 400.0) * (1.0 + 0.05 * k.next())
+            let fast = 400.0 * fall
+            // the wheel turns a little further each time, and the same tooth is always the bent one
+            let bent = if (teeth.to_u64()) % 24 == 7 { 1.25 } else { 1.0 }
+            t.struck(at + u, wheel.held(0.5), Striker { heavy: 0.018, hard: 2.0e8 }, fast * bent * (0.8 + 0.5 * x), 1.8 * v * (0.45 + 0.55 * x), side + 0.06 * k.next())
+            free = u + fall
+        }
+        teeth += 1.0
+        u += 1.0 / rate * (1.0 + 0.012 * k.next())
+    }
+}
+
+/// A heavy disc spun on its edge on a table and left alone. As it lies down it rolls round faster and faster, without end if nothing
+/// stopped it (Moffatt 2000), and then it stops within one turn. It is silent at `at + long`.
+pub fn Row.spun(mut t: Row, at: f32, long: f32, v: f32, side: f32) {
+    let k = luck(at, 77.0, 84)
+    let steel = Stuff { heavy: 7850.0, quick: 5200.0, loss: 0.004 }
+    let both = plate_of(steel, 0.072, 0.072, 0.010, 10, 21).with(plate_of(Stuff { heavy: 700.0, quick: 3900.0, loss: 0.03 }, 1.1, 0.7, 0.028, 60, 8), 1.6)
+    let m = both.moving(1)
+    let start = frame(at)
+    let (round, near): (f32, f32) = (0.0, 0.0)
+    // the edge meets the same bumps every time round
+    let bumps: Vec<f32> = []
+    for _ in 0..64u32 { bumps.push(k.next()) }
+    let (body, fine) = (filter(3000.0, 0.7), filter(1200.0, 0.7))
+    let n = frame(long)
+    for i in 0..n {
+        let left = std.num.max((n - i).to_f32() / RATE, 0.0006)
+        // turns a second: slow to rise, then all at once
+        let turns = std.num.min(8.0 * std.f32.exp(-0.36 * std.f32.ln(left / long)), 190.0)
+        round += turns / RATE
+        if round >= 1.0 { round -= 1.0 }
+        let place = round * 64.0
+        let j = place.to_u64() % 64
+        let bump = mix(bumps[j], bumps[(j + 1) % 64], place - place.to_u64().to_f32())
+        // a disc that leans less presses harder where it turns: the push grows with the square of the turning
+        let push = std.f32.sqrt(turns / 7.0)
+        near += 0.35 * (k.next() - near)
+        fine.feed(near * (0.6 + 0.6 * std.f32.abs(bump)) + bump * 0.8)
+        body.feed(fine.high)
+        let knock = std.f32.exp(-round * (1.0 - round) * 60.0)
+        m.swing()
+        m.pushed((body.low * 0.5 + 4.0 * knock * (0.7 + 0.3 * k.next())) * push * std.num.min(i.to_f32() / 9600.0, 1.0))
+        let (a, b) = m.heard()
+        t.add(start + i, a * 80.0 * v * (1.0 - side), 0.0); t.add(start + i, b * 80.0 * v * side, 1.0)
+    }
+    t.rings_on(m, start + n, 40.0 * v, side)
+}
+
+/// A switch: a finger loads a spring until it goes over the middle, and an arm lands on brass, hops, and lies. Letting go is a second,
+/// smaller one after `held` seconds; nought leaves it down.
+pub fn Row.switched(mut t: Row, at: f32, v: f32, size: f32, held: f32, side: f32) {
+    let k = luck(at, size * 10.0, 85)
+    let housing = plate_of(Stuff { heavy: 7850.0, quick: 5200.0, loss: 0.010 }, 0.05 * size, 0.035 * size, 0.0016 * size, 18, 12)
+        .with(crate_of(Stuff { heavy: 1200.0, quick: 1900.0, loss: 0.05 }, 0.07 * size, 0.004 * size, 6), 0.9)
+    for (when, share) in [(at, 1.0f32), (at + held, 0.55)] {
+        if share < 1.0 && held <= 0.0 { break }
+        // the finger arrives first, on the soft side
+        t.struck(std.num.max(when - 0.014, 0.0), housing.held(0.4), Striker { heavy: 0.02, hard: 3.0e5, soft: 0.6 }, 0.25 * share, 5.0 * v, side)
+        let (fast, u) = (1.6 * share, when)
+        for _ in 0..4u32 {
+            t.struck(u, housing, Striker { heavy: 0.006 * size, hard: 3.0e8 }, fast, 5.5 * v, side + 0.03 * k.next())
+            fast *= 0.42; u += 2.0 * fast / 320.0
+        }
+    }
+}
+
+/// A block of something put down on a wooden floor: it lands on one edge, and then on the other.
+pub fn Row.placed(mut t: Row, at: f32, v: f32, what: Stuff, wide: f32, side: f32) {
+    let k = luck(at, wide * 100.0, 86)
+    let floor_ = plate_of(Stuff { heavy: 550.0, quick: 4200.0, loss: 0.05 }, 1.6, 0.9, 0.030, 70, 31).held(0.7)
+    let own = if what.heavy > 1000.0 { plate_of(what, wide, wide, wide * 0.16, 40, 5).held(0.35) } else { crate_of(what, wide, wide * 0.045, 5) }
+    let both = own.with(floor_, 0.8)
+    let hard: f32 = if what.heavy > 1000.0 { 9.0e8 } else { 1.2e8 }
+    t.struck(at, both, Striker { heavy: 0.30, hard }, 2.2 * v, 0.9 * v, side)
+    t.struck(at + 0.017 + 0.004 * k.next(), both, Striker { heavy: 0.16, hard }, 1.3 * v, 0.9 * v, side)
+}
+
+/// A door on a dry hinge: it sticks, the push grows, it lets go, some tens of times a second.
+pub fn Row.creaked(mut t: Row, at: f32, long: f32, v: f32, side: f32) {
+    let door = plate_of(Stuff { heavy: 600.0, quick: 4100.0, loss: 0.022 }, 0.9, 1.9, 0.035, 90, 17)
+    let r = Rub {
+        fast: [(0.0, 0.0), (long * 0.15, 0.010), (long * 0.55, 0.022), (long * 0.8, 0.034), (long, 0.012)]
+        press: [(0.0, 14.0), (long * 0.5, 22.0), (long, 18.0)], spring: 24000.0, heavy: 0.05, grip: 0.62, slide: 0.30
+    }
+    t.rubbed(at, long, door, r, 25.0 * v, side)
+}
+
+/// A cymbal with a bow drawn up its edge, louder and louder, let go at `at + long`.
+pub fn Row.sung(mut t: Row, at: f32, long: f32, v: f32, side: f32) {
+    let cymbal = plate_of(Stuff { heavy: 8700.0, quick: 3700.0, loss: 0.0014 }, 0.40, 0.37, 0.0011, 700, 41)
+    let r = Rub {
+        fast: [(0.0, 0.02), (long * 0.5, 0.16), (long, 0.42)], press: [(0.0, 0.25), (long * 0.4, 1.4), (long * 0.8, 5.0), (long * 0.97, 13.0), (long, 0.0)]
+        spring: 60000.0, heavy: 0.03, grip: 0.8, slide: 0.25
+    }
+    t.rubbed(at, long, cymbal, r, 3.6 * v, side)
+}
