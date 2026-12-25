@@ -33,7 +33,6 @@ const FAST: f32 = 96000.0
 const AIR: f32 = 1.2
 
 /// How a wind instrument is built.
-@derive(Copy)
 pub struct Pipe {
     /// Lips swing outward with the breath; a reed is blown shut by it.
     pub lips: bool
@@ -123,7 +122,7 @@ struct Blown {
 }
 
 fn Blown.new(p: Pipe) -> Blown {
-    Blown { p, re: Vec.filled(MODES, 0.0), im: Vec.filled(MODES, 0.0), cs: Vec.filled(MODES, 0.0), sn: Vec.filled(MODES, 0.0), drive: Vec.filled(MODES, 0.0), y: 0.0, v: 0.0, f: 0.0, n: 1.0, lip: 0.0, rest: 0.0, light: p.light, press: 0.0, line: Vec.filled(4096, 0.0), head: 0, s1: 0.0, s2: 0.0, s3: 0.0, s4: 0.0, bell: filter(p.cut * 0.5, 0.6), bell2: filter(p.flare, 0.6), air: 0.0, deaf: false, high: false, free: 1.0, lean: 0.0, sway: 0.0, reach: [24.0; 4], drag: Vec.filled(DRAG, 0.0), past: Vec.filled(DRAG * 4, 0.0), slow: [0.0; 4], rest_of: 0.0, long: 0.0 }
+    Blown { p: p.clone(), re: Vec.filled(MODES, 0.0), im: Vec.filled(MODES, 0.0), cs: Vec.filled(MODES, 0.0), sn: Vec.filled(MODES, 0.0), drive: Vec.filled(MODES, 0.0), y: 0.0, v: 0.0, f: 0.0, n: 1.0, lip: 0.0, rest: 0.0, light: p.light, press: 0.0, line: Vec.filled(4096, 0.0), head: 0, s1: 0.0, s2: 0.0, s3: 0.0, s4: 0.0, bell: filter(p.cut * 0.5, 0.6), bell2: filter(p.flare, 0.6), air: 0.0, deaf: false, high: false, free: 1.0, lean: 0.0, sway: 0.0, reach: [24.0; 4], drag: Vec.filled(DRAG, 0.0), past: Vec.filled(DRAG * 4, 0.0), slow: [0.0; 4], rest_of: 0.0, long: 0.0 }
 }
 
 /// Which partial of which tube a player would reach for: the shortest tube that has the note.
@@ -310,15 +309,15 @@ fn Blown.slapped(mut b: Blown, size: f32) { let j: u64 = if b.high { 1 } else { 
 
 /// Plays one note to nobody, and says what came out: the pitch it settled on (hertz), how loud, and how far from a plain
 /// sine (1 is a sine, 2 is already full of edge).
-fn Pipe.hum(p: Pipe, f: f32, k: f32, wide: f32, breath: f32, long: f32, size: f32) -> (f32, f32, f32) {
+fn Pipe.hum(p: Pipe, f: f32, k: f32, wide: f32, blows: f32, long: f32, size: f32) -> (f32, f32, f32) {
     // the player listens at the lips, so what the tube does further down can wait
     let near = p
     near.steep = 0.0
     let b = Blown.new(near)
     b.finger(f, k, wide)
     b.deaf = true
-    let spat = if p.lips { breath } else { std.num.min(breath * (1.0 + 0.5 * SPIT), b.shuts()) }
-    let breath = std.num.min(breath, b.shuts())
+    let spat = if p.lips { blows } else { std.num.min(blows * (1.0 + 0.5 * SPIT), b.shuts()) }
+    let breath = std.num.min(blows, b.shuts())
     b.y = b.rest
     if p.lips { b.buzz(size, breath * PRIME) } else { b.free = 0.0 }
     let c = Luck { s: 77u32 }
@@ -522,7 +521,7 @@ fn Pipe.practise(p: Pipe, midi: f32) -> Habit needs { std.tasks.Tasks } {
     for _ in 0..8u32 {
         let top: u64 = 0
         for i in 0..tries.len() { if tries[i] > tries[top] { top = i } }
-        few.push(ways[top]); tries[top] = -1.0
+        few.push(ways[top].clone()); tries[top] = -1.0
     }
     let done = std.tasks.par_map_dynamic(few.view_of(), 1, |q| { let h = q.study(midi, false); h.ease *= q.sure(h) * p.quick(h) * p.usual(q.apart); h })
     // the three that went best are settled, and tried once more as they will be played
@@ -599,8 +598,9 @@ fn Pipe.keep(p: Pipe, who: str, known: Vec<Habit>) needs { std.sys.Fs, std.sys.E
         for x in h.said { out = "${out} ${x}" }
         out = "${out}\n"
     }
-    std.sys.Fs.make_dir_all("${std.os.env("ICHOR") ?? "."}/habits") catch { _ => {} }
-    std.sys.write_text(path, out) catch { _ => {} }
+    // where nothing can be kept, the player practises again next time and plays the same
+    std.sys.Fs.make_dir_all("${std.os.env("ICHOR") ?? "."}/habits") ?? ()
+    std.sys.write_text(path, out) ?? ()
 }
 
 /// `orchestra hear WHO`: measures again how loud each note already learnt is outside, after the box has changed, and says the scale.
@@ -618,7 +618,7 @@ fn hear(who: str) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Task
 fn Pipe.recall(p: Pipe, who: str, notes: Vec<f32>) -> Vec<Habit> needs { std.sys.Fs, std.sys.Env, std.tasks.Tasks } {
     let path = "${std.os.env("ICHOR") ?? "."}/habits/${who}.txt"
     let known: Vec<Habit> = []
-    let text = std.sys.Fs.read_text(path) catch { _ => "" }
+    let text = std.sys.Fs.read_text(path) ?? ""
     let lines = text.lines()
     if lines.len() > 0 && lines[0] == p.stamp() {
         for l in lines {

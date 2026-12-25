@@ -2,7 +2,6 @@
 /// bends, capacitors that charge and let go, and a line of buckets that carries the sound a little late for the chorus.
 namespace orchestra
 
-@derive(Copy)
 pub struct Patch {
     /// The waves: how much sawtooth, how much square, how wide its high half is, how much sine an octave below.
     pub saw: f32, pub square: f32, pub width: f32, pub under: f32, pub air: f32

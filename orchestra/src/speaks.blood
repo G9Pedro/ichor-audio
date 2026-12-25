@@ -37,7 +37,7 @@ fn settles(who: str) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.T
     for how in ["long", "short"] {
         let sh = shelf(who, how)
         let (files, notes): (Vec<(Vec<f32>, f32, f32)>, Vec<f32>) = ([], [])
-        for e in std.sys.Fs.list(dir) catch { _ => { return } } {
+        for e in std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => { return no_folder(dir) } } {
             if sh.weights.len() == 0 || !e.name.starts_with(sh.path) { continue }
             for l in 0..sh.layers.len() { if e.name.contains(sh.layers[l]) { files.push((load("${dir}/${e.name}"), named(e.name) + sh.up, sh.weights[l])); notes.push(named(e.name) + sh.up); break } }
         }
@@ -66,7 +66,7 @@ fn fair(who: str) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
         let sh = shelf(who, how)
         let (all, line): (u32, str) = (0, "")
         let missed: Vec<u32> = [0, 0, 0, 0, 0]
-        for e in std.sys.Fs.list(dir) catch { _ => { return } } {
+        for e in std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => { return no_folder(dir) } } {
             if sh.weights.len() == 0 || !e.name.starts_with(sh.path) { continue }
             let mine = false
             for l in sh.layers { if e.name.contains(l) { mine = true } }
@@ -93,7 +93,7 @@ const EARLY: [f32; 5] = [0.03, 0.05, 0.07, 0.10, 0.15]
 fn fronts(who: str) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
     let dir = std.os.env("REAL") ?? "real"
     let sh = shelf(who, "long")
-    for e in std.sys.Fs.list(dir) catch { _ => { return } } {
+    for e in std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => { return no_folder(dir) } } {
         if sh.weights.len() == 0 || !e.name.starts_with(sh.path) { continue }
         for l in 0..sh.layers.len() {
             if !e.name.contains(sh.layers[l]) { continue }
@@ -125,7 +125,7 @@ fn snaps_in(x: Vec<f32>, from: u64, to: u64) -> u32 {
 /// Every note of a player's usual range, from silence and out of other notes, short and long, soft and loud. Says which
 /// come out in the wrong octave, and which are not home within `by` seconds.
 const LOUDS: [f32; 3] = [0.30, 0.55, 0.85]
-struct Trial { midi: f32, how: u64, v: f32, cents: f32, took: f32, level: f32 }
+@derive(Copy) struct Trial { midi: f32, how: u64, v: f32, cents: f32, took: f32, level: f32 }
 /// Out of silence a note has `by` seconds, or eight waves if they take longer. Out of another note it has a twentieth of a
 /// second more: the old one has to stop first.
 fn Trial.late(t: Trial, by: f32) -> bool { t.took > std.num.max(by, 8.0 / hz(t.midi)) + (if t.how >= 2 { 0.05 } else { 0.0 }) }
@@ -189,7 +189,7 @@ fn uneven(all: Vec<Trial>) -> Vec<(Trial, f32)> {
     for t in all {
         let near: Vec<f32> = []
         for u in all { if u.how == t.how && u.v == t.v && std.f32.abs(u.midi - t.midi) < 2.5 { near.push(u.level) } }
-        out.push((t.clone(), t.level - middle_of(near)))
+        out.push((t, t.level - middle_of(near)))
     }
     out
 }

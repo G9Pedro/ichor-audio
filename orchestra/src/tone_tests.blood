@@ -227,7 +227,7 @@ test "what arrives is kept once for each pair of chairs, however many lines are 
         let (place, _, _) = read_score("hall ROOM\nlength 2\n").seated()
         let two: Vec<Chair> = [place.building.chair("violin", 0), place.building.chair("cello", 1)]
         let many: Vec<Chair> = [two[i % 2].clone() for i in 0..400u64]
-        let (few, all) = (place.between_everybody(two.clone(), two), place.between_everybody(many, many))
+        let (few, all) = (place.between_everybody(two, two), place.between_everybody(many, many))
         assert all.chairs.len() == 2 && all.chairs[0].len() == 2
         assert all.at(398, 399) == few.at(0, 1) && all.at(1, 2) == few.at(1, 0)
     }

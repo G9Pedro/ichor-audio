@@ -15,7 +15,6 @@ fn blow(f: f32, long: f32) -> f32 {
 }
 
 /// A drum with a skin on it.
-@derive(Copy)
 pub struct Drum {
     /// Its lowest pitch when it is nearly still, how much sharper a hard stroke makes it, and how soon that is over.
     pub low: f32, pub drop: f32, pub sink: f32
@@ -94,7 +93,6 @@ fn Row.beaten(mut t: Row, at: f32, v: f32, d: Drum, side: f32) {
 }
 
 /// A drum with wires stretched across its lower skin.
-@derive(Copy)
 pub struct Wired {
     pub skin: Drum
     /// How far above the skin's own pitch the lower skin is tuned, and how long it rings.

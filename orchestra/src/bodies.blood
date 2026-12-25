@@ -23,7 +23,6 @@ fn Plank.crowd(p: Plank, area: f32, thick: f32) -> f32 {
 
 /// A box: one plate's area (m2), top and back thickness (m), the air's note, the shell's named notes and how strongly each
 /// moves air (Hz, share), where the bridge gives up (Hz) and how sharply, and the open strings.
-@derive(Copy)
 pub struct Body {
     pub area: f32, pub top: f32, pub back: f32, pub air: f32
     pub shell: [(f32, f32); 5]
@@ -109,7 +108,6 @@ fn Body.answer(b: Body, which: u32) -> (Vec<f32>, Vec<f32>) {
     let air = b.air * own * (1.0 + 0.010 * k.next())
     let crowd = SPRUCE.crowd(b.area, b.top) + MAPLE.crowd(b.area, b.back)
     let f = last * 1.08
-    let far: Vec<(f32, f32, f32, f32)> = []
     while f < 15500.0 {
         let loss = 0.5 * (SPRUCE.loss + MAPLE.loss) + 0.010 * std.num.min(f / 3000.0, 1.6)
         // past the point where a dozen of them overlap, a few strong ones stand for many
@@ -174,7 +172,7 @@ fn Body.steps(b: Body, low: f32, first: f32, which: u32) -> Vec<f32> {
         out.push(db(sum))
     }
     let middle = middle_of(out)
-    for i in 0..out.len() { out[i] -= middle }
+    for x in mut out { x -= middle }
     out
 }
 /// One player alone, heard from two sides.

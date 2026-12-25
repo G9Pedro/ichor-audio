@@ -57,7 +57,7 @@ fn partials(who: str, how: str, wet: bool, ways: Vec<str>) needs { std.sys.Fs, s
     let dir = std.os.env("REAL") ?? "real"
     let sh = shelf(who, how)
     let (files, notes): (Vec<(Vec<f32>, f32, u64)>, Vec<f32>) = ([], [])
-    for e in std.sys.Fs.list(dir) catch { _ => { return } } {
+    for e in std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => { return no_folder(dir) } } {
         if !e.name.starts_with(sh.path) { continue }
         for l in 0..sh.layers.len() { if e.name.contains(sh.layers[l]) { files.push((load("${dir}/${e.name}"), named(e.name) + sh.up, l)); notes.push(named(e.name) + sh.up); break } }
     }
@@ -142,7 +142,7 @@ fn echoes(who: str) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Ta
     let dir = std.os.env("REAL") ?? "real"
     let sh = shelf(who, "short")
     let files: Vec<Vec<f32>> = []
-    for e in std.sys.Fs.list(dir) catch { _ => { return } } { if e.name.starts_with(sh.path) { files.push(load("${dir}/${e.name}")) } }
+    for e in std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => { return no_folder(dir) } } { if e.name.starts_with(sh.path) { files.push(load("${dir}/${e.name}")) } }
     let line = "${who} rings"
     for o in 0..7u64 {
         let f = 125.0 * std.f32.exp(o.to_f32() * 0.6931472)
@@ -253,7 +253,7 @@ fn struck_(who: str) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.T
     let dir = std.os.env("REAL") ?? "real"
     let path = if who == "timpani" { "Percussion_Timpani_" } else { "Keys_Upright_Nr1_UR1" }
     let names: Vec<str> = []
-    for e in std.sys.Fs.list(dir) catch { _ => { return } } { if e.name.starts_with(path) { names.push(e.name.clone()) } }
+    for e in std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => { return no_folder(dir) } } { if e.name.starts_with(path) { names.push(e.name.clone()) } }
     names.sort()
     let none = ready(who, [])
     let lines = std.tasks.par_map_dynamic(names.view_of(), 1, |n| {

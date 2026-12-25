@@ -57,7 +57,6 @@ pub struct Note { pub at: f32, pub midi: f32, pub long: f32, pub v: f32 = 0.5, p
 // ---------------------------------------------------------------------------------------------- strings
 
 /// A family of bowed instruments: how the string loses its edge, where the bow sits, and how it trembles.
-@derive(Copy)
 pub struct Fiddle { pub dull: f32, pub ring: f32, pub reach: f32, pub press: f32, pub rate: f32, pub deep: f32, pub touch: f32, pub grip: f32, pub haste: f32, pub lean: f32, pub ease_: f32, pub die: f32, pub low: f32,
     /// For bounced strokes: how fast the hand moves, how much the hair hisses, and how much of the bow's own push gets through.
     pub hand: f32 = 0.02, pub hiss: f32 = 1.0, pub thump: f32 = 1.0, pub box: Body = VIOLIN_BOX,

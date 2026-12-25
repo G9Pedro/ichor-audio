@@ -45,11 +45,11 @@ fn summed_up(name: str, all: Vec<Start>) -> str {
     }
     line
 }
-fn recorded(who: str, how: str) -> Vec<(Vec<f32>, f32, f32)> needs { std.sys.Fs, std.sys.Env } {
+fn recorded(who: str, how: str) -> Vec<(Vec<f32>, f32, f32)> needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
     let dir = std.os.env("REAL") ?? "real"
     let sh = shelf(who, how)
     let files: Vec<(Vec<f32>, f32, f32)> = []
-    for e in std.sys.Fs.list(dir) catch { _ => { return files } } {
+    for e in std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => { no_folder(dir); return files } } {
         if sh.weights.len() == 0 || !e.name.starts_with(sh.path) { continue }
         for l in 0..sh.layers.len() { if e.name.contains(sh.layers[l]) { files.push((load("${dir}/${e.name}"), named(e.name) + sh.up, sh.weights[l])); break } }
     }

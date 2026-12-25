@@ -4,6 +4,7 @@
 namespace orchestra
 
 /// What the finishing did to the music, so that nobody has to guess.
+@derive(Copy)
 pub struct Toll {
     /// Decibels taken off at the worst moment, and on average while anything sounds.
     pub worst: f32, pub usual: f32, pub at: f32

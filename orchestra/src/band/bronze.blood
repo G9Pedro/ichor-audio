@@ -11,7 +11,6 @@ const LADDER: u64 = 20
 /// One way of striking one cymbal, for thirds of an octave from 200 Hz to 16 kHz: how loud softly and hard, in decibels, how
 /// long the first part of the sound and the rest take to die, how far below the first part the rest begins, how slowly it comes. `front` is
 /// the blow itself: waves that run out from the stick and are gone before the plate has found its shapes.
-@derive(Copy)
 pub struct Alloy { pub soft: [f32; 20], pub hard: [f32; 20], pub first: [f32; 20], pub rest: [f32; 20], pub under: [f32; 20], pub rise: [f32; 20], pub front: [f32; 20] }
 
 /// `room` is how many shapes lie in each hertz, from the size and the thickness of the plate; `seed` is which cymbal it is.
@@ -129,7 +128,7 @@ pub fn Row.fed(mut t: Row, at: f32, blows: Vec<(u64, f32)>, until: f32, m: Alloy
 }
 
 /// What a recording says about each third of an octave: how loud, how it comes and how it goes.
-struct Fall { level: f32, first: f32, rest: f32, under: f32, rise: f32, front: f32 }
+@derive(Copy) struct Fall { level: f32, first: f32, rest: f32, under: f32, rise: f32, front: f32 }
 fn falls_of(x: Vec<f32>) -> Vec<Fall> {
     let start = onset(x)
     let n: u64 = 262144
@@ -190,7 +189,7 @@ fn downhill(level: Vec<f32>, from: u64, top: f32, by: f32, floor_: f32) -> (u64,
 priv fn row_of(name: str, x: Vec<f32>, by: f32) -> str { let s = "$name: ["; for i in 0..x.len() { let v = (x[i] * by + (if x[i] < 0.0 { -0.5 } else { 0.5 })).to_i32().to_f32() / by; s = "$s${if i > 0 { ", " } else { "" }}$v" }; "$s]" }
 
 /// `orchestra alloy hat SOFT.wav HARD.wav`: prints the numbers of one way of striking one cymbal, and how close we come.
-fn alloy_desk(name: str, soft: str, hard: str, room: f32) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
+fn alloy_desk(name: str, soft: str, hard: str, room: f32) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
     let dir = std.os.env("REAL") ?? "real"
     let (x, y) = (load("$dir/$soft.wav"), load("$dir/$hard.wav"))
     if x.len() == 0 || y.len() == 0 { std.sys.Stdio.eprintln("no such recording"); return }

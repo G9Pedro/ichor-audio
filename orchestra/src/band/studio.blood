@@ -156,7 +156,7 @@ fn Part.dry(p: Part, long: f32, kit: str, stops: Vec<f32>) -> Row needs { std.ta
     let first: u64 = 0
     while first < notes.len() {
         // each stroke on its own, many at once, but never a whole evening of them in memory
-        let now: Vec<Note> = [notes[i].clone() for i in first..std.num.min(first + batch, notes.len())]
+        let now: Vec<Note> = [notes[i] for i in first..std.num.min(first + batch, notes.len())]
         let some = std.tasks.par_map_dynamic(now.view_of(), 4, |n| {
             let at: f32 = 0.004
             let m = (n.at * 997.0).to_u32()
@@ -198,7 +198,7 @@ fn patch_of(who: str) -> Patch { if who == "synthbass" { LOW_LINE } else if who 
 pub const STICK: Palms = Palms { hollow: 1900.0, sharp: 2.5, round: 0.8, over: 1.9, small: 0.6, bright: 5200.0, short: 0.0010, rush: 0.05, long: 0.008, meet: 0.0002 }
 
 /// One string set going: when, how high, how long the hand lets it be, how hard, how much palm lies on it, and which open string it is.
-struct Pick { at: f32, midi: f32, long: f32, v: f32, hush: f32, on: f32 }
+@derive(Copy) struct Pick { at: f32, midi: f32, long: f32, v: f32, hush: f32, on: f32 }
 /// A guitar or a bass: chords are strummed down and up, one string after the other, and a string can only sound one note.
 priv fn Part.strung(p: Part, notes: Vec<Note>, long: f32) -> Row {
     let low = p.who == "ebass"
@@ -209,7 +209,7 @@ priv fn Part.strung(p: Part, notes: Vec<Note>, long: f32) -> Row {
     while i < notes.len() {
         let j = i + 1
         while j < notes.len() && notes[j].at - notes[i].at < 0.022 { j += 1 }
-        let chord: Vec<Note> = [notes[k].clone() for k in i..j]
+        let chord: Vec<Note> = [notes[k] for k in i..j]
         chord.sort_by(|a, b| if a.midi < b.midi { std.Ordering.Less } else if a.midi > b.midi { std.Ordering.Greater } else { std.Ordering.Equal })
         down = if notes[i].at - before < 0.30 { !down } else { true }
         before = notes[i].at
@@ -228,11 +228,11 @@ priv fn Part.strung(p: Part, notes: Vec<Note>, long: f32) -> Row {
         }
         i = j
     }
-    for p in picks {
+    for pick in picks {
         // the next note on a string takes it from the one that still rings there
-        let long = p.long
-        for q in picks { if q.on == p.on && q.at > p.at { long = std.num.min(long, std.num.max(q.at - p.at, 0.003)) } }
-        e.note(mut line, p.at, p.midi, long, p.v, p.hush, -1.0, p.on)
+        let rings = pick.long
+        for q in picks { if q.on == pick.on && q.at > pick.at { rings = std.num.min(rings, std.num.max(q.at - pick.at, 0.003)) } }
+        e.note(mut line, pick.at, pick.midi, rings, pick.v, pick.hush, -1.0, pick.on)
     }
     Row { a: line.clone(), b: line }
 }
@@ -382,7 +382,7 @@ fn Row.caught(mut t: Row, loudness: f32) {
 }
 
 /// `orchestra trims`: how loud a stroke at 0.8 is through its channel, and what to write in `TRIMS`.
-fn trims_desk() needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
+fn trims_desk() needs { std.sys.Stdio, std.tasks.Tasks } {
     let line = ""
     for who in BAND {
         let midi: f32 = if who == "ebass" || who == "synthbass" { 36.0 } else { 60.0 }

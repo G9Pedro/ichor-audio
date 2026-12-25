@@ -35,11 +35,11 @@ fn faults(s: Score) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Ta
         let loud: f32 = 0.0
         for v in e { loud += v / e.len().to_f32() }
         let (snaps, worst, worst_at): (u32, f32, f32) = (0, 0.0, 0.0)
-        let j: u64 = 0
         for k in 25..(e.len() - 25) {
             let at = k.to_f32() * 0.002
-            let near = false
-            for n in notes { if at > n.at - 0.03 && at < n.at + 0.06 || at > n.at + n.long - 0.02 && at < n.at + n.long + 0.04 { near = true; break } }
+            let near = for n in notes {
+                if at > n.at - 0.03 && at < n.at + 0.06 || at > n.at + n.long - 0.02 && at < n.at + n.long + 0.04 { break true }
+            } else { false }
             if near || e[k] < loud * 0.3 { continue }
             let (a, b): (Vec<f32>, f32) = ([], 0.0)
             for d in 3..24u64 { a.push(e[k - d]); a.push(e[k + d]) }
@@ -69,10 +69,10 @@ fn faults(s: Score) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Ta
             // a held stroke has to speak at once, and the string before it has to be quiet
             if is_fiddle(p.who) && p.how == "long" && n.long >= 0.3 {
                 let before = if i > 0 && n.at - voices[v][i - 1].at - voices[v][i - 1].long < 0.15 && std.f32.abs(voices[v][i - 1].midi - n.midi) > 0.5 { voices[v][i - 1].midi } else { 0.0 }
-                let s = start_of(alone[v], n.at, n.long, n.midi, before)
-                held += 1; clear.push(s.clear * 100.0); early.push(s.early)
-                if before > 0.0 { under.push(s.under) }
-                if s.late() { late += 1 }
+                let start = start_of(alone[v], n.at, n.long, n.midi, before)
+                held += 1; clear.push(start.clear * 100.0); early.push(start.early)
+                if before > 0.0 { under.push(start.under) }
+                if start.late() { late += 1 }
             }
             let q = db(power(alone[v], from, 2400)) - 26.0 * std.f32.ln(std.num.max(n.v, 0.05)) / 2.302585
             if last > -99.0 { louds.push(std.f32.abs(q - last)) }

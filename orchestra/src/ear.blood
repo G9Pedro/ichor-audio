@@ -2,9 +2,14 @@
 namespace orchestra
 
 /// Any recording, folded to one ear, at the rate everything here runs at.
-fn load(path: str) -> Vec<f32> needs { std.sys.Fs } { let bytes = std.sys.Fs.read(path) catch { _ => { let none: Vec<u8> = []; none } }; heard_as(bytes) }
+/// One that cannot be read is an empty one, which matches nothing.
+fn load(path: str) -> Vec<f32> needs { std.sys.Fs } { heard_as(bytes_of(path)) }
+/// The bytes of a recording, or none when it cannot be read.
+fn bytes_of(path: str) -> Vec<u8> needs { std.sys.Fs } { std.sys.Fs.read(path) catch { std.sys.IoError { .. } => { return [] } } }
+/// Says that there is no folder of recordings to compare with.
+fn no_folder(dir: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("no recordings in ${dir}") }
 fn heard_as(bytes: Vec<u8>) -> Vec<f32> {
-    let clip = try { audio.decode_wav_mono(bytes.view_of())? } catch { _ => { return [] } }
+    let clip = try { audio.decode_wav_mono(bytes.view_of())? } catch { audio.Error { .. } => { return [] } }
     if clip.sample_rate == 48000 { return clip.samples }
     // a windowed sinc, which is plenty for looking at things
     let ratio = clip.sample_rate.to_f32() / RATE
@@ -203,10 +208,10 @@ fn match_(who: str, how: str, fit: bool, ways: Vec<str>) needs { std.sys.Fs, std
     let dir = std.os.env("REAL") ?? "real"
     let sh = shelf(who, how)
     let files: Vec<(Vec<u8>, u64, f32)> = []
-    let listing = std.sys.Fs.list(dir) catch { _ => { std.sys.Stdio.eprintln("no recordings in ${dir}"); return } }
+    let listing = std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => { return no_folder(dir) } }
     for e in listing {
         if !e.name.starts_with(sh.path) { continue }
-        for l in 0..sh.layers.len() { if e.name.contains(sh.layers[l]) { files.push((std.sys.Fs.read("${dir}/${e.name}") catch { _ => { let none: Vec<u8> = []; none } }, l, named(e.name) + sh.up)); break } }
+        for l in 0..sh.layers.len() { if e.name.contains(sh.layers[l]) { files.push((bytes_of("${dir}/${e.name}"), l, named(e.name) + sh.up)); break } }
     }
     if files.len() == 0 { std.sys.Stdio.eprintln("nothing for ${who} ${how}"); return }
     // practise first, once, before everybody plays at the same time
@@ -266,7 +271,6 @@ fn match_(who: str, how: str, fit: bool, ways: Vec<str>) needs { std.sys.Fs, std
 // ------------------------------------------------------------------------------------------ learning a stroke
 
 /// How far one way of playing is from the real thing, over a handful of notes: tone, cleanness, pitch, how fast it speaks.
-@derive(Copy)
 struct Mark { way: Fiddle, all: f32, tone: f32, clean: f32, sour: f32, rise: f32, tail: f32 }
 
 /// How far a short note has fallen a tenth and two tenths of a second after its top, in decibels.
@@ -282,7 +286,7 @@ fn tune_(who: str, rounds: u32) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, 
     let dir = std.os.env("REAL") ?? "real"
     let sh = shelf(who, "short")
     let files: Vec<(Vec<f32>, f32, f32)> = []
-    for e in std.sys.Fs.list(dir) catch { _ => { return } } {
+    for e in std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => { return no_folder(dir) } } {
         if !e.name.starts_with(sh.path) { continue }
         for l in 0..sh.layers.len() { if e.name.contains(sh.layers[l]) { files.push((load("${dir}/${e.name}"), named(e.name) + sh.up, sh.weights[l])); break } }
     }
@@ -292,7 +296,7 @@ fn tune_(who: str, rounds: u32) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, 
     let best = Mark { way: fiddle(who), all: 9999.0, tone: 0.0, clean: 0.0, sour: 0.0, rise: 0.0, tail: 0.0 }
     let c = Luck { s: 4242u32 }
     for round in 0..rounds {
-        let ways: Vec<Fiddle> = [best.way]
+        let ways: Vec<Fiddle> = [best.way.clone()]
         let far: f32 = 0.55 / (1.0 + round.to_f32() * 0.55)
         for _ in 0..23u32 {
             let w = best.way
@@ -303,7 +307,7 @@ fn tune_(who: str, rounds: u32) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, 
             ways.push(w)
         }
         let marks = std.tasks.par_map_dynamic(ways.view_of(), 1, |w| {
-            let known = Player { pipe: pipe(who), known: [], fiddle: w }
+            let known = Player { pipe: pipe(who), known: [], fiddle: w.clone() }
             let (tone, clean, sour, rise, tail): (f32, f32, f32, f32, f32) = (0.0, 0.0, 0.0, 0.0, 0.0)
             let n = some.len().to_f32()
             for j in 0..some.len() {
@@ -326,12 +330,12 @@ fn tune_(who: str, rounds: u32) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, 
                 rise += std.num.min(std.f32.abs(q.rise - p.rise) * 1000.0, 120.0) / n
                 tail += (std.num.min(std.f32.abs(f.0 - g.0), 15.0) + 0.5 * std.num.min(std.f32.abs(f.1 - g.1), 15.0)) / n
             }
-            Mark { way: w, all: tone + 0.8 * clean + 0.12 * sour + 0.03 * rise + 0.35 * tail, tone, clean, sour, rise, tail }
+            Mark { way: w.clone(), all: tone + 0.8 * clean + 0.12 * sour + 0.03 * rise + 0.35 * tail, tone, clean, sour, rise, tail }
         })
         if round == 0 { let m = marks[0]; std.sys.Stdio.eprintln("${who} now: all ${m.all} tone ${m.tone} clean ${m.clean} sour ${m.sour} rise ${m.rise} tail ${m.tail}") }
         for m in marks { if m.all < best.all { best = m } }
     }
-    let (m, w) = (best.clone(), best.way)
+    let (m, w) = (best.clone(), best.way.clone())
     std.sys.Stdio.eprintln("${who} best: all ${m.all} tone ${m.tone} clean ${m.clean} sour ${m.sour} rise ${m.rise} tail ${m.tail}\n  grip: ${w.grip}, haste: ${w.haste}, touch: ${w.touch}, hand: ${w.hand}, hiss: ${w.hiss}, thump: ${w.thump}, die: ${w.die}")
 }
 
@@ -341,7 +345,7 @@ fn snaps(who: str, how: str) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std
     let dir = std.os.env("REAL") ?? "real"
     let sh = shelf(who, how)
     let (files, notes): (Vec<(Vec<f32>, f32, f32)>, Vec<f32>) = ([], [])
-    for e in std.sys.Fs.list(dir) catch { _ => { return } } {
+    for e in std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => { return no_folder(dir) } } {
         if !e.name.starts_with(sh.path) { continue }
         for l in 0..sh.layers.len() { if e.name.contains(sh.layers[l]) { files.push((load("${dir}/${e.name}"), named(e.name) + sh.up, sh.weights[l])); notes.push(named(e.name) + sh.up); break } }
     }
@@ -349,7 +353,7 @@ fn snaps(who: str, how: str) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std
     let real = std.tasks.par_map_dynamic(files.view_of(), 1, |f| { let (x, m, _) = f; let p = listen(x, 0, x.len(), m, 1.2); spit(x, frame(p.start + 0.3), frame(p.start + 1.0)) })
     let base = known.pipe
     for wall in [base.wall, 0.45f32] { for steep in [1.0f32, 0.6, 0.3] {
-        let me = Player { pipe: base, known: known.known.clone(), fiddle: known.fiddle }
+        let me = Player { pipe: base.clone(), known: known.known.clone(), fiddle: known.fiddle.clone() }
         me.pipe.wall = wall; me.pipe.steep = base.steep * steep
         let ours = std.tasks.par_map_dynamic(files.view_of(), 1, |f| {
             let (_, m, v) = f

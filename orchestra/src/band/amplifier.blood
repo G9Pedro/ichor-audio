@@ -30,7 +30,7 @@ fn amplifier(name: str) -> Amplifier { if name == "bark" { BARK } else if name =
 fn valve(x: f32, lean: f32) -> f32 { let y = x + lean; let s = y / std.f32.sqrt(1.0 + y * y); s - lean / std.f32.sqrt(1.0 + lean * lean) }
 
 /// A hill or a dip around one pitch, or a shelf: the usual second-order filter.
-struct Shaper { b0: f32, b1: f32, b2: f32, a1: f32, a2: f32, x1: f32 = 0.0, x2: f32 = 0.0, y1: f32 = 0.0, y2: f32 = 0.0 }
+@derive(Copy) struct Shaper { b0: f32, b1: f32, b2: f32, a1: f32, a2: f32, x1: f32 = 0.0, x2: f32 = 0.0, y1: f32 = 0.0, y2: f32 = 0.0 }
 fn shaper(kind: str, f: f32, q: f32, gain: f32) -> Shaper {
     let a = std.f32.exp(gain * 0.057564627)
     let w = TAU * std.num.min(f, 21000.0) / RATE
