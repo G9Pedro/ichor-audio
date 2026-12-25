@@ -2,45 +2,6 @@
 /// sound is.
 namespace eye
 
-/// How the picture is divided to look for flashes, across and down.
-priv const TILES: (u64, u64) = (3, 4)
-
-/// The most flashes in any one second. A flash is a rise and a fall, or a fall and a rise, of a tenth of full brightness
-/// or more, where the darker of the two is under 0.8. This is how WCAG 2.3.1 counts them; three a second is its limit.
-priv fn flashes(light_: Vec<f64>, rate: f64) -> u64 {
-    let turns: Vec<u64> = []
-    let (low, high): (f64, f64) = (light_.get_cloned(0) ?? 0.0, light_.get_cloned(0) ?? 0.0)
-    let way: i64 = 0
-    for i in 0..light_.len() {
-        let x = light_[i]
-        if way >= 0 { high = std.num.max(high, x) }
-        if way <= 0 { low = std.num.min(low, x) }
-        if way >= 0 && high - x >= 0.1 && x < 0.8 { turns.push(i); way = -1; low = x }
-            else if way <= 0 && x - low >= 0.1 && low < 0.8 { turns.push(i); way = 1; high = x }
-    }
-    let most: u64 = 0
-    for i in 0..turns.len() {
-        let n: u64 = 0
-        while i + n < turns.len() && (turns[i + n] - turns[i]).to_f64() < rate { n += 1 }
-        most = std.num.max(most, n / 2)
-    }
-    most
-}
-/// How bright each tile of a picture is, as light, then the whole picture.
-priv fn tiles(px: Vec<u8>, w: u64, h: u64) -> Vec<f64> {
-    let sums: Vec<f64> = Vec.filled(TILES.0 * TILES.1 + 1, 0.0)
-    for y in 0..h { for x in 0..w {
-        let i = (y * w + x) * 4
-        let l = 0.2126 * plain(px[i]) + 0.7152 * plain(px[i + 1]) + 0.0722 * plain(px[i + 2])
-        sums[y * TILES.1 / h * TILES.0 + x * TILES.0 / w] += l * (TILES.0 * TILES.1).to_f64()
-        sums[TILES.0 * TILES.1] += l
-    } }
-    for x in mut sums { x = x / (w * h).to_f64() }
-    sums
-}
-/// A screen value as light.
-priv fn plain(b: u8) -> f64 { let x = b.to_f64() / 255.0; if x <= 0.04045 { x / 12.92 } else { std.f64.pow((x + 0.055) / 1.055, 2.4) } }
-
 /// The second a part is first heard near `at`: when the sound first passes a tenth of the height it reaches. Nothing if
 /// something else of the same part is still ringing there.
 priv fn onset(b: audio.Buffer, at: f64) -> Option<f64> {
@@ -141,18 +102,31 @@ priv fn safe(s: Story, look: Look, style: Style, span: (f64, f64), fades: (f64, 
         let p = Painter.new(card()?, look, small, s, g, f)?
         defer p.close()
         let rows: Vec<Vec<f64>> = [Vec.with_capacity(f.len()) for _ in 0..TILES.0 * TILES.1 + 1]
-        for i in 0..f.len() { let t = tiles(p.bytes(i, f[i].reach)?, w, h); for k in 0..t.len() { rows[k].push(t[k]) } }
-        let (said, ok) = verdict(rows, small.rate, span.0)
+        let (near, far) = (Points.new(w, h, TILES, small.rate), Points.new(w, h, (1, 1), small.rate))
+        for i in 0..f.len() {
+            let l = lights(p.bytes(i, f[i].reach)?)
+            near.see(l)
+            far.see(l)
+            let t = tiles(l, w, h)
+            for k in 0..t.len() { rows[k].push(t[k]) }
+        }
+        near.finish()
+        far.finish()
+        let points = near.worst.clone()
+        points.push(far.worst[0])
+        let (said, ok) = verdict(rows, points, small.rate, span.0)
         std.sys.Stdio.eprintln("${look.name} ${shape.name}: $said; its height is at ${fixed(s.peak, 1)} s")
         if !ok { good = false }
     }
     good
 }
-/// What the brightness of the tiles over time says, in words, and whether it is safe.
-priv fn verdict(rows: Vec<Vec<f64>>, rate: f64, from: f64) -> (str, bool) {
+/// What the brightness of the tiles over time says, in words, and whether it is safe. A tile flashes when its mean does, and
+/// when enough of its points do, which `points` has counted, tile by tile and then
+/// the whole: light that only changes places leaves the mean as it was.
+priv fn verdict(rows: Vec<Vec<f64>>, points: Vec<u64>, rate: f64, from: f64) -> (str, bool) {
     let last = rows.len() - 1
-    let (worst, whole_): (u64, u64) = (0, flashes(rows[last], rate))
-    for k in 0..last { worst = std.num.max(worst, flashes(rows[k], rate)) }
+    let (worst, whole_): (u64, u64) = (0, std.num.max(points[last], flashes(rows[last], rate)))
+    for k in 0..last { worst = std.num.max(worst, std.num.max(points[k], flashes(rows[k], rate))) }
     // the brightest second and a half
     let (top, at, n): (f64, u64, u64) = (0.0, 0, (rate * 1.5).to_u64())
     for i in 0..rows[last].len() {

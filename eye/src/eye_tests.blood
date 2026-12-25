@@ -86,6 +86,39 @@ test "flashes are counted as WCAG counts them" {
     assert flashes(slow, 60.0) == 1
     assert flashes(faint, 60.0) == 0
 }
+/// The most flashes a quarter of a tile sees in a second when every point of a picture is lit by its place and the frame.
+priv fn seen_by_points(lit: (u64, u64, u64) -> bool) -> Vec<u64> {
+    let (w, h): (u64, u64) = (120, 160)
+    let p = Points.new(w, h, TILES, 60.0)
+    for i in 0..120u64 {
+        let l: Vec<f32> = []
+        for k in 0..w * h { l.push(if lit(k % w / FINE, k / w / FINE, i) { 0.6 } else { 0.1 }) }
+        p.see(l)
+    }
+    p.finish()
+    p.worst
+}
+test "flashes that only trade places are counted too" {
+    // halves of every tile swap their light ten times a second, so no mean ever changes
+    let swap = seen_by_points { (x: u64, _: u64, i: u64) -> bool => (x / 4 + i / 6) % 2 == 0 }
+    for n in swap { assert n >= 4 }
+    // the same swap once a second is calm, and what flashes in less than a quarter of a tile does not count
+    let slow = seen_by_points { (x: u64, _: u64, i: u64) -> bool => (x / 4 + i / 30) % 2 == 0 }
+    let small = seen_by_points { (x: u64, _: u64, i: u64) -> bool => x % 8 == 0 && i / 6 % 2 == 0 }
+    for n in slow { assert n == 1 }
+    for n in small { assert n == 0 }
+    // broad stripes that pass five times a second count; the same in a third of the rows, a few at a time, do not
+    let stripes = seen_by_points { (x: u64, _: u64, i: u64) -> bool => (x * 12 + i * 8) % 96 < 48 }
+    let marks = seen_by_points { (x: u64, y: u64, i: u64) -> bool => y % 3 == 0 && (x * 12 + i * 8) % 96 < 48 }
+    for n in stripes { assert n >= 4 }
+    for n in marks { assert n == 0 }
+}
+test "a long film at any rate stays with its sound" {
+    for rate in [23.976f64, 29.97, 59.94, 60.0, 119.88] {
+        let n = (rate * 600.0).to_u64()
+        assert std.f64.abs(tick_of(n, rate).to_f64() / TICKS.to_f64() - n.to_f64() / rate) < 0.0001
+    }
+}
 test "the beginning of a sound is found to a hundredth of a second" {
     let b = audio.Buffer.silent(48000, 48000)
     for i in 24000..40000u64 { let x = (0.5 * std.f64.sin(i.to_f64() * 0.06)).to_f32(); b.samples[i * 2] = x; b.samples[i * 2 + 1] = x }

@@ -136,6 +136,9 @@ priv fn Film.close(f: Film) needs { Mac } {
     Mac.release(f.bridge); Mac.release(f.eyes); Mac.release(f.writer)
 }
 
+/// When a frame is shown, in ticks from the first. Each is rounded by itself, so no error grows over a long film.
+priv fn tick_of(frame: u64, rate: f64) -> i64 { (frame.to_f64() * TICKS.to_f64() / rate + 0.5).to_i64() }
+
 /// Draws every frame and writes the film.
 pub fn Painter.film(mut p: Painter, d: Obj, style: Style, frames: Vec<Frame>,
     r: Reel) -> Tally needs { Mac, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { Trouble } {
@@ -147,7 +150,6 @@ pub fn Painter.film(mut p: Painter, d: Obj, style: Style, frames: Vec<Frame>,
     let began = std.sys.Clock.now()
     let (card, waited): (f64, f64) = (0.0, 0.0)
     let going: [Option<(Obj, Obj)>; 3] = [.None, .None, .None]
-    let step = (TICKS.to_f64() / style.rate + 0.5).to_i64()
     let n = frames.len()
     let said = began
     for i in 0..n + AHEAD {
@@ -163,8 +165,9 @@ pub fn Painter.film(mut p: Painter, d: Obj, style: Style, frames: Vec<Frame>,
             f.listen()?
             while !Mac.ready(f.eyes) { f.listen()?; std.sys.Clock.sleep(NAP) }
             waited += (std.sys.Clock.now() - t0).to_f64() / 1000000000.0
-            if !Mac.append(f.bridge, pic, move Moment { value: (i - AHEAD).to_i64() * step, scale: TICKS }) { let _ = need(.None,
-                Mac.trouble(f.writer), "frame ${i - AHEAD}")? }
+            if !Mac.append(f.bridge, pic, move Moment { value: tick_of(i - AHEAD, style.rate), scale: TICKS }) {
+                let _ = need(.None, Mac.trouble(f.writer), "frame ${i - AHEAD}")?
+            }
             Mac.release(pic); Mac.release(c)
             going[slot] = .None
         }
