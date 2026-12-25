@@ -466,6 +466,13 @@ pub fn Row.pizz(mut t: Row, at: f32, midi: f32, v: f32, from: u32, to: u32, seat
 
 // ------------------------------------------------------------------------------------------------- skins
 
+/// The two that a ring shape of a skin really is: how much of the blow each has, and how far each is off its pitch, as a share of
+/// it. One that dies too soon to beat stays one and has all of it.
+fn twins(t60: f32, mut k: Luck) -> Vec<(f32, f32)> {
+    let split = if t60 > 1.4 { 0.0012 * (1.0 + 0.6 * k.next()) } else { 0.0 }
+    let tip = 0.65 + 0.10 * k.next()
+    if split == 0.0 { [(1.0, 0.0)] } else { [(tip, split), (1.0 - tip, 0.0 - split)] }
+}
 /// A kettledrum: a skin over a bowl of air, which pulls its shapes almost into tune. The felt stick stays
 /// on the skin for a few thousandths of a second; the harder the blow, the shorter it stays.
 ///
@@ -487,14 +494,11 @@ pub fn Row.kettle(mut t: Row, at: f32, midi: f32, v: f32, side: f32) {
         let x_ = f * touch
         let hit_ = std.num.max(std.f32.abs(std.f32.cos(PI * x_) / (1.0 - 4.0 * x_ * x_ + 0.0001)), 0.34 / (1.0 + 2.6 * x_ * x_))
         let a = 0.42 * v * g * std.num.min(hit_, 1.0) * (1.0 + 0.15 * k.next())
-        let split = if t60 > 1.4 { 0.0012 * (1.0 + 0.6 * k.next()) } else { 0.0 }
-        let tip = 0.65 + 0.10 * k.next()
-        for (part, slip) in [(tip, split), (1.0 - tip, 0.0 - split)] {
+        for (part, slip) in twins(t60, mut k) {
             let c = TAU * f * (1.0 + slip) / RATE
             let (cs, sn, fade) = (std.f32.cos(c), std.f32.sin(c), std.f32.exp(-6.9 / (RATE * t60)))
             let (x, z): (f32, f32) = (0.0, a * part)
             for i in 0..frame(t60 * 1.2) { let nx = (x * cs + z * sn) * fade; z = (z * cs - x * sn) * fade; x = nx; t.add(start + i, x, side) }
-            if split == 0.0 { break }
         }
     }
     let felt = filter(320.0 + 700.0 * v, 0.7)
