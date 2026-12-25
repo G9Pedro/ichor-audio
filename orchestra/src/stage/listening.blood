@@ -75,24 +75,34 @@ priv fn Room.between_chairs(r: Room, from: Vec<Chair>, to: Vec<Chair>) -> Vec<Ve
     })
 }
 
+/// Who listened to whom, and how far every note moved for it, in cents and seconds.
+pub struct Listened { groups: Vec<Group>, notes: Vec<Known>, cents: Vec<f32>, seconds: Vec<f32>, most: (f32, f32, f32) }
 /// Lets everybody in `jobs` hear the rest and adjust. `much` is 0 for not at all and 1 for a good orchestra. The jobs must still be
 /// in the order they were made: the desks of a line one after another.
-pub fn Room.listen(r: Room, mut jobs: Vec<Job>, much: f32) -> (Agreement, Agreement) needs { std.tasks.Tasks } {
+pub fn Room.listen(r: Room, mut jobs: Vec<Job>, much: f32) -> Listened needs { std.tasks.Tasks } {
     let (groups, notes) = gathered(jobs)
-    if groups.len() == 0 { return (nobody(), nobody()) }
+    if groups.len() == 0 { return Listened { groups, notes, cents: [], seconds: [], most: (0.0, 0.0, 0.0) } }
     let from: Vec<Chair> = [r.desks[jobs[g.jobs[g.jobs.len() / 2]].desk].one.clone() for g in groups]
     let to: Vec<Chair> = [r.desks[j.desk].one.clone() for j in jobs]
     let heard = r.between_everybody(from, to)
-    let before = agreement(groups, notes, [0.0 for _ in notes], [0.0 for _ in notes])
-    // everything in the order it begins
-    let order: Vec<u64> = [i for i in 0..notes.len()]
-    order.sort_by(|a, b| sooner(notes[a].at, notes[b].at))
+    let order = as_they_begin(notes)
     let (tuned, louder) = tune_in(groups, notes, at_once_with(notes, order), heard, jobs)
     let waits = keep_time(groups, notes, order, heard, r.building.speed())
     let (cents, seconds, most) = r.settle_in(groups, notes, Advice { tuned, louder, waits, much }, mut jobs)
-    let after = agreement(groups, notes, cents, seconds)
-    after.most = most
+    Listened { groups, notes, cents, seconds, most }
+}
+/// How well everybody agreed before they listened, and after. Worked out only for whoever asks: a performance does not.
+pub fn Listened.compared(l: Listened) -> (Agreement, Agreement) {
+    let before = agreement(l.groups, l.notes, [0.0 for _ in l.notes], [0.0 for _ in l.notes])
+    let after = agreement(l.groups, l.notes, l.cents, l.seconds)
+    after.most = l.most
     (before, after)
+}
+/// Every note, in the order they begin.
+priv fn as_they_begin(notes: Vec<Known>) -> Vec<u64> {
+    let order: Vec<u64> = [i for i in 0..notes.len()]
+    order.sort_by(|a, b| sooner(notes[a].at, notes[b].at))
+    order
 }
 priv fn sooner(a: f32, b: f32) -> std.Ordering { if a < b { .Less } else if a > b { .Greater } else { .Equal } }
 
@@ -301,20 +311,19 @@ priv fn nobody() -> Agreement { Agreement { held: [(0, 0.0, 0.0); 12], spread: 0
 /// Measures how well everybody agrees when each note is moved by some cents and seconds.
 priv fn agreement(groups: Vec<Group>, notes: Vec<Known>, cents: Vec<f32>, seconds: Vec<f32>) -> Agreement {
     let out = nobody()
-    for a in 0..notes.len() {
-        let x = notes[a]
-        if groups[x.group].fixed || x.end - x.at < 0.4 { continue }
-        for b in 0..notes.len() {
-            let y = notes[b]
-            if a == b || y.midi > x.midi || (y.midi == x.midi && b > a) || groups[y.group].fixed || y.end - y.at < 0.4 { continue }
-            if std.num.min(x.end, y.end) - std.num.max(x.at, y.at) < 0.4 { continue }
-            let step = (std.f32.floor(x.midi - y.midi + 0.5).to_u64()) % 12
-            let (want, _) = pure(x.midi, y.midi)
-            let wide = cents[a] - cents[b]
-            let (n, w, e) = out.held[step]
-            out.held[step] = (n + 1, w + wide, e + std.f32.abs(wide - want))
-        }
-    }
+    let held = [i for i in as_they_begin(notes) if !groups[notes[i].group].fixed && notes[i].end - notes[i].at >= 0.4]
+    for i in 0..held.len() { for k in i + 1..held.len() {
+        let (first, second) = (held[i], held[k])
+        // everything after this one begins too late to sound with the first for long
+        if notes[first].end - notes[second].at < 0.4 { break }
+        let (high, low) = if notes[first].midi > notes[second].midi { (first, second) } else { (second, first) }
+        let (upper, lower) = (notes[high].midi, notes[low].midi)
+        let step = (std.f32.floor(upper - lower + 0.5).to_u64()) % 12
+        let (want, _) = pure(upper, lower)
+        let wide = cents[high] - cents[low]
+        let (n, w, e) = out.held[step]
+        out.held[step] = (n + 1, w + wide, e + std.f32.abs(wide - want))
+    } }
     for i in 0..12u64 { let (n, w, e) = out.held[i]; if n > 0 { out.held[i] = (n, w / n.to_f32(), e / n.to_f32()) } }
     // moments at which at least three parts begin something
     let starts: Vec<(f32, u64, f32)> = [(notes[i].at, groups[notes[i].group].part, notes[i].at + seconds[i]) for i in 0..notes.len()]

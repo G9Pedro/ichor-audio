@@ -18,7 +18,7 @@ pub fn serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdi
     if what == "listen" {
         let s = read_score(std.sys.Fs.read_text(args.get_cloned(1) ?? "") catch { _ => { std.sys.Stdio.eprintln("orchestra listen SCORE.notes"); return 1 } })
         let (place, _, jobs) = s.seated()
-        let (before, after) = place.listen(mut jobs, s.setting.together)
+        let (before, after) = place.listen(mut jobs, s.setting.together).compared()
         return say(before.against(after))
     }
     if what == "tone" { return tone_text(std.sys.Fs.read_text(args.get_cloned(1) ?? "") catch { _ => { std.sys.Stdio.eprintln("orchestra tone SCORE.notes"); return 1 } }) }

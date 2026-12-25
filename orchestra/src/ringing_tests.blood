@@ -28,7 +28,7 @@ n 0.5 64 4 0.4 0.4 0 0
 part d.piano piano hit 1
 n 0.5 60 4 0.4 0.4 0 0\n"
         let (place, _, jobs) = read_score(page).seated()
-        let (before, after) = place.listen(mut jobs, 1.0)
+        let (before, after) = place.listen(mut jobs, 1.0).compared()
         // the third comes down, but not all the way, and the fifth stays
         let (_, third, off) = after.held[4]
         assert third < -6.0 && third > -15.0
