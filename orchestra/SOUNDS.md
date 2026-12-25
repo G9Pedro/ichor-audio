@@ -32,6 +32,7 @@ The place is always the moment that matters to a picture. A blow lands on it, so
 | `stone` | a stone block is put down | `wide 0.35` metres |
 | `creak` | a heavy door on a dry hinge | `long 1.8` seconds |
 | `sing` | a cymbal under a bow | `long 3` seconds |
+| `swell` | a hanging cymbal rolled with soft mallets, louder and louder | `long 3` seconds, `ring 3` seconds until a hand stops it; `ring 0.06` stops it at once |
 
 All but `drum`, `pass` and `glass` also take `side`, from -1 on the left to 1 on the right.
 

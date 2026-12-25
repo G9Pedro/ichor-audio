@@ -9,7 +9,7 @@
 namespace orchestra
 
 /// What can be asked for: its name, what it is, and the words it takes with what they are when nothing is said.
-pub const SOUNDS: [(str, str, [(str, f32); 5]); 10] = [
+pub const SOUNDS: [(str, str, [(str, f32); 5]); 11] = [
     ("drum", "big drums struck with sticks", [("count", 1.0), ("tune", 74.0), ("", 0.0), ("", 0.0), ("", 0.0)])
     ("pass", "something thrown through the air", [("thick", 0.03), ("speed", 42.0), ("near", 1.6), ("before", 0.45), ("after", 0.35)])
     ("glass", "a pane breaks and falls", [("wide", 0.9), ("high", 1.1), ("count", 130.0), ("", 0.0), ("", 0.0)])
@@ -19,6 +19,7 @@ pub const SOUNDS: [(str, str, [(str, f32); 5]); 10] = [
     ("crate", "a wooden crate put down", [("wide", 0.45), ("", 0.0), ("", 0.0), ("", 0.0), ("", 0.0)])
     ("stone", "a stone block put down", [("wide", 0.35), ("", 0.0), ("", 0.0), ("", 0.0), ("", 0.0)])
     ("creak", "a heavy door on a dry hinge", [("long", 1.8), ("", 0.0), ("", 0.0), ("", 0.0), ("", 0.0)])
+    ("swell", "a hanging cymbal rolled louder and louder; its height is the moment", [("long", 3.0), ("ring", 3.0), ("", 0.0), ("", 0.0), ("", 0.0)])
     ("sing", "a cymbal under a bow; ends on the moment", [("long", 3.0), ("", 0.0), ("", 0.0), ("", 0.0), ("", 0.0)])
 ]
 
@@ -76,7 +77,9 @@ pub fn Sound.over(s: Sound) -> f32 {
         "glass" => 2.2 * std.f32.sqrt(2.0 * w[1] / 9.81) + 1.5
         "switch" => w[1] + 0.5
         "creak" => w[0] + 0.6
-        "sing" => 2.5
+        "sing" => 5.0
+        "drum" => 2.3
+        "swell" => w[1] + 0.2
         _ => 1.5
     }
     s.at + more
@@ -94,16 +97,17 @@ pub fn Row.sounds(mut t: Row, s: Sound) {
     else if s.what == "crate" { t.placed(s.at, s.v, STUFFS[5].1, w[0], s.side) }
     else if s.what == "stone" { t.placed(s.at, s.v, STUFFS[3].1, w[0], s.side) }
     else if s.what == "creak" { t.creaked(s.at, w[0], s.v, s.side) }
+    else if s.what == "swell" { let from = std.num.max(s.at - w[0], 0.0); t.rolled(from, s.at - from, s.v, HANGING, s.at + w[1], s.side) }
     else if s.what == "sing" { t.sung(std.num.max(s.at - w[0], 0.0), std.num.min(w[0], s.at), s.v, s.side) }
 }
 
 /// Where each happens: half its width on the stage and how far from the front in metres, how much of a close microphone, in decibels, and
 /// how much louder than its own row it is, so that at the same strength it stands beside an orchestra as it would in life. Zero from the
 /// front stands for the back row, beside the timpani.
-priv const SPOTS: [(str, f32, f32, f32, f32); 10] = [
+priv const SPOTS: [(str, f32, f32, f32, f32); 11] = [
     ("drum", 3.2, 0.0, -6.0, 16.0), ("pass", 4.5, 3.0, -9.0, 14.0), ("glass", 1.8, 2.4, -7.0, 16.0), ("wind", 1.2, 2.2, -6.0, 14.0)
     ("spin", 0.8, 1.8, -5.0, 16.0), ("switch", 0.8, 1.8, -5.0, 14.0), ("crate", 1.6, 2.6, -7.0, 16.0), ("stone", 1.6, 2.6, -7.0, 16.0)
-    ("creak", 1.6, 3.0, -7.0, 14.0), ("sing", 1.6, 5.0, -8.0, 14.0)
+    ("creak", 1.6, 3.0, -7.0, 14.0), ("sing", 1.6, 5.0, -8.0, 14.0), ("swell", 1.6, 0.0, -8.0, 14.0)
 ]
 /// Everything of one kind that happens, as the hall's microphones hear it.
 pub struct Happened { pub what: str, pub heard: Row }

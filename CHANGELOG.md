@@ -54,8 +54,9 @@ What changed in Ichor, newest first.
 - **Players hear each other:** they tune, time and balance a little to one another, and free strings and drums ring along. Every song sounds different from before. `together 0` and `ringing 0` turn this off.
 - **A band:** drums, cymbals, hands, electric bass and guitar with their amplifiers, an electric piano and five synthesisers. Each is worked out from how it moves or how it is wired, and each has a channel at a desk with places, rooms, echoes, amplifiers and room made for the kick. [BAND.md](orchestra/BAND.md) shows all of it.
 - Glockenspiel and sleigh bells.
+- `sound swell` rolls a hanging cymbal up to a moment. It opens upwards as a real one does, because the high shapes are fed by the low ones.
 - `tone` makes a part warmer or brighter by moving the player, the microphone and the bow, and `equaliser` is there too.
-- **Sounds for films that are simulated too:** ten things that are not instruments, from big drums to a coin settling on a table. `sound glass 3:1 0.9` in a song puts one on a beat, in the same hall as the players. [SOUNDS.md](orchestra/SOUNDS.md) lists them.
+- **Sounds for films that are simulated too:** eleven things that are not instruments, from big drums to a coin settling on a table. `sound glass 3:1 0.9` in a song puts one on a beat, in the same hall as the players. [SOUNDS.md](orchestra/SOUNDS.md) lists them.
 - `moving 1` lets single players sway as they play. It is off unless a page asks for it.
 - `ichor orchestra begins WHO` shows how bowed notes start against recorded ones, and `ichor orchestra evenly WHO` how even the loudness is from low to high.
 - `ichor orchestra faults` also counts bowed notes that speak late, and names the first notes that miss.
@@ -66,6 +67,7 @@ What changed in Ichor, newest first.
 - Bowed notes speak sooner, above all on the cello and the bass, and are even in strength from low to high. Every player has a wooden box of their own.
 - Every note of the clarinet, flute, oboe, bassoon and horn is checked: right octave, soon enough, and as loud as its neighbours.
 - A piano's three strings pull on one bridge, so a note falls fast at first and then rings on. Piano, harp and plucked strings were tuned again.
+- The bowed cymbal and the big drums of `sound` were rebuilt from recorded ones: the cymbal hisses and sings instead of humming one chord, and a drum rings about twice as long.
 - The mixes of the songs here follow the new balance. A song of your own may want its winds a few decibels up.
 
 ### Code

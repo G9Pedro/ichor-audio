@@ -54,6 +54,80 @@ fn Row.bronze(mut t: Row, at: f32, v: f32, m: Alloy, room: f32, seed: u32, until
     }
 }
 
+/// Two soft mallets roll on a hanging cymbal, harder and harder, until `at + long`. A hand takes hold of it at `until`.
+pub fn Row.rolled(mut t: Row, at: f32, long: f32, v: f32, m: Alloy, until: f32, side: f32) {
+    let k = luck(at, 53.0, 67)
+    let blows: Vec<(u64, f32)> = []
+    let u: f32 = 0.0
+    let left = true
+    while u < long {
+        let x = u / long
+        // the hands are not alike, and hurry a little as they grow
+        blows.push((frame(u), v * (0.10 + 0.90 * std.f32.exp(1.35 * std.f32.ln(std.num.max(x, 0.001)))) * (1.0 + 0.10 * k.next()) * (if left { 1.0 } else { 0.93 })))
+        u += (1.0 + 0.10 * k.next()) / (12.0 + 5.0 * x)
+        left = !left
+    }
+    blows.push((frame(long), v))
+    t.fed(at, blows, until, m, 0.36, 41, side)
+}
+/// Feeds a cymbal with many small pushes, each a moment and a strength. The highest shapes are not reached by them at all: they are fed by
+/// the ones below, which takes time and strength, so the sound opens upwards by itself.
+pub fn Row.fed(mut t: Row, at: f32, blows: Vec<(u64, f32)>, until: f32, m: Alloy, share: f32, seed: u32, side: f32) {
+    let k = luck(at, seed.to_f32(), 68)
+    let own = Luck { s: seed * 7919u32 + 13u32 }
+    let start = frame(at)
+    let last = blows[blows.len() - 1].0
+    let stop = std.num.max(frame(std.num.max(until - at, 0.0)), last)
+    let choke = std.f32.exp(-6.9 / (RATE * 0.09))
+    let end = std.num.min(stop + frame(0.12), if t.a.len() > start { t.a.len() - start } else { 0 })
+    // beyond a certain strength the plate boils: every shape feeds higher ones, and more strength only spreads further up
+    let levels: Vec<Vec<f32>> = []
+    for b in 0..LADDER {
+        levels.push([{
+            let y = (w.1 - 0.35) / 0.6
+            std.f32.exp(0.11512925 * mix(m.soft[b], m.hard[b], if y > 0.0 { std.f32.exp(0.38 * std.f32.ln(y + 0.0001)) } else { y }))
+        } for w in blows])
+    }
+    let calm = std.f32.exp(-1.0 / (RATE * 0.35))
+    for b in 0..LADDER {
+        let low = LOWEST * std.f32.exp(0.23104906 * (b.to_f32() - 0.5))
+        let wide = low * 0.2599
+        let n = std.num.max((wide * 0.05).to_u64(), 2)
+        // pushes pile up on what still rings, so each brings less than a single one would
+        let each = share * std.f32.sqrt(2.0 / n.to_f32())
+        let up = 1.0 - std.f32.exp(-1.0 / (RATE * std.num.max(m.rise[b] * 0.4, 0.0015)))
+        for i in 0..n {
+            let f = low + wide * (i.to_f32() + 0.5 + 0.45 * own.next()) / n.to_f32()
+            if f > 20000.0 { break }
+            let c = TAU * f / RATE
+            let (cs, sn, fade) = (std.f32.cos(c), std.f32.sin(c), std.f32.exp(-6.9 / (RATE * m.rest[b] * (1.0 + 0.15 * own.next()))))
+            let place = std.num.clamp(side + 0.34 * own.next(), 0.0, 1.0)
+            let (l, r) = (std.f32.sqrt(1.0 - place), std.f32.sqrt(place))
+            let ready = 0.55 + 0.45 * own.next()
+            let above = (i.to_f32() + 0.5) / n.to_f32() - 0.5
+            let beside = if above < 0.0 { if b == 0 { 0u64 } else { b - 1 } } else { std.num.min(b + 1, LADDER - 1) }
+            let boil: f32 = 0.0000335
+            // what sounds, and what is on its way up
+            let (x, z, p, q): (f32, f32, f32, f32) = (0.0, 0.0, 0.0, 0.0)
+            let next: u64 = 0
+            for j in 0..end {
+                while next < blows.len() && blows[next].0 <= j {
+                    let a = each * mix(levels[b][next], levels[beside][next], std.f32.abs(above)) * (ready + 0.45 * k.next())
+                    let turn_ = PI * k.next()
+                    p += a * std.f32.cos(turn_); q += a * std.f32.sin(turn_); next += 1
+                }
+                let (dp, dq) = (p * up, q * up)
+                p -= dp; q -= dq; x += dp; z += dq
+                if j > last { boil *= calm }
+                let d = if j < stop { fade - (if j > last { boil } else { 0.0 }) } else { choke }
+                let (nx, np) = ((x * cs + z * sn) * d, p * cs + q * sn)
+                z = (z * cs - x * sn) * d; q = q * cs - p * sn; x = nx; p = np
+                t.a[start + j] += x * l; t.b[start + j] += x * r
+            }
+        }
+    }
+}
+
 /// What a recording says about each third of an octave: how loud, how it comes and how it goes.
 struct Fall { level: f32, first: f32, rest: f32, under: f32, rise: f32, front: f32 }
 fn falls_of(x: Vec<f32>) -> Vec<Fall> {

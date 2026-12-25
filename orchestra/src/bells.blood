@@ -22,7 +22,8 @@ pub fn Row.steel(mut t: Row, at: f32, midi: f32, v: f32) {
 }
 
 /// Twelve loose steel peas. Integrate in the accelerating frame of the
-/// strap, one stroke and its recoil. Each shell keeps its radius, wall gauge
+/// strap, one stroke and its recoil. All are cast alike, so their notes crowd
+/// round the same few places and beat against each other. Each shell keeps its radius, wall gauge
 /// and split modes across strokes. Each ball starts in a different place.
 pub fn Row.harness(mut t: Row, at: f32, v: f32) {
     let hand = luck(at, 83.0, 71)
@@ -30,8 +31,8 @@ pub fn Row.harness(mut t: Row, at: f32, v: f32) {
     let period = 0.071 + 0.006 * hand.next()
     let force = (44.0 + 90.0 * v) * (1.0 + 0.09 * hand.next())
     for _ in 0..12u32 {
-        let r = 0.0108 + 0.0017 * set.next()
-        let wall = 0.00040 + 0.000036 * set.next()
+        let r = 0.0106 + 0.00016 * set.next()
+        let wall = 0.00041 + 0.000005 * set.next()
         let gap = r - 0.0029
         let tilt = set.next()
         let side = 0.5 + 0.26 * tilt
@@ -52,7 +53,7 @@ pub fn Row.harness(mut t: Row, at: f32, v: f32) {
             if impact < 0.105 { continue }
             let amp = 0.017 * v * impact
             let hit = start + j * 12
-            for (ratio, weight, life) in [(1.0f32, 1.0f32, 0.245f32), (1.046, 0.67, 0.208), (1.76, 0.52, 0.158), (2.61, 0.29, 0.116), (3.37, 0.15, 0.094)] {
+            for (ratio, weight, life) in [(1.0f32, 0.75f32, 0.30f32), (1.021, 0.45, 0.26), (2.05, 0.62, 0.30), (2.33, 0.50, 0.24), (2.62, 0.70, 0.21), (3.52, 0.34, 0.20), (4.02, 0.60, 0.17), (4.24, 0.50, 0.17), (6.55, 0.22, 0.12)] {
                 t.mode(hit, f0 * ratio, amp * weight * (1.0 + 0.27 * hand.next()), life, 0.00039, side)
             }
         }

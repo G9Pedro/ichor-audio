@@ -14,7 +14,7 @@ pub fn Row.drum(mut t: Row, at: f32, v: f32, tune: f32, side: f32, seed: u32) {
     let k = Luck { s: seed * 104729u32 + (at * 1000.0).to_u32() }
     let _ = k.next(); let _ = k.next()
     let start = frame(at)
-    let n = frame(1.5)
+    let n = frame(2.2)
     // the stick: a third of a kilo of oak on leather. The harder it lands, the sooner it is off again
     let touch = 0.0044 * std.f32.exp(-0.9 * v)
     let own = tune * (1.0 + 0.012 * k.next())
@@ -23,11 +23,15 @@ pub fn Row.drum(mut t: Row, at: f32, v: f32, tune: f32, side: f32, seed: u32) {
         let (r, g) = SKIN[i]
         let f = own * r * (1.0 + 0.006 * k.next())
         // a half-sine push of that length, as a shape that swings at f feels it
-        let y = 2.0 * f * touch
-        let feels = std.f32.abs(std.f32.cos(0.5 * PI * y) / (1.0 - y * y + 0.0001))
+        let feels = blow(f, touch)
         // the lowest is a pump and gives itself away to the air at once; the other skin keeps the next ones going
-        let long = if i == 0 { 0.42 } else { 0.75 / (1.0 + 0.16 * r * r) + 0.06 }
+        let long = if i == 0 { 0.75 } else { 1.3 / (1.0 + 0.022 * r * r) }
         state.push((f, long, g * std.num.min(feels, 1.0) * (0.85 + 0.15 * k.next()), 0.0, 0.0, std.num.clamp(side + 0.10 * k.next() * r * 0.4, 0.0, 1.0)))
+    }
+    // above the shapes with names there is a crowd of small ones, which is the skin itself
+    for i in 0..46u32 {
+        let r = 9.5 + 0.55 * i.to_f32() + 0.3 * k.next()
+        state.push((own * r, 0.62 / (1.0 + 0.05 * (r - 9.0)), 0.42 * blow(own * r, touch) * (0.6 + 0.4 * k.next()) * std.f32.sqrt(9.5 / r), 0.0, 0.0, std.num.clamp(side + 0.12 * k.next(), 0.0, 1.0)))
     }
     for q in 0..state.len() {
         let (f, long, g, _, _, where_) = state[q]
@@ -100,7 +104,7 @@ pub fn Row.shattered(mut t: Row, at: f32, v: f32, wide: f32, high: f32, count: u
 pub fn Row.wound(mut t: Row, at: f32, long: f32, v: f32, from: f32, to: f32, side: f32) {
     let k = luck(at, from, 83)
     let steel = Stuff { heavy: 7850.0, quick: 5200.0, loss: 0.006 }
-    let wheel = plate_of(steel, 0.075, 0.075, 0.004, 24, 9).with(crate_of(Stuff { heavy: 700.0, quick: 3900.0, loss: 0.03 }, 0.17, 0.007, 4), 0.55)
+    let wheel = plate_of(steel, 0.075, 0.075, 0.004, 24, 9).with(crate_of(Stuff { heavy: 700.0, quick: 3900.0, loss: 0.03 }, 0.17, 0.007, 4), 0.95)
     let (teeth, u): (f32, f32) = (0.0, 0.0)
     let free: f32 = 0.0
     while u < long {
@@ -113,7 +117,7 @@ pub fn Row.wound(mut t: Row, at: f32, long: f32, v: f32, from: f32, to: f32, sid
             let fast = 400.0 * fall
             // the wheel turns a little further each time, and the same tooth is always the bent one
             let bent = if (teeth.to_u64()) % 24 == 7 { 1.25 } else { 1.0 }
-            t.struck(at + u, wheel.held(0.5), Striker { heavy: 0.018, hard: 2.0e8 }, fast * bent * (0.8 + 0.5 * x), 1.8 * v * (0.45 + 0.55 * x), side + 0.06 * k.next())
+            t.struck(at + u, wheel.held(0.30), Striker { heavy: 0.018, hard: 2.0e8 }, fast * bent * (0.8 + 0.5 * x), 1.8 * v * (0.45 + 0.55 * x), side + 0.06 * k.next())
             free = u + fall
         }
         teeth += 1.0
@@ -197,12 +201,57 @@ pub fn Row.creaked(mut t: Row, at: f32, long: f32, v: f32, side: f32) {
     t.rubbed(at, long, door, r, 25.0 * v, side)
 }
 
-/// A cymbal with a bow drawn up its edge, louder and louder, let go at `at + long`.
+/// The shapes of a hanging cymbal that a bow can make sing: pitch in hertz, how strong in decibels, how long each rings on.
+priv const SINGERS: [(f32, f32, f32); 7] = [
+    (617.0, -11.0, 9.0), (1043.0, -8.0, 9.0), (1574.0, -13.0, 7.0), (2381.0, -7.0, 6.0), (3322.0, -10.0, 5.0), (4567.0, -9.0, 4.0), (6890.0, -17.0, 2.5)
+]
+/// A cymbal with a bow drawn up its edge, louder and louder, let go at `at + long`. The bow sticks and slips some hundred times a second.
+/// That wakes the whole plate a little, and now and then it falls in step with one shape, which then sings out over the others until the bow
+/// loses it again.
 pub fn Row.sung(mut t: Row, at: f32, long: f32, v: f32, side: f32) {
-    let cymbal = plate_of(Stuff { heavy: 8700.0, quick: 3700.0, loss: 0.0014 }, 0.40, 0.37, 0.0011, 700, 41)
-    let r = Rub {
-        fast: [(0.0, 0.02), (long * 0.5, 0.16), (long, 0.42)], press: [(0.0, 0.25), (long * 0.4, 1.4), (long * 0.8, 5.0), (long * 0.97, 13.0), (long, 0.0)]
-        spring: 60000.0, heavy: 0.03, grip: 0.8, slide: 0.25
+    let k = luck(at, 40.0, 87)
+    // the arm: it leans in, and no two centimetres of hair hold alike
+    let press: Vec<(u64, f32)> = []
+    let (u, rough): (f32, f32) = (0.0, 0.0)
+    while u < long {
+        let x = u / long
+        rough += 0.03 * (k.next() * 2.4 - rough)
+        press.push((frame(u), std.num.clamp(v * (0.16 + 0.84 * x * std.f32.sqrt(x)) * (1.0 + 0.9 * rough), 0.02, 1.0)))
+        u += (1.0 + 0.6 * k.next()) / 170.0
     }
-    t.rubbed(at, long, cymbal, r, 3.6 * v, side)
+    t.fed(at, press, 9999.0, BOWED, 0.085, 41, side)
+    let start = frame(at)
+    let last = frame(long)
+    let end = std.num.min(last + frame(6.0), if t.a.len() > start { t.a.len() - start } else { 0 })
+    for i in 0..SINGERS.len() {
+        let (f, loud, rings) = SINGERS[i]
+        let place = std.num.clamp(side + 0.3 * k.next(), 0.0, 1.0)
+        // a round plate has every shape twice, a hair apart, so what rings on beats
+        for twin in 0..2u32 {
+            let c = TAU * f * (1.0 + (if twin == 0 { 0.0 } else { 0.0011 + 0.0007 * k.next() })) / RATE
+            let (cs, sn, fade) = (std.f32.cos(c), std.f32.sin(c), std.f32.exp(-6.9078 / (RATE * rings)))
+            let (x, z): (f32, f32) = (0.0, 0.0)
+            let grip: f32 = 0.0
+            let holds = i % 3 == 1
+            let until: u64 = 0
+            let gain = std.f32.exp(0.11512925 * loud) * (if twin == 0 { 0.9 } else { 0.5 })
+            for j in 0..end {
+                if j < last && j >= until {
+                    // held for a few tenths of a second, and more easily the harder the bow is pressed
+                    holds = std.f32.abs(k.next()) < 0.35 + 0.5 * j.to_f32() / last.to_f32()
+                    until = j + frame(0.12 + 0.30 * std.f32.abs(k.next()))
+                }
+                let want = if j < last && holds { let y = j.to_f32() / last.to_f32(); v * (0.05 + 0.95 * y * y) } else { 0.0 }
+                grip += (want - grip) * 0.00018
+                // the bow makes up for what is lost, and no more
+                let size = std.f32.sqrt(x * x + z * z) + 0.0000001
+                let push = (if j < last { std.num.max(grip * gain - size, 0.0) * 0.0006 } else { 0.0 }) / size
+                let d = fade + push
+                if x == 0.0 && z == 0.0 { z = 0.000001 }
+                let nx = (x * cs + z * sn) * d
+                z = (z * cs - x * sn) * d; x = nx
+                t.a[start + j] += x * (1.0 - place) * 1.4; t.b[start + j] += x * place * 1.4
+            }
+        }
+    }
 }
