@@ -21,7 +21,7 @@ pub fn voice_of(b: Building, c: Chair, side: u64) -> Vec<f32> {
     // and nothing rumbles
     let (f, g, h) = (filter(low, 0.54), filter(low, 1.31), filter(32.0, 0.6))
     for v in mut x { f.feed(v); g.feed(f.high); h.feed(g.high); v = h.high }
-    if (c.who == "cello" || c.who == "bass") && b.sprung(c.at) { floor_under(mut x, seed_of(c.key())) }
+    if (c.who == "cello" || c.who == "bass") && b.sprung(c.at) { floor_under(mut x, seed_of(c.near())) }
     // as short as can be without cutting anything off that is still heard
     let (all, rest): (f32, f32) = (0.0, 0.0)
     for v in x { all += v * v }

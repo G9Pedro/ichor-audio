@@ -146,3 +146,19 @@ test "a tone nobody can have is refused with what there is" {
         assert all.contains(piece)
     }
 }
+test "a section that does not divide evenly still gives every player a chair of their own" {
+    let b = Building.read(hall_page("HALL") ?? "")
+    let cast = b.cast([
+        someone("all.viola.1of2", "viola", 3), someone("all.viola.2of2", "viola", 2)
+    ])
+    let taken: Vec<u32> = []
+    for c in cast { for x in c.chairs { taken.push(x.number) } }
+    assert taken == [0, 1, 2, 3, 4]
+}
+test "two settings a hair apart never share an answer" {
+    let b = Building.read(hall_page("HALL") ?? "")
+    let c = b.chair("violin", 0)
+    let turned = c.clone(); turned.away = 10.01
+    let further = c.clone(); further.away = 10.04
+    assert turned.key() != further.key() && turned.near() == further.near()
+}

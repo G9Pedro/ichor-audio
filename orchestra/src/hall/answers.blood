@@ -58,7 +58,10 @@ pub fn Room.frames(r: Room) -> u64 { std.num.clamp(frame(r.building.dies_in() * 
 priv fn tail_chair(b: Building, c: Chair) -> Chair {
     if c.number >= 1000 { c.clone() } else { b.chair(c.who, c.number % 4) }
 }
-pub fn Chair.key(c: Chair) -> str {
+/// What an answer is kept under: exactly where the player sits, so that two settings a hair apart never share one.
+pub fn Chair.key(c: Chair) -> str { "${c.who} ${c.number} ${c.at.x} ${c.at.y} ${c.at.z} ${c.away}" }
+/// A chair to the nearest centimetre, for its seed: moving a player a hair does not shuffle the rays.
+pub fn Chair.near(c: Chair) -> str {
     let turn = if c.away == 0.0 { "" } else { " ${tenth(c.away)}" }
     "${c.who} ${c.number} ${fixed_to(c.at.x, 2)} ${fixed_to(c.at.y, 2)} ${fixed_to(c.at.z, 2)}$turn"
 }
@@ -196,7 +199,7 @@ priv fn Room.earliest(r: Room, folder: str, chairs: Vec<Chair>) -> (Vec<Answer>,
         }
         else { fresh.push(c.clone()) }
     }
-    let all = std.tasks.par_map_dynamic(fresh.view_of(), 1, |c| r.early(c.source(), seed_of(c.key()), r.part == .All))
+    let all = std.tasks.par_map_dynamic(fresh.view_of(), 1, |c| r.early(c.source(), seed_of(c.near()), r.part == .All))
     let whole = true
     for i in 0..fresh.len() {
         let k = fresh[i].key()
@@ -214,7 +217,7 @@ priv fn Room.latest(r: Room, folder: str, chairs: Vec<Chair>) -> (Vec<Tail>, boo
         if (for x in out { if x.key == k { break true } } else { false }) || sits(fresh, t) { continue }
         if kept("$folder/$k.tail") is .Some(x) { out.push(Tail { key: k, left: x.0.clone(), right: x.1.clone() }) } else { fresh.push(t) }
     }
-    let all = std.tasks.par_map_dynamic(fresh.view_of(), 1, |c| r.late(c.source(), seed_of(c.key()), r.part == .All))
+    let all = std.tasks.par_map_dynamic(fresh.view_of(), 1, |c| r.late(c.source(), seed_of(c.near()), r.part == .All))
     let whole = true
     for i in 0..fresh.len() {
         let k = fresh[i].key()
@@ -236,7 +239,7 @@ priv fn Room.blended(mut r: Room) needs { std.tasks.Tasks } {
 priv fn Room.boxed(mut r: Room) needs { std.tasks.Tasks } {
     let .Some(plain) = r.building.plain else { return }
     let chairs = r.sitting()
-    let claps = std.tasks.par_map_dynamic(chairs.view_of(), 1, |c| plain.clap(c, r.tail, r.part, seed_of(c.key())))
+    let claps = std.tasks.par_map_dynamic(chairs.view_of(), 1, |c| plain.clap(c, r.tail, r.part, seed_of(c.near())))
     for i in 0..chairs.len() {
         r.answers.push(Answer { key: chairs[i].key(), left: claps[i].0.clone(), right: claps[i].1.clone(), low_left: [], low_right: [] })
     }
@@ -248,10 +251,10 @@ pub fn Room.at_once(mut r: Room, desk: u64) {
     let both: Vec<Chair> = if one.key() == two.key() { [one] } else { [one, two] }
     for c in both {
         if r.building.plain is .Some(plain) {
-            let (a, b) = plain.clap(c, r.tail, r.part, seed_of(c.key()))
+            let (a, b) = plain.clap(c, r.tail, r.part, seed_of(c.near()))
             r.answers.push(Answer { key: c.key(), left: a, right: b, low_left: [], low_right: [] }); continue
         }
-        let ((a, b), (x, y)) = (r.early(c.source(), seed_of(c.key()), false), r.late(c.source(), seed_of(c.key()), false))
+        let ((a, b), (x, y)) = (r.early(c.source(), seed_of(c.near()), false), r.late(c.source(), seed_of(c.near()), false))
         r.answers.push(Answer { key: c.key(), left: a, right: b, low_left: [], low_right: [] })
         r.tails.push(Tail { key: tail_chair(r.building, c).key(), left: x, right: y })
     }

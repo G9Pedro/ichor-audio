@@ -54,30 +54,41 @@ pub fn Score.fits(s: Score) -> bool needs { std.sys.Fs, std.sys.Stdio } {
 /// bridge they play, and `bells` an equaliser.
 pub struct Cast { pub chairs: Vec<Chair>, pub close: Place, pub near: f32, pub presence: f32, pub bow: f32, pub bells: Vec<(f32, f32)> }
 
+/// The section a part belongs to: `first.violin.long.2of2` is in `first.violin`.
+priv fn Part.stem(p: Part) -> str { let w = p.id.split("."); if w.len() > 1 { "${w[0]}.${w[1]}" } else { p.id.clone() } }
+/// Which voice of a divided section a part is, counted from nought, and how many there are.
+priv fn Part.voice(p: Part) -> (u32, u32) {
+    for w in p.id.split(".") {
+        let k = w.split("of")
+        if k.len() == 2 { let (x, y) = (num(k[0]), num(k[1])); if x >= 1.0 && y >= x { return ((x - 1.0).to_u32(), y.to_u32()) } }
+    }
+    (0, 1)
+}
+
 /// Gives every part of a page its chairs. Lines of one part share them; a second group of violins sits with the seconds; a voice of
 /// a divided section takes its own share of the desks; one player of a string instrument alone is a soloist, and sits in front.
 pub fn Building.cast(b: Building, parts: Vec<Part>) -> Vec<Cast> {
     let taken: Vec<(str, str, u32)> = []
     let out: Vec<Cast> = []
     for p in parts {
-        let words_: Vec<str> = p.id.split(".")
-        // first.violin.long.2of2 is the second half of first.violin
-        let stem = if words_.len() > 1 { "${words_[0]}.${words_[1]}" } else { p.id.clone() }
-        let (voice, voices): (u32, u32) = (0, 1)
-        for w in words_ {
-            let k = w.split("of")
-            if k.len() == 2 {
-                let (x, y) = (num(k[0]), num(k[1])); if x >= 1.0 && y >= x { voice = (x - 1.0).to_u32(); voices = y.to_u32() }
-            }
+        let stem = p.stem()
+        let (voice, voices) = p.voice()
+        // when a section does not divide evenly the upper voices have a player more, so count the desks above
+        let (above, all): (u32, u32) = (0, 0)
+        for v in 0..voices {
+            let some: u32 = 0
+            for q in parts { if q.stem() == stem && q.voice() == (v, voices) { some = std.num.max(some, q.seats) } }
+            if some == 0 { some = p.seats }
+            if v < voice { above += some }; all += some
         }
-        let solo = is_fiddle(p.who) && p.seats * voices == 1
+        let solo = is_fiddle(p.who) && all == 1
         let who = if p.id.starts_with("violin2") { "violin2" } else { p.who.clone() }
         if p.who == "violin" && !solo { for (w, s, _) in taken { if w == "violin" && s != stem { who = "violin2" } } }
         let kind = if solo { "${who} alone" } else { who.clone() }
         let first: u32 = 0
         let known = for (w, s, n) in taken { if w == kind && s == stem { break true }; if w == kind { first += n } } else { false }
-        if !known { taken.push((kind.clone(), stem.clone(), p.seats * voices)) }
-        else { for t in mut taken { if t.0 == kind && t.1 == stem { t.2 = std.num.max(t.2, p.seats * voices) } } }
+        if !known { taken.push((kind.clone(), stem.clone(), all)) }
+        else { for t in mut taken { if t.0 == kind && t.1 == stem { t.2 = std.num.max(t.2, all) } } }
         let chairs: Vec<Chair> = []
         if p.at.len() == 2 {
             for i in 0..p.seats {
@@ -86,7 +97,7 @@ pub fn Building.cast(b: Building, parts: Vec<Part>) -> Vec<Cast> {
         } else if solo { chairs.push(b.soloist(who, first)) }
         // a keyboard reaches from its low end to its high one, and everything struck stands in one place
         else if who == "piano" { chairs.push(b.chair(who, 0)); chairs.push(b.chair(who, 1)) }
-        else { for i in 0..p.seats { chairs.push(b.chair(who, (first + voice * p.seats + i) % std.num.max(chairs_for(who), 1))) } }
+        else { for i in 0..p.seats { chairs.push(b.chair(who, (first + above + i) % std.num.max(chairs_for(who), 1))) } }
         let close = b.close_to(chairs)
         out.push(Cast { chairs, close, near: 0.0, presence: 0.0, bow: 1.0, bells: [] })
     }
