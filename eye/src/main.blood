@@ -263,7 +263,7 @@ priv fn cuts(file: str, folder: str, flags: Wish) -> u8
         let good = true
         for (name, w) in all {
             std.sys.Stdio.eprintln("$name")
-            let span = (w.number("from", 0.0, -LEAD_IN, 99999.0)?, w.number("to", piece.story.length, 0.0, 99999.0)?)
+            let span = stretch(w.number("from", 0.0, -LEAD_IN, 99999.0)?, w.number("to", piece.story.length, 0.0, 99999.0)?)?
             let fades = (w.number("up", 0.0, 0.0, 30.0)?, w.number("down", 0.6, 0.0, 30.0)?)
             let story = w.aim(piece.listening(w.word("stems", ""))?.story)?
             for look in wanted_looks(w.word("look", "water")) {
@@ -329,6 +329,11 @@ priv fn sound_of(piece: Piece, out: str, wish: Wish) -> Option<audio.Buffer>
     }
     .Some(hear(played)?)
 }
+/// From one second to another, unless nothing is left between them, as when a cut begins after the last note has gone.
+priv fn stretch(from: f64, to: f64) -> (f64, f64) fails { Trouble } {
+    if to < from + 0.05 { fail Trouble { says: "nothing is left to draw from ${fixed(from, 2)} s, because it ends at ${fixed(to, 2)} s" } }
+    (from, to)
+}
 /// Draws one look in every shape that was asked for.
 priv fn draw(piece: Piece, out: str, look: Look, wish: Wish, heard: Option<audio.Buffer>)
     needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, Mac }
@@ -338,7 +343,7 @@ priv fn draw(piece: Piece, out: str, look: Look, wish: Wish, heard: Option<audio
     let from = if begins { -wish.number("lead", 1.2, 0.0, LEAD_IN)? } else { wish.number("from", 0.0, -LEAD_IN, piece.story.length)? }
     let ends = if heard is .Some(b) { std.num.max(b.frames().to_f64() / b.sample_rate.to_f64(), piece.story.last) }
         else { piece.story.last + 2.0 }
-    let to = wish.number("to", ends, from + 0.05, piece.story.length + 60.0)?
+    let (_, to) = stretch(from, wish.number("to", ends, from + 0.05, piece.story.length + 60.0)?)?
     let up = wish.number("up", if begins { 0.6 } else { 0.0 }, 0.0, 30.0)?
     let down = wish.number("down", if wish.word("to", "") == "" { 1.5 } else { 0.6 }, 0.0, 30.0)?
     let ears = (wish.number("soundup", 0.01, 0.0, 30.0)?, wish.number("sounddown", 0.4, 0.0, 30.0)?)

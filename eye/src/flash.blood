@@ -8,6 +8,8 @@ priv const SHARE: u64 = 4
 /// A point is a square of this many pixels, in a small picture whose short side has 120. Seen from where WCAG has the viewer sit it
 /// is about a degree wide. Specks and paper finer than that melt into what is around them, and do not flash.
 priv const FINE: u64 = 5
+/// Where the red of a screen is in the CIE 1976 diagram.
+priv const RED: (f32, f32) = (0.4507, 0.5229)
 /// The most turns a point remembers. Twice as many flashes as are ever safe fit in.
 priv const TURNS: u64 = 16
 
@@ -34,12 +36,23 @@ priv fn flashes(light_: Vec<f64>, rate: f64) -> u64 {
 }
 
 /// One point of the picture on its way up or down, and the frames of its last turns that count.
-priv struct Point { priv way: i64, priv low: f32, priv high: f32, priv last: i64, priv turned: [u64; 16], priv first: u64, priv n: u64 }
+priv struct Point {
+    priv way: i64
+    priv low: f32
+    priv high: f32
+    priv hue: (f32, f32)
+    priv last: i64
+    priv turned: [u64; 16]
+    priv first: u64
+    priv n: u64
+}
 
 /// Follows every point of a small picture of a film by itself. The mean of a tile cannot see one half go dark while the other
 /// lights up; this does. A turn counts when a quarter of the tile turns the same way with it: a few marks that
 /// pass one after another are not a flash, and stripes all over the tile that pass more than three times a second are.
 pub struct Points {
+    /// Whether these follow saturated red, which has a limit of its own, and not light.
+    priv red: bool
     priv wide: u64
     priv w: u64
     priv h: u64
@@ -57,24 +70,25 @@ pub struct Points {
     pub worst: Vec<u64>
 }
 /// Nothing seen yet, of a picture this many pixels wide and high in tiles across and down. What is left over at the edges is not followed.
-pub fn Points.new(wide: u64, high: u64, tiles_: (u64, u64), rate: f64) -> Points {
+pub fn Points.new(red: bool, wide: u64, high: u64, tiles_: (u64, u64), rate: f64) -> Points {
     let (w, h) = (wide / FINE, high / FINE)
     let (across, down) = tiles_
-    let blank = Point { way: 0, low: 1.0, high: 0.0, last: 0, turned: [0; 16], first: 0, n: 0 }
+    let blank = Point { way: 0, low: 1.0, high: 0.0, hue: (0.0, 0.0), last: 0, turned: [0; 16], first: 0, n: 0 }
     let hold = std.num.max(std.f64.ceil(rate / 12.0).to_u64(), 1)
     let p = Points {
-        wide, w, h, across, down, rate, hold, all: Vec.filled(w * h, blank), who: [], many: []
+        red, wide, w, h, across, down, rate, hold, all: Vec.filled(w * h, blank), who: [], many: []
         size: Vec.filled(across * down, 0), worst: Vec.filled(across * down, 0)
     }
     for i in 0..w * h { p.size[p.tile(i)] += 1 }
     p
 }
 /// Takes the light of the next frame, pixel by pixel.
-pub fn Points.see(mut p: Points, l: Vec<f32>) {
+pub fn Points.see(mut p: Points, l: Vec<[f32; 3]>) {
     let who: Vec<(u64, i64)> = []
     let many: Vec<u64> = Vec.filled(p.size.len() * 2, 0)
     for i in 0..p.all.len() {
-        let way = p.all[i].turn(p.mean(l, i % p.w, i / p.w))
+        let c = p.mean(l, i % p.w, i / p.w)
+        let way = if p.red { p.all[i].turn_red(c) } else { p.all[i].turn(bright(c)) }
         if way != 0 { who.push((i, way)); many[p.side(i, way)] += 1 }
     }
     p.who.push(who)
@@ -115,11 +129,12 @@ priv fn Points.crowd(p: Points, side: u64, frame: u64) -> bool {
 }
 priv fn Points.tile(p: Points, i: u64) -> u64 { i / p.w * p.down / p.h * p.across + i % p.w * p.across / p.w }
 priv fn Points.side(p: Points, i: u64, way: i64) -> u64 { p.tile(i) * 2 + (if way > 0 { 1 } else { 0 }) }
-/// The light of one point.
-priv fn Points.mean(p: Points, l: Vec<f32>, x: u64, y: u64) -> f32 {
-    let sum: f32 = 0.0
-    for j in y * FINE..(y + 1) * FINE { for i in x * FINE..(x + 1) * FINE { sum += l[j * p.wide + i] } }
-    sum / (FINE * FINE).to_f32()
+/// The light of one point, red, green and blue.
+priv fn Points.mean(p: Points, l: Vec<[f32; 3]>, x: u64, y: u64) -> [f32; 3] {
+    let sum: [f32; 3] = [0.0; 3]
+    for j in y * FINE..(y + 1) * FINE { for i in x * FINE..(x + 1) * FINE { for k in 0..3u64 { sum[k] += l[j * p.wide + i][k] } } }
+    for k in 0..3u64 { sum[k] = sum[k] / (FINE * FINE).to_f32() }
+    sum
 }
 /// Which way this light turns the point: darker, lighter, or not at all.
 priv fn Point.turn(mut p: Point, x: f32) -> i64 {
@@ -127,6 +142,22 @@ priv fn Point.turn(mut p: Point, x: f32) -> i64 {
     if p.way <= 0 { p.low = std.num.min(p.low, x) }
     if p.way >= 0 && p.high - x >= 0.1 && x < 0.8 { p.way = -1; p.low = x; return -1 }
     if p.way <= 0 && x - p.low >= 0.1 && p.low < 0.8 { p.way = 1; p.high = x; return 1 }
+    0
+}
+/// Whether this light turns the point into a saturated red or out of one. WCAG 2.3.1: one of the two is red for four fifths or
+/// more, and they are more than 0.2 apart in the CIE 1976 diagram of colours.
+priv fn Point.turn_red(mut p: Point, c: [f32; 3]) -> i64 {
+    // a little white, as every screen gives back from its room, so that black is no colour at all
+    let (r, g, b) = (c[0] + 0.01, c[1] + 0.01, c[2] + 0.01)
+    let (x, y, z) = (0.4124 * r + 0.3576 * g + 0.1805 * b, 0.2126 * r + 0.7152 * g + 0.0722 * b, 0.0193 * r + 0.1192 * g + 0.9505 * b)
+    let hue = (4.0 * x / (x + 15.0 * y + 3.0 * z), 9.0 * y / (x + 15.0 * y + 3.0 * z))
+    let red = r / (r + g + b) >= 0.8
+    if p.way == 0 { p.way = if red { 1 } else { -1 }; p.hue = hue; return 0 }
+    let far = hue_gap(hue, p.hue) > 0.2
+    if p.way > 0 && far { p.way = -1; p.hue = hue; return -1 }
+    if p.way < 0 && far && red { p.way = 1; p.hue = hue; return 1 }
+    // what the next turn is measured from: the reddest while it is red, the least red while it is not
+    if (hue_gap(hue, RED) < hue_gap(p.hue, RED)) == (p.way > 0) { p.hue = hue }
     0
 }
 /// Keeps a turn that counts. A flash is there and back, so the same way twice is once.
@@ -144,18 +175,20 @@ priv fn Point.flashed(mut p: Point, frame: u64, rate: f64) -> u64 {
 }
 
 priv fn tile_of(x: u64, y: u64, w: u64, h: u64) -> u64 { y * TILES.1 / h * TILES.0 + x * TILES.0 / w }
-/// How bright every point of a picture is, as light.
-priv fn lights(px: Vec<u8>) -> Vec<f32> {
-    let table: Vec<f64> = [plain(b.to_u8()) for b in 0..256u64]
-    let (r, g, b): (f64, f64, f64) = (0.2126, 0.7152, 0.0722)
-    [(r * table[px[i * 4].to_u64()] + g * table[px[i * 4 + 1].to_u64()] + b * table[px[i * 4 + 2].to_u64()]).to_f32()
-        for i in 0..px.len() / 4]
+/// Every pixel of a picture as light, red, green and blue.
+priv fn lights(px: Vec<u8>) -> Vec<[f32; 3]> {
+    let table: Vec<f32> = [plain(b.to_u8()).to_f32() for b in 0..256u64]
+    [[table[px[i * 4].to_u64()], table[px[i * 4 + 1].to_u64()], table[px[i * 4 + 2].to_u64()]] for i in 0..px.len() / 4]
 }
+/// How bright a light is.
+priv fn bright(c: [f32; 3]) -> f32 { 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] }
+/// How far two colours are from each other in the CIE 1976 diagram.
+priv fn hue_gap(a: (f32, f32), b: (f32, f32)) -> f32 { std.f32.sqrt((a.0 - b.0) * (a.0 - b.0) + (a.1 - b.1) * (a.1 - b.1)) }
 /// How bright each tile is in the mean, then the whole picture.
-priv fn tiles(l: Vec<f32>, w: u64, h: u64) -> Vec<f64> {
+priv fn tiles(l: Vec<[f32; 3]>, w: u64, h: u64) -> Vec<f64> {
     let sums: Vec<f64> = Vec.filled(TILES.0 * TILES.1 + 1, 0.0)
     for y in 0..h { for x in 0..w {
-        let v = l[y * w + x].to_f64()
+        let v = bright(l[y * w + x]).to_f64()
         sums[tile_of(x, y, w, h)] += v * (TILES.0 * TILES.1).to_f64()
         sums[TILES.0 * TILES.1] += v
     } }

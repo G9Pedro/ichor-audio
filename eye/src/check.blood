@@ -24,8 +24,9 @@ priv fn onset(b: audio.Buffer, at: f64) -> Option<f64> {
     .None
 }
 
-/// How far each note of part `k` that stands alone is, in its recording, from where the story has it. The orchestra writes the parts as they are played, and moves only the finished
-/// recording forward when the desk says `early`, so that much is taken off here.
+/// How far each note of part `k` that stands alone is, in its recording, from where the story has it. The
+/// orchestra writes the parts as they are played, and moves only the finished recording forward when the desk says `early`, so
+/// that much is taken off here.
 pub fn Story.heard_on(s: Story, k: u64, b: audio.Buffer) -> Vec<(u64, f64)> {
     let out: Vec<(u64, f64)> = []
     for i in 0..s.notes.len() {
@@ -102,19 +103,20 @@ priv fn safe(s: Story, look: Look, style: Style, span: (f64, f64), fades: (f64, 
         let p = Painter.new(card()?, look, small, s, g, f)?
         defer p.close()
         let rows: Vec<Vec<f64>> = [Vec.with_capacity(f.len()) for _ in 0..TILES.0 * TILES.1 + 1]
-        let (near, far) = (Points.new(w, h, TILES, small.rate), Points.new(w, h, (1, 1), small.rate))
+        let watch = [
+            Points.new(false, w, h, TILES, small.rate), Points.new(false, w, h, (1, 1), small.rate)
+            Points.new(true, w, h, TILES, small.rate), Points.new(true, w, h, (1, 1), small.rate)
+        ]
         for i in 0..f.len() {
             let l = lights(p.bytes(i, f[i].reach)?)
-            near.see(l)
-            far.see(l)
+            for p in mut watch { p.see(l) }
             let t = tiles(l, w, h)
             for k in 0..t.len() { rows[k].push(t[k]) }
         }
-        near.finish()
-        far.finish()
-        let points = near.worst.clone()
-        points.push(far.worst[0])
-        let (said, ok) = verdict(rows, points, small.rate, span.0)
+        for p in mut watch { p.finish() }
+        let (points, reds): (Vec<u64>, u64) = ([], 0)
+        for p in watch { for n in p.worst { if p.red { reds = std.num.max(reds, n) } else { points.push(n) } } }
+        let (said, ok) = verdict(rows, points, reds, small.rate, span.0)
         std.sys.Stdio.eprintln("${look.name} ${shape.name}: $said; its height is at ${fixed(s.peak, 1)} s")
         if !ok { good = false }
     }
@@ -123,7 +125,7 @@ priv fn safe(s: Story, look: Look, style: Style, span: (f64, f64), fades: (f64, 
 /// What the brightness of the tiles over time says, in words, and whether it is safe. A tile flashes when its mean does, and
 /// when enough of its points do, which `points` has counted, tile by tile and then
 /// the whole: light that only changes places leaves the mean as it was.
-priv fn verdict(rows: Vec<Vec<f64>>, points: Vec<u64>, rate: f64, from: f64) -> (str, bool) {
+priv fn verdict(rows: Vec<Vec<f64>>, points: Vec<u64>, reds: u64, rate: f64, from: f64) -> (str, bool) {
     let last = rows.len() - 1
     let (worst, whole_): (u64, u64) = (0, std.num.max(points[last], flashes(rows[last], rate)))
     for k in 0..last { worst = std.num.max(worst, std.num.max(points[k], flashes(rows[k], rate))) }
@@ -136,8 +138,8 @@ priv fn verdict(rows: Vec<Vec<f64>>, points: Vec<u64>, rate: f64, from: f64) -> 
         if sum > top { top = sum; at = i }
     }
     let when = fixed(from + at.to_f64() / rate, 1)
-    let said = "$whole_ flashes in the worst second of the whole picture, $worst of any twelfth of it, where 3 is the limit"
-    ("$said; brightest at $when s", whole_ <= 3 && worst <= 3)
+    let said = "$whole_ flashes in the worst second of the whole picture, $worst of any twelfth of it, $reds in saturated red"
+    ("$said, where 3 is the limit; brightest at $when s", whole_ <= 3 && worst <= 3 && reds <= 3)
 }
 priv fn in_order(v: Vec<f64>) -> Vec<f64> {
     let x = v.clone()

@@ -86,30 +86,50 @@ test "flashes are counted as WCAG counts them" {
     assert flashes(slow, 60.0) == 1
     assert flashes(faint, 60.0) == 0
 }
-/// The most flashes a quarter of a tile sees in a second when every point of a picture is lit by its place and the frame.
-priv fn seen_by_points(lit: (u64, u64, u64) -> bool) -> Vec<u64> {
+/// The most flashes a quarter of a tile sees in a second when every point of a picture is one of two colours by its place and the frame.
+priv fn seen_by_points(red: bool, on: [f32; 3], off: [f32; 3], lit: (u64, u64, u64) -> bool) -> Vec<u64> {
     let (w, h): (u64, u64) = (120, 160)
-    let p = Points.new(w, h, TILES, 60.0)
+    let p = Points.new(red, w, h, TILES, 60.0)
     for i in 0..120u64 {
-        let l: Vec<f32> = []
-        for k in 0..w * h { l.push(if lit(k % w / FINE, k / w / FINE, i) { 0.6 } else { 0.1 }) }
+        let l: Vec<[f32; 3]> = []
+        for k in 0..w * h { l.push(if lit(k % w / FINE, k / w / FINE, i) { on } else { off }) }
         p.see(l)
     }
     p.finish()
     p.worst
 }
+/// Everything on and off five times a second.
+priv fn fast(_: u64, _: u64, i: u64) -> bool { i / 6 % 2 == 0 }
+priv const LIT: [f32; 3] = [0.6, 0.6, 0.6]
+priv const DIM: [f32; 3] = [0.1, 0.1, 0.1]
+test "saturated red has a limit of its own" {
+    let (red, grey): ([f32; 3], [f32; 3]) = ([0.8, 0.0, 0.0], [0.17, 0.17, 0.17])
+    // the same brightness, so only the colour tells them apart
+    for n in seen_by_points(false, red, grey, fast) { assert n == 0 }
+    for n in seen_by_points(true, red, grey, fast) { assert n >= 4 }
+    // no red in it, a red that stays red, and a red that comes and goes once a second
+    for n in seen_by_points(true, LIT, DIM, fast) { assert n == 0 }
+    for n in seen_by_points(true, red, [0.4, 0.0, 0.0], fast) { assert n == 0 }
+    let slow = seen_by_points(true, red, grey) { (_: u64, _: u64, i: u64) -> bool => i / 30 % 2 == 0 }
+    for n in slow { assert n == 1 }
+}
+test "a film needs something left to draw" {
+    let failed = try { let _ = stretch(12.0, 9.5)?; false } catch { Trouble { .. } => true }
+    assert failed
+    assert stretch(9.0, 9.5)?.1 == 9.5
+}
 test "flashes that only trade places are counted too" {
     // halves of every tile swap their light ten times a second, so no mean ever changes
-    let swap = seen_by_points { (x: u64, _: u64, i: u64) -> bool => (x / 4 + i / 6) % 2 == 0 }
+    let swap = seen_by_points(false, LIT, DIM) { (x: u64, _: u64, i: u64) -> bool => (x / 4 + i / 6) % 2 == 0 }
     for n in swap { assert n >= 4 }
     // the same swap once a second is calm, and what flashes in less than a quarter of a tile does not count
-    let slow = seen_by_points { (x: u64, _: u64, i: u64) -> bool => (x / 4 + i / 30) % 2 == 0 }
-    let small = seen_by_points { (x: u64, _: u64, i: u64) -> bool => x % 8 == 0 && i / 6 % 2 == 0 }
+    let slow = seen_by_points(false, LIT, DIM) { (x: u64, _: u64, i: u64) -> bool => (x / 4 + i / 30) % 2 == 0 }
+    let small = seen_by_points(false, LIT, DIM) { (x: u64, _: u64, i: u64) -> bool => x % 8 == 0 && i / 6 % 2 == 0 }
     for n in slow { assert n == 1 }
     for n in small { assert n == 0 }
     // broad stripes that pass five times a second count; the same in a third of the rows, a few at a time, do not
-    let stripes = seen_by_points { (x: u64, _: u64, i: u64) -> bool => (x * 12 + i * 8) % 96 < 48 }
-    let marks = seen_by_points { (x: u64, y: u64, i: u64) -> bool => y % 3 == 0 && (x * 12 + i * 8) % 96 < 48 }
+    let stripes = seen_by_points(false, LIT, DIM) { (x: u64, _: u64, i: u64) -> bool => (x * 12 + i * 8) % 96 < 48 }
+    let marks = seen_by_points(false, LIT, DIM) { (x: u64, y: u64, i: u64) -> bool => y % 3 == 0 && (x * 12 + i * 8) % 96 < 48 }
     for n in stripes { assert n >= 4 }
     for n in marks { assert n == 0 }
 }

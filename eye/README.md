@@ -120,8 +120,8 @@ measures what is left, part by part.
 **Safety.** `ichor eye check` counts flashes as WCAG 2.3.1 defines them, for the whole picture and for each twelfth of it. The limit is
 three a second. A twelfth flashes when its mean does, or when a quarter of it turns dark and light together, so two halves that trade
 places count too. What is finer than about a degree of sight, such as specks and the grain of paper, melts into its surroundings and
-does not count, and neither do a few marks that pass one after another. It also takes a `.cuts` file. The looks stay under the limit
-on the pieces they were tried on; check yours.
+does not count, and neither do a few marks that pass one after another. Saturated red is counted by itself, as WCAG asks, with the
+same limit. It also takes a `.cuts` file. The looks stay under the limit on the pieces they were tried on; check yours.
 
 **The same film twice.** Everything a frame needs is worked out from the time of the piece, and a simulation always starts the
 same number of seconds before a clip. The same command gives the same pictures, to the last bit.
