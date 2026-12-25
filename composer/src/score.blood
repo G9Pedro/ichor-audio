@@ -186,6 +186,10 @@ pub struct Section {
 /// A picture cue.
 pub struct Cue { pub second: f64, pub kind: str, pub name: str, pub line: i64 }
 
+/// Something that happens in the hall and is not an instrument, like `sound drum 5:1 5:2.5 0.9 count 4`. The orchestra knows what there
+/// is and what `rest` may say; here it only gets its places in time.
+pub struct Happening { pub what: str, pub at: Vec<i64>, pub rest: str }
+
 /// One note as it will be played, still in ticks.
 pub struct Ev {
     pub part: u64
@@ -257,6 +261,7 @@ pub struct Song {
     pub chords: Vec<Span>
     pub marks: Vec<TimeMark>
     pub cues: Vec<Cue>
+    pub happenings: Vec<Happening>
     pub notes: Vec<Ev>
     pub remarks: Vec<Remark>
 }

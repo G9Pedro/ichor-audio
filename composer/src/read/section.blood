@@ -103,7 +103,7 @@ priv fn read_inside(mut s: Song, mut r: Rough, row: str, w: Vec<Word>, line: i64
             }
         }
         "others" => { r.others_rest = true }
-        "tempo" | "rit" | "accel" | "fermata" | "lift" | "land" | "peak" | "lead" => {
+        "tempo" | "rit" | "accel" | "fermata" | "lift" | "land" | "peak" | "lead" | "sound" => {
             r.marks.push(Mark { words: w.clone(), line })
         }
         _ => read_line_of_part(mut s, mut r, row, w, line)
@@ -132,7 +132,7 @@ priv fn read_line_of_part(mut s: Song, mut r: Rough, row: str, w: Vec<Word>, lin
         0
     }
     if from == 0 {
-        let words = "chords, lead, key, tempo, metre, pulse, rit, accel, fermata, lift, land, peak, allow, others rest"
+        let words = "chords, lead, key, tempo, metre, pulse, rit, accel, fermata, lift, land, peak, sound, allow, others rest"
         s.wrong(
             line, col, place, "I do not know what `$head` is",
             "in a section write $words, or a part with a colon: tune: | 5q 4 3 |"

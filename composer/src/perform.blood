@@ -44,6 +44,8 @@ pub struct Performance {
     /// Silences in which everybody has let go: from when, and until when.
     pub lifts: Vec<(f64, f64)>
     pub streams: Vec<Stream>
+    /// What happens in the hall besides: when, what, and how, in the words of the orchestra.
+    pub happenings: Vec<(f64, str, str)>
 }
 
 /// What every part shares: how freely they play, and when everything happens.
@@ -73,12 +75,15 @@ pub fn perform(s: Song) -> Performance {
     for p in 0..s.parts.len() { play_part(s, p, stage, mut streams) }
     let last = stage.clock.time(s.edges().1)
     for q in streams { for n in q.notes { last = std.num.max(last, n.at + n.long) } }
+    let happenings: Vec<(f64, str, str)> = []
+    for h in s.happenings { for t in h.at { happenings.push((stage.clock.time(t), h.what.clone(), h.rest.clone())) } }
     Performance {
         hall: s.hall.clone()
         length: if s.length > 0.0 { s.length } else { last + ringing(s.hall) }
         cues: [(c.second, c.name.clone()) for c in s.cues]
         lifts: stage.lifts.clone()
         streams
+        happenings
     }
 }
 
@@ -101,6 +106,7 @@ pub fn Performance.text(p: Performance) -> str {
     let lines: Vec<str> = ["hall ${p.hall}", "length ${fixed(p.length, 3)}"]
     for (t, name) in p.cues { lines.push("cue ${fixed(t, 3)} ${name.replace(" ", "_")}") }
     for (a, b) in p.lifts { lines.push("lift ${fixed(a, 4)} ${fixed(b, 4)}") }
+    for (t, what, rest) in p.happenings { lines.push("sound $what ${fixed(t, 4)}$rest") }
     for s in p.streams {
         lines.push("part ${s.id} ${s.tool} ${s.style.word()} ${s.seats}")
         for n in s.notes { lines.push(n.text()) }

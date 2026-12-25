@@ -4,7 +4,11 @@ namespace composer
 /// Reads the marks of a section. `n` is its place among the others.
 priv fn read_marks_in_time(mut s: Song, r: Rough, n: u64) {
     for m in r.marks {
-        if m.words[0].text == "lead" { s.read_lead(m, r.sec, n) } else { s.read_time_mark(m, r.sec, n) }
+        match m.words[0].text {
+            "lead" => s.read_lead(m, r.sec, n)
+            "sound" => s.read_happening(m, r.sec)
+            _ => s.read_time_mark(m, r.sec, n)
+        }
     }
 }
 
@@ -21,6 +25,31 @@ priv fn Song.read_lead(mut s: Song, m: Mark, c: Section, n: u64) {
             )
         }
     }
+}
+
+/// Reads `sound drum 5:1 5:2.5 0.9 count 4`: what, every place it happens, and then how, which is for the orchestra to read.
+priv fn Song.read_happening(mut s: Song, m: Mark, c: Section) {
+    let out = Happening { what: if m.words.len() > 1 { m.words[1].text.clone() } else { "" }, at: [], rest: "" }
+    for i in 2..m.words.len() {
+        let w = m.words[i].clone()
+        if !w.text.contains(":") {
+            out.rest = "${out.rest} ${w.text}"
+            continue
+        }
+        let .Some(at) = read_place(w.text, c) else {
+            s.wrong(m.line, w.col, c.name, "`${w.text}` is not a place in this section", "give a bar and beat: 7:1")
+            return
+        }
+        out.at.push(at)
+    }
+    if out.at.len() == 0 {
+        s.wrong(
+            m.line, m.words[0].col, c.name, "this sound does not say what and where",
+            "write: sound drum 5:1 5:2.5 0.9, what happens, every bar and beat, and how hard from 0 to 1"
+        )
+        return
+    }
+    s.happenings.push(out)
 }
 
 /// Reads `rit 7:1 9:1 0.7` and the others that say where, then perhaps until when, then perhaps how much.

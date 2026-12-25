@@ -1,0 +1,149 @@
+/// The `sound` line of a page: what happens, when, and how hard.
+///
+///     sound drum 12.0 0.9 count 4              four big drums, together as people are
+///     sound pass 14.2 0.7 near 1.5 way -1      something goes by, nearest at 14.2 seconds, from right to left
+///     sound sing 16.0 0.8 long 4               a bowed cymbal that ends at 16 seconds
+///
+/// The moment is always the one that matters to a picture: a blow lands on it, something passes nearest on it, and whatever grows ends on
+/// it. Every sound happens in the hall the music is in.
+namespace orchestra
+
+/// What can be asked for: its name, what it is, and the words it takes with what they are when nothing is said.
+pub const SOUNDS: [(str, str, [(str, f32); 5]); 10] = [
+    ("drum", "big drums struck with sticks", [("count", 1.0), ("tune", 74.0), ("", 0.0), ("", 0.0), ("", 0.0)])
+    ("pass", "something thrown through the air", [("thick", 0.03), ("speed", 42.0), ("near", 1.6), ("before", 0.45), ("after", 0.35)])
+    ("glass", "a pane breaks and falls", [("wide", 0.9), ("high", 1.1), ("count", 130.0), ("", 0.0), ("", 0.0)])
+    ("wind", "a ratchet wound up; ends on the moment", [("long", 2.0), ("from", 7.0), ("to", 60.0), ("", 0.0), ("", 0.0)])
+    ("spin", "a heavy disc settles on a table; ends on the moment", [("long", 3.0), ("", 0.0), ("", 0.0), ("", 0.0), ("", 0.0)])
+    ("switch", "a switch goes over", [("size", 1.0), ("held", 0.0), ("", 0.0), ("", 0.0), ("", 0.0)])
+    ("crate", "a wooden crate put down", [("wide", 0.45), ("", 0.0), ("", 0.0), ("", 0.0), ("", 0.0)])
+    ("stone", "a stone block put down", [("wide", 0.35), ("", 0.0), ("", 0.0), ("", 0.0), ("", 0.0)])
+    ("creak", "a heavy door on a dry hinge", [("long", 1.8), ("", 0.0), ("", 0.0), ("", 0.0), ("", 0.0)])
+    ("sing", "a cymbal under a bow; ends on the moment", [("long", 3.0), ("", 0.0), ("", 0.0), ("", 0.0), ("", 0.0)])
+]
+
+/// One of them, asked for.
+pub struct Sound { pub what: str, pub at: f32, pub v: f32, pub side: f32, pub way: f32, pub words: [f32; 5] }
+
+/// Reads the words after `sound`; the second value is what is wrong with them, or nothing.
+pub fn Sound.read(w: Vec<str>) -> (Sound, str) {
+    let out = Sound { what: w.get_cloned(0) ?? "", at: 0.0, v: 0.7, side: 0.5, way: 1.0, words: [0.0; 5] }
+    for (name, _, takes) in SOUNDS {
+        if name != out.what { continue }
+        let can: Vec<str> = []
+        for i in 0..5u64 { out.words[i] = takes[i].1; if takes[i].0 != "" { can.push(takes[i].0.clone()) } }
+        // these three fill the stage by themselves
+        let placed = name != "drum" && name != "pass" && name != "glass"
+        if placed { can.push("side") }
+        if name == "pass" { can.push("way") }
+        let .Some(at) = number_of(w.get_cloned(1) ?? "") else { return (out, "sound $name wants the second it happens at") }
+        if !(at >= 0.0 && at <= 3600.0) { return (out, "sound $name: ${w[1]} is not a second of the music") }
+        out.at = at
+        let next: u64 = 2
+        if number_of(w.get_cloned(2) ?? "") is .Some(v) {
+            if !(v > 0.0 && v <= 1.0) { return (out, "sound $name: how hard goes from 0 to 1") }
+            out.v = v; next = 3
+        }
+        while next < w.len() {
+            let word = w[next].clone()
+            let .Some(x) = number_of(w.get_cloned(next + 1) ?? "") else { return (out, "sound $name: $word wants a number") }
+            let found = false
+            for i in 0..5u64 {
+                if takes[i].0 != word || word == "" { continue }
+                let usual = if word == "held" { 0.2 } else { takes[i].1 }
+                if !(x >= usual * 0.02 && x <= usual * 50.0) && !(word == "held" && x == 0.0) {
+                    return (out, "sound $name: ${w[next + 1]} is out of reach for $word; ${usual} is usual")
+                }
+                out.words[i] = x; found = true
+            }
+            if word == "side" && placed { out.side = std.num.clamp(0.5 + 0.5 * x, 0.0, 1.0); found = true }
+            if word == "way" && name == "pass" { out.way = if x < 0.0 { -1.0 } else { 1.0 }; found = true }
+            if !found { return (out, "sound $name: cannot read `$word ${x}`; it takes ${std.text.join(can, ", ")}") }
+            next += 2
+        }
+        return (out, "")
+    }
+    (out, "there is no sound called ${out.what}; there are ${std.text.join([s.0.clone() for s in SOUNDS], ", ")}")
+}
+
+/// The second by which it is over, but for what the hall still says about it.
+pub fn Sound.over(s: Sound) -> f32 {
+    let w = s.words
+    let more: f32 = match s.what {
+        // it still has to be heard from where it went
+        "pass" => w[4] + (w[2] + w[1] * w[4]) / 343.0
+        // the highest pieces fall longest, and hop twice
+        "glass" => 2.2 * std.f32.sqrt(2.0 * w[1] / 9.81) + 1.5
+        "switch" => w[1] + 0.5
+        "creak" => w[0] + 0.6
+        "sing" => 2.5
+        _ => 1.5
+    }
+    s.at + more
+}
+
+/// Makes it, on its own, as it is where it happens.
+pub fn Row.sounds(mut t: Row, s: Sound) {
+    let w = s.words
+    if s.what == "drum" { t.drums(s.at, s.v, w[1], std.num.clamp(w[0], 1.0, 24.0).to_u32()) }
+    else if s.what == "pass" { t.passes(s.at, Pass { thick: w[0], long: 1.2, fast: w[1], near: w[2], before: w[3], after: w[4] }, s.way, s.v) }
+    else if s.what == "glass" { t.shattered(s.at, s.v, w[0], w[1], std.num.clamp(w[2], 1.0, 600.0).to_u32()) }
+    else if s.what == "wind" { t.wound(std.num.max(s.at - w[0], 0.0), std.num.min(w[0], s.at), s.v, w[1], w[2], s.side) }
+    else if s.what == "spin" { t.spun(std.num.max(s.at - w[0], 0.0), std.num.min(w[0], s.at), s.v, s.side) }
+    else if s.what == "switch" { t.switched(s.at, s.v, w[0], w[1], s.side) }
+    else if s.what == "crate" { t.placed(s.at, s.v, STUFFS[5].1, w[0], s.side) }
+    else if s.what == "stone" { t.placed(s.at, s.v, STUFFS[3].1, w[0], s.side) }
+    else if s.what == "creak" { t.creaked(s.at, w[0], s.v, s.side) }
+    else if s.what == "sing" { t.sung(std.num.max(s.at - w[0], 0.0), std.num.min(w[0], s.at), s.v, s.side) }
+}
+
+/// Where each happens: half its width on the stage and how far from the front in metres, how much of a close microphone, in decibels, and
+/// how much louder than its own row it is, so that at the same strength it stands beside an orchestra as it would in life. Zero from the
+/// front stands for the back row, beside the timpani.
+priv const SPOTS: [(str, f32, f32, f32, f32); 10] = [
+    ("drum", 3.2, 0.0, -6.0, 16.0), ("pass", 4.5, 3.0, -9.0, 14.0), ("glass", 1.8, 2.4, -7.0, 16.0), ("wind", 1.2, 2.2, -6.0, 14.0)
+    ("spin", 0.8, 1.8, -5.0, 16.0), ("switch", 0.8, 1.8, -5.0, 14.0), ("crate", 1.6, 2.6, -7.0, 16.0), ("stone", 1.6, 2.6, -7.0, 16.0)
+    ("creak", 1.6, 3.0, -7.0, 14.0), ("sing", 1.6, 5.0, -8.0, 14.0)
+]
+/// Everything of one kind that happens, as the hall's microphones hear it.
+pub struct Happened { pub what: str, pub heard: Row }
+/// Lets it all happen on the stage. The left of a sound comes from the left place and its right from the right one. A `mix` line with the
+/// name of a sound moves it by its decibels, and its close microphone to where that line says.
+pub fn Room.happen(r: Room, all: Vec<Sound>, mix: Vec<(str, f32, f32)>, seconds: f32) -> Vec<Happened> {
+    let out: Vec<Happened> = []
+    for (what, wide, y, near, more) in SPOTS {
+        let row = Row.new(seconds)
+        let some = false
+        for s in all { if s.what == what { row.sounds(s); some = true } }
+        if !some { continue }
+        let (gain, spot) = (more, near)
+        for (name, g, close) in mix { if name == what { gain = more + g; if close > -90.0 { spot = close } } }
+        let deep = if y > 0.0 { y } else { r.building.chair("timpani", 0).at.y - 0.6 }
+        let h = Hall { out: Row.new(seconds), room: r.emptied() }
+        h.seat(row, if what == "drum" { "drums" } else { what }, std.f32.exp(gain * 0.11512925), (0.0 - wide, deep), (wide, deep), spot)
+        out.push(Happened { what: what.clone(), heard: h.out })
+    }
+    out
+}
+
+/// `ichor orchestra sound OUT.wav LONG WHAT AT ...`: one sound with no hall around it, to look at.
+fn sound_desk(w: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    if w.len() < 4 {
+        std.sys.Stdio.eprintln("orchestra sound OUT.wav SECONDS WHAT AT HOW-HARD ...")
+        for (name, says, takes) in SOUNDS {
+            let line = "  ${padded(name, 8)}$says;"
+            for (word, x) in takes { if word != "" { line = "$line $word $x" } }
+            std.sys.Stdio.eprintln(line)
+        }
+        return 2
+    }
+    let (s, wrong) = Sound.read([w[i].clone() for i in 2..w.len()])
+    if wrong != "" { std.sys.Stdio.eprintln(wrong); return 1 }
+    let r = Row.new(num(w[1]))
+    r.sounds(s)
+    let top: f32 = 0.0
+    for i in 0..r.a.len() { top = std.num.max(top, std.num.max(std.f32.abs(r.a[i]), std.f32.abs(r.b[i]))) }
+    std.sys.Stdio.eprintln("${s.what}: loudest ${tenth(tens(top * top))} dB")
+    for x in mut r.a { x *= 0.7 / std.num.max(top, 0.000001) }; for x in mut r.b { x *= 0.7 / std.num.max(top, 0.000001) }
+    if r.keep(w[0]) { 0 } else { std.sys.Stdio.eprintln("${w[0]} cannot be written"); 1 }
+}

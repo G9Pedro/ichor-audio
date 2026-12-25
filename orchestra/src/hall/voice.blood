@@ -9,7 +9,7 @@ priv fn reach_of(who: str) -> f32 {
     else if who == "viola" { 108.0 }
     else if who == "trombone" || who == "timpani" || who == "harp" { 58.0 }
     else if who == "cello" || who == "horn" || who == "bassoon" { 52.0 }
-    else if who == "bassdrum" { 48.0 } else if who == "piano" { 44.0 } else if who == "bass" || who == "tuba" { 39.0 } else { 90.0 }
+    else if who == "bassdrum" { 48.0 } else if who == "drums" { 52.0 } else if who == "piano" { 44.0 } else if who == "bass" || who == "tuba" { 39.0 } else { 90.0 }
 }
 /// What a single push on the string or the skin becomes on its way out of the instrument and the floor under it.
 pub fn voice_of(b: Building, c: Chair, side: u64) -> Vec<f32> {

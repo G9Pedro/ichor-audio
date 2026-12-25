@@ -22,6 +22,7 @@ pub fn serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdi
         return say(before.against(after))
     }
     if what == "partials" { partials(args.get_cloned(1) ?? "violin", args.get_cloned(2) ?? "long", (args.get_cloned(3) ?? "") == "room", args); return 0 }
+    if what == "sound" { return sound_desk([args[i].clone() for i in 1..args.len()]) }
     if what == "echoes" { echoes(args.get_cloned(1) ?? "trumpet"); return 0 }
     if what == "regime" { regime(args.get_cloned(1) ?? "violin", args); return 0 }
     if what == "begins" { begins(args.get_cloned(1) ?? "cello", (args.get_cloned(2) ?? "") == "each", args); return 0 }

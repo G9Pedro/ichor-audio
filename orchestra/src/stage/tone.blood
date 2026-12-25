@@ -200,7 +200,7 @@ pub fn Score.tones(s: Score) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Std
         for n in mut some.notes { n.at -= start - 0.2 }
         // everybody else keeps their chair and is silent
         let one = s.clone()
-        one.length = 14.0; one.ride = []; one.steady = 0.0; one.early = 0.0; one.room_tone = []; one.setting.ringing = 0.0
+        one.length = 14.0; one.ride = []; one.steady = 0.0; one.early = 0.0; one.room_tone = []; one.sounds = []; one.setting.ringing = 0.0
         for q in mut one.parts { q.notes = if q.id == p.id { some.notes.clone() } else { [] } }
         let plain = one.clone()
         plain.setting.tones = []; plain.setting.bells = []

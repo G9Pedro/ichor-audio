@@ -123,6 +123,7 @@ section lit bars 8 at 17.2 phrases 4+4 "somebody opens the door"
   rit 7:1 9:1 0.7     accel 3:1 5:1 1.2     fermata 8:3 1.6     tempo 5:1 96
   lift 5:1            everybody is silent for a moment before bar 5
   land 3:1 "Lit"      this beat falls exactly on that cue
+  sound glass 3:1 0.9  something happens in the hall, as hard as that: see orchestra/SOUNDS.md
   peak 6:1            where you mean the high point to be
   allow RULE "why"    break one rule here on purpose
 section again like dusk          a copy; write only the lines that change
