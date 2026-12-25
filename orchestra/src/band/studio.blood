@@ -191,11 +191,14 @@ fn patch_of(who: str) -> Patch { if who == "synthbass" { LOW_LINE } else if who 
 /// A stick laid across the snare and knocked on its rim.
 pub const STICK: Palms = Palms { hollow: 1900.0, sharp: 2.5, round: 0.8, over: 1.9, small: 0.6, bright: 5200.0, short: 0.0010, rush: 0.05, long: 0.008, meet: 0.0002 }
 
+/// One string set going: when, how high, how long the hand lets it be, how hard, how much palm lies on it, and which open string it is.
+struct Pick { at: f32, midi: f32, long: f32, v: f32, hush: f32, on: f32 }
 /// A guitar or a bass: chords are strummed down and up, one string after the other, and a string can only sound one note.
 priv fn Part.strung(p: Part, notes: Vec<Note>, long: f32) -> Row {
     let low = p.who == "ebass"
     let e = if low { EBASS } else { EGUITAR }
     let line: Vec<f32> = Vec.filled(frame(long), 0.0)
+    let picks: Vec<Pick> = []
     let (i, down, before): (u64, bool, f32) = (0, true, -9.0)
     while i < notes.len() {
         let j = i + 1
@@ -215,9 +218,15 @@ priv fn Part.strung(p: Part, notes: Vec<Note>, long: f32) -> Row {
             string = on
             let order = if down { k } else { chord.len() - 1 - k }
             let hush: f32 = if p.how == "pluck" { 0.72 } else if n.v < 0.22 { 0.9 } else { 0.0 }
-            e.note(mut line, n.at + step * order.to_f32(), n.midi, std.num.max(n.long - step * order.to_f32(), 0.03), n.v * (if down || k > 0 { 1.0 } else { 0.8 }), hush, -1.0, on)
+            picks.push(Pick { at: n.at + step * order.to_f32(), midi: n.midi, long: std.num.max(n.long - step * order.to_f32(), 0.03), v: n.v * (if down || k > 0 { 1.0 } else { 0.8 }), hush, on })
         }
         i = j
+    }
+    for p in picks {
+        // the next note on a string takes it from the one that still rings there
+        let long = p.long
+        for q in picks { if q.on == p.on && q.at > p.at { long = std.num.min(long, std.num.max(q.at - p.at, 0.003)) } }
+        e.note(mut line, p.at, p.midi, long, p.v, p.hush, -1.0, p.on)
     }
     Row { a: line.clone(), b: line }
 }
@@ -279,19 +288,23 @@ priv fn Row.steps_back(mut t: Row, kicks: Vec<(f32, f32)>, deep: f32) {
     }
 }
 
+/// Whether a part belongs to the band and has something to play in this take.
+priv fn Part.on_stage(p: Part, only: str, but: str) -> bool { is_band(p.who) && p.notes.len() > 0 && (only.len() == 0 || p.id.starts_with(only) || p.who == only) && (but.len() == 0 || !p.id.starts_with(but)) }
 /// Everybody in the band, mixed. Gives back the mix and, for stems, every channel.
 pub fn Score.session(s: Score, long: f32) -> (Row, Vec<(u64, Row)>) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
+    let (only, but) = (std.os.env("ONLY") ?? "", std.os.env("WITHOUT") ?? "")
+    let here: Vec<u64> = [i for i in 0..s.parts.len() if s.parts[i].on_stage(only, but)]
+    // an orchestra on its own needs no desk
+    if here.len() == 0 { return (Row.new(0.0), []) }
     let out = Row.new(long)
     let (kicks, stops): (Vec<(f32, f32)>, Vec<f32>) = ([], [])
     for p in s.parts { if p.who == "kick" { for n in p.notes { kicks.push((n.at, n.v)) } }; if p.who == "hat" || p.who == "foothat" || p.who == "halfhat" { for n in p.notes { stops.push(n.at) } } }
-    let (only, but) = (std.os.env("ONLY") ?? "", std.os.env("WITHOUT") ?? "")
     let done: Vec<(u64, Row)> = []
     let drums = Row.new(long)
     let near = Row.new(long)
     let far = Row.new(long)
-    for i in 0..s.parts.len() {
+    for i in here {
         let p = s.parts[i]
-        if !is_band(p.who) || p.notes.len() == 0 || (only.len() > 0 && !p.id.starts_with(only) && p.who != only) || (but.len() > 0 && p.id.starts_with(but)) { continue }
         let t = s.channel(i, long, kicks, stops)
         let c = strip_of(p.who)
         let (n, f) = (s.desk.one(p.id, "near", if p.spot > -90.0 { p.spot } else { c.near }), s.desk.one(p.id, "far", c.far))
@@ -302,7 +315,6 @@ pub fn Score.session(s: Score, long: f32) -> (Row, Vec<(u64, Row)>) needs { std.
         }
         done.push((i, t))
     }
-    if done.len() == 0 { return (out, done) }
     // the drums share a bus: a firm hand on a copy of them, tucked under the untouched ones
     let firm = drums.clone()
     firm.squeeze(-26.0, 6.0, 0.004, 0.11, 0.5)
@@ -313,6 +325,7 @@ pub fn Score.session(s: Score, long: f32) -> (Row, Vec<(u64, Row)>) needs { std.
         let most: f32 = 0.0
         let send = sent.clone()
         for x in send.a { most = std.num.max(most, std.f32.abs(x)) }
+        for x in send.b { most = std.num.max(most, std.f32.abs(x)) }
         if most < 0.000001 { continue }
         let (room, _) = find_place(name)
         let (one, two) = (room.building.chair("violin", 0), room.building.chair("cello", 0))
