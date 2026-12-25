@@ -138,3 +138,20 @@ test "a wall still faces straight out of itself in a hall of another size" {
         }
     }
 }
+test "a long ring is heard to its end, and one that is too long is refused" {
+    provide { std.sys.Host } {
+        for (line, seconds) in [("BOX-HALL ring 12", 12.0f32), ("BOX-HALL ring 0.5", 0.5), ("CATHEDRAL", 3.4), ("CATHEDRAL size 1.6 audience empty", 6.0)] {
+            assert opened_room(line).frames().to_f32() / RATE > seconds
+        }
+        for line in ["BOX-HALL ring 12", "BOX-HALL ring 0.5"] {
+            // the clap of a box ends in a fade, and all of it has to fit
+            let r = opened_room(line)
+            let .Some(box) = r.building.plain else { assert false; return }
+            let (left, _) = box.clap(r.building.chair("violin", 0), 1.0, .All, 7)
+            assert left.len() <= r.frames()
+        }
+    }
+    // tiles all round: nothing here takes the bass
+    let bath = Building.read("name Bath\nair 20 50\nmaterial tile 0.001 0.001 0.001 0.001 0.001 0.001 0.001 0.1 0.1 0.1 0.1 0.1 0.1 0.1\nwalls -20 20 -40 12 0 25 tile\nmicrophone left omni -1 0 3 0 1 0 1 0\nmicrophone right omni 1 0 3 0 1 0 0 1\n")
+    assert bath.wrong.len() == 0 && bath.endless("Bath").contains("s to fall silent")
+}

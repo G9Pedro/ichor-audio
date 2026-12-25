@@ -106,9 +106,17 @@ pub fn find_place(line: str) -> (Room, Vec<str>) needs { std.sys.Fs } {
     if wish.wrong.len() > 0 { return (Room.open(b), wish.wrong.clone()) }
     let (made, bad) = if b.plain is .Some(box) { box.granted(b.name, wish) } else { b.granted(wish) }
     if wish.seat > 0 { for k in 0..made.numbers.len() { if made.numbers[k] == wish.seat { made.microphones = listener(made.seats[k]) } } }
+    let long = made.endless(w[0])
+    if long != "" { bad.push(long) }
     let r = Room.open(made)
     r.part = wish.part
     (r, bad)
+}
+/// What is wrong with a place that rings too long to be played; nothing if it does not.
+pub fn Building.endless(b: Building, name: str) -> str {
+    let long = b.dies_in()
+    if long <= LONGEST { return "" }
+    "hall: $name would take ${tenth(long)} s to fall silent, and ${tenth(LONGEST)} is the longest that can be played; make its walls softer"
 }
 /// A plain box with its size and its ring changed.
 priv fn Box.granted(plain: Box, name: str, w: Wish) -> (Building, Vec<str>) {

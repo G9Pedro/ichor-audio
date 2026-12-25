@@ -55,10 +55,12 @@ priv fn Box.places(r: Box, c: Chair) -> Facing {
 /// What a metre of air takes from each stretch.
 priv const THIN_AIR: [f32; 4] = [0.0, 0.0006, 0.0022, 0.0100]
 
+/// How many samples a clap in this box has, with the end faded out.
+pub fn Box.frames(r: Box) -> u64 { frame(r.long[2] * 1.05 + 0.15) }
 /// What the microphones make of one place on the stage, as the left and the right channel would hear a single clap.
 pub fn Box.clap(r: Box, c: Chair, tail: f32, part: Listen, seed: u32) -> (Vec<f32>, Vec<f32>) {
     let k = Luck { s: seed }
-    let n = frame(r.long[2] * 1.05 + 0.15)
+    let n = r.frames()
     let p = r.places(c)
     let sides: Vec<Vec<f32>> = []
     for side in 0..2u32 {

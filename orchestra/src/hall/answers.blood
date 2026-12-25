@@ -51,8 +51,13 @@ pub fn Building.dies_in(b: Building) -> f32 {
     for o in 0..5u64 { most = std.num.max(most, 55.26 * b.volume() / (b.speed() * b.absorption(o))) }
     most
 }
+/// The slowest a place may die away and still be played, in seconds. Beyond this an answer is too long to work with.
+pub const LONGEST: f32 = 21.0
 /// How many samples an answer of this room has: enough for the tail to fall by sixty decibels.
-pub fn Room.frames(r: Room) -> u64 { std.num.clamp(frame(r.building.dies_in() * 1.12 + 0.1), 2 * BLOCK, 262144) }
+pub fn Room.frames(r: Room) -> u64 {
+    if r.building.plain is .Some(box) { return std.num.max(box.frames(), 2 * BLOCK) }
+    std.num.max(frame(std.num.min(r.building.dies_in(), LONGEST) * 1.12 + 0.1), 2 * BLOCK)
+}
 
 /// Which tail a chair shares.
 priv fn tail_chair(b: Building, c: Chair) -> Chair {
