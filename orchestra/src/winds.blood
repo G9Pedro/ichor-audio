@@ -551,23 +551,31 @@ fn Pipe.outside(p: Pipe, h: Habit, who: str) -> [f32; 3] {
     out
 }
 const WEIGHTS: [f32; 3] = [0.30, 0.55, 0.85]
-/// A player hears which notes stick out and evens the scale: each is brought to the straight line through them all.
-fn evened(known: Vec<Habit>) -> Vec<Habit> {
-    let out: Vec<Habit> = []
+/// The even scale each instrument is brought to, at the three `WEIGHTS`: how loud middle C is (dB), and how much louder each semitone
+/// above it. Written down and not worked out from the notes a player happens to know, or learning one note would change the others.
+/// `orchestra hear WHO` says what to write here after an instrument has changed.
+const EVEN: [(str, [f32; 3], [f32; 3]); 8] = [("horn", [-34.872, -26.315, -16.049], [0.9953, 0.8916, 0.7570]), ("trumpet", [-47.182, -36.113, -20.855], [1.0450, 0.9941, 0.7329]), ("trombone", [-44.709, -35.408, -23.052], [0.9262, 0.9270, 0.8775]), ("tuba", [-25.334, -15.043, -2.451], [0.6581, 0.8717, 1.1940]), ("clarinet", [-35.562, -29.663, -20.191], [0.4345, 0.4860, 0.4212]), ("oboe", [-33.424, -27.115, -20.156], [0.4599, 0.4741, 0.4903]), ("bassoon", [-23.778, -18.319, -11.459], [0.4203, 0.4010, 0.3706]), ("flute", [-43.407, -36.406, -28.016], [0.5185, 0.5179, 0.5175])]
+const MIDDLE: f32 = 60.0
+/// A player hears which notes stick out and evens the scale.
+fn evened(who: str, known: Vec<Habit>) -> Vec<Habit> {
+    let out = known.clone()
+    for (w, level, up) in EVEN { if w == who { for h in mut out { for i in 0..3u64 { h.lift[i] = std.num.clamp(level[i] + up[i] * (h.midi - MIDDLE) - h.said[i], -9.0, 9.0) } } } }
+    out
+}
+/// The straight line through how loud every note is on its own, as a row of `EVEN`.
+fn scale_of(who: str, known: Vec<Habit>) -> str {
     let n = known.len().to_f32()
-    if known.len() < 4 { return known.clone() }
     let mid: f32 = 0.0
     for h in known { mid += h.midi / n }
-    for h in known {
-        let g = h.clone()
-        for i in 0..3u64 {
-            let (all, up, wide): (f32, f32, f32) = (0.0, 0.0, 0.001)
-            for k in known { all += k.said[i] / n; up += k.said[i] * (k.midi - mid); wide += (k.midi - mid) * (k.midi - mid) }
-            g.lift[i] = std.num.clamp(all + up / wide * (h.midi - mid) - h.said[i], -9.0, 9.0)
-        }
-        out.push(g)
+    let (levels, ups): (str, str) = ("", "")
+    for i in 0..3u64 {
+        let (all, up, wide): (f32, f32, f32) = (0.0, 0.0, 0.001)
+        for h in known { all += h.said[i] / n; up += h.said[i] * (h.midi - mid); wide += (h.midi - mid) * (h.midi - mid) }
+        let comma = if i == 0 { "" } else { ", " }
+        levels = "${levels}${comma}${all + up / wide * (MIDDLE - mid)}"
+        ups = "${ups}${comma}${up / wide}"
     }
-    out
+    "(\"${who}\", [${levels}], [${ups}])"
 }
 
 fn Pipe.keep(p: Pipe, who: str, known: Vec<Habit>) needs { std.sys.Fs, std.sys.Env } {
@@ -585,13 +593,14 @@ fn Pipe.keep(p: Pipe, who: str, known: Vec<Habit>) needs { std.sys.Fs, std.sys.E
     std.sys.write_text(path, out) catch { _ => {} }
 }
 
-/// `orchestra hear WHO`: measures again how loud each note already learnt is outside, after the box has changed.
-fn hear(who: str) needs { std.sys.Fs, std.sys.Env, std.tasks.Tasks } {
+/// `orchestra hear WHO`: measures again how loud each note already learnt is outside, after the box has changed, and says the scale.
+fn hear(who: str) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
     let p = pipe(who)
     let known = p.recall(who, [])
     let done = std.tasks.par_map_dynamic(known.view_of(), 1, |h| { let g = h.clone(); g.lift = [0.0; 3]; p.outside(g, who) })
     for i in 0..known.len() { known[i].said = done[i] }
     p.keep(who, known)
+    std.sys.Stdio.eprintln(scale_of(who, known))
 }
 
 /// What a player knows about `notes`, in that order, after practising what is new to them. Whatever else they have learnt stays out of
@@ -621,7 +630,7 @@ fn Pipe.recall(p: Pipe, who: str, notes: Vec<f32>) -> Vec<Habit> needs { std.sys
         for m in missing { let h = p.practise(m); h.said = p.outside(h, who); known.push(h) }
         p.keep(who, known)
     }
-    asked_for(evened(known), notes)
+    asked_for(evened(who, known), notes)
 }
 
 /// The habits of `notes`, each once and in their order; all of them when there are none.

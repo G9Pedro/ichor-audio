@@ -267,3 +267,34 @@ test "low plucked notes are no louder than the rest" {
 test "plucked strings are held against plucked recordings" {
     for who in ["violin", "viola", "cello", "bass"] { assert shelf(who, "pluck").path != shelf(who, "long").path && shelf(who, "pluck").long < 1.0 }
 }
+
+/// A habit with nothing in it but its pitch and how loud it is outside.
+priv fn learnt(midi: f32, said: f32) -> Habit { Habit { midi, sit: 0.0, light: 0.0, calm: 0.0, longer: 0.0, apart: 0.0, ease: 0.0, breath: [], bend: [], size: [], said: [said; 3] } }
+
+test "learning a new note leaves the ones already known as they were" {
+    for who in ["horn", "trumpet", "trombone", "tuba", "clarinet", "oboe", "bassoon", "flute"] {
+        let few: Vec<Habit> = [learnt(58.0, -24.0), learnt(60.0, -31.0), learnt(65.0, -22.0), learnt(67.0, -27.0)]
+        let more = few.clone()
+        for i in 0..6u32 { more.push(learnt(70.0 + i.to_f32(), -12.0)) }
+        let (alone, before, after) = (evened(who, [few[1].clone()]), evened(who, few), evened(who, more))
+        assert before[0].lift[0] != 0.0
+        for k in 0..3u64 {
+            assert alone[0].lift[k] == before[1].lift[k]
+            for i in 0..few.len() { assert before[i].lift[k] == after[i].lift[k] }
+        }
+    }
+}
+
+test "the measured sound has been through the instrument's box once, in a hall and out of it" {
+    // the harp's box has its own slope, so passing it twice tilts the sound; the hall alone must account for what is left
+    let none = Player { pipe: pipe("harp"), known: [], fiddle: fiddle("harp") }
+    let dry = ours_of("harp", "pluck", 60.0, 0.5, 0.6, 1, none, false)
+    let wet = ours_of("harp", "pluck", 60.0, 0.5, 0.6, 1, none, true)
+    let r = Row.new(1.8)
+    r.play("harp", "pluck", [Note { at: 0.1, midi: 60.0, long: 0.6, v: 0.5 }], 1, none)
+    let h = Hall { out: Row.new(1.8), room: Room.open(Building.read(hall_page("SMALL") ?? "")) }
+    h.seat(r, "harp", 1.0, (0.0, 3.0), (0.0, 3.0), -99.0)
+    for i in 0..wet.len() { assert wet[i] == h.out.a[i] + h.out.b[i] }
+    r.box("harp")
+    for i in 0..dry.len() { assert dry[i] == r.a[i] + r.b[i] }
+}

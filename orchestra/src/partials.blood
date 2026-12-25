@@ -124,7 +124,8 @@ fn partials(who: str, how: str, wet: bool, ways: Vec<str>) needs { std.sys.Fs, s
 fn ours_of(who: str, how: str, midi: f32, v: f32, long: f32, seats: u32, me: Player, wet: bool) -> Vec<f32> {
     let r = Row.new(long + 1.2)
     r.play(who, how, [Note { at: 0.1, midi, long, v }], seats, me)
-    r.box(who)
+    // a hall folds the box into its answer, so the box is only for the dry sound
+    if !wet { r.box(who) }
     let y: Vec<f32> = []
     for i in 0..r.a.len() { y.push(r.a[i] + r.b[i]) }
     if !wet { return y }
