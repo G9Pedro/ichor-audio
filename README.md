@@ -2,7 +2,7 @@
 
 In Greek myth, ichor is the blood of the gods. Here it is a library for making music, written in Blood.
 
-You write a piece as plain text. A critic reads it and says what is wrong. An orchestra plays it, in a hall, and every string, pair of lips and drum skin is worked out from how it moves. No recording is ever in the sound. Then an ear tells you what a listener would notice, for writers who cannot hear.
+You write a piece as plain text. A critic reads it and says what is wrong. An orchestra plays it, in a hall, and every string, pair of lips and drum skin is worked out from how it moves. No recording is ever in the sound. Then an ear tells you what a listener would notice, for writers who cannot hear. And an eye draws a film of it, from the same notes.
 
 You need [Blood](https://github.com/anomalyco/blood) 0.0.22.
 
@@ -15,21 +15,25 @@ blood build ichor.main --release -o ichor
 ./ichor check orchestra/songs/second-cup.song
 ./ichor play  orchestra/songs/second-cup.song cup.wav
 ./ichor judge cup.wav
+./ichor film  orchestra/songs/second-cup.song cup.mp4
 ```
 
 `play` also reads `second-cup.desk`, the mixing notes beside the song, if there is one. The first time a wind player meets a new note they practise it, which takes a while; what they learn is kept in `habits/`. The first piece in a new hall takes longer too, because the hall is worked out from its walls, once for every chair; that is kept in `rooms/`.
 
 To hear a piece somewhere else, or a player differently, say so for once: `./ichor play SONG.song OUT.wav --hall "ROOM ring 1.2" --tone "vsolo warm"`. [HALL.md](orchestra/HALL.md) has every word there is.
 
-## The three parts
+`film` takes `--look water`, `ink` or `iris`, and `--format vertical`, `portrait`, `square` or `landscape`; `all` works for both. It needs a Mac.
+
+## The four parts
 
 | | |
 |---|---|
 | [composer](composer/README.md) | the notation, the critic, and the players who turn a score into a performance |
 | [orchestra](orchestra/README.md) | the instruments, the hall, the microphones and the final level |
 | [ear](ear/README.md) | loudness, pulse, harmony, what leads, what grates, and what to fix |
+| [eye](eye/README.md) | films of a piece: rain on a dark sea, ink on paper, an eye that opens; upright, square or wide |
 
-Each is its own package, so a program can use one without the others. `ichor composer ...`, `ichor orchestra ...` and `ichor ear ...` reach everything they can do.
+Each is its own package, so a program can use one without the others. `ichor composer ...`, `ichor orchestra ...`, `ichor ear ...` and `ichor eye ...` reach everything they can do.
 
 ## Finished pieces
 

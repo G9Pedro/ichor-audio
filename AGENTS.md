@@ -7,17 +7,18 @@ Ichor writes, plays and judges music, all in Blood 0.0.22. [CONTRIBUTING.md](CON
 - `composer/`: song text in, critic's remarks or a page of notes out.
 - `orchestra/`: a page of notes in, a WAV file out. Physical models, a hall, mixing.
 - `ear/`: a WAV file in, words, scores and a picture out.
-- `command/`: the `ichor` program over the three.
+- `eye/`: a song in, a film out. Needs a Mac to draw.
+- `command/`: the `ichor` program over the four.
 - `habits/`: what wind players have learned. `ichor play` and `blood test` may add to it; do not commit that by accident.
 
-The parts meet only in files: songs, notes, WAV. Keep them apart.
+The composer, the orchestra and the ear meet only in files: songs, notes, WAV. Keep them apart. The eye reads a song with the composer and never looks at the sound.
 
 ## Before you say it is done
 
 ```sh
 blood pkg fetch                    # once, on a new computer
 blood check
-blood lint composer ear command    # must be 0; do not add findings in orchestra
+blood lint composer ear eye command    # must be 0; do not add findings in orchestra
 blood test --release --timeout 120 # pass a separate --db DIR when runs overlap
 blood build ichor.main --release -o ichor
 sh .github/scripts/hygiene.sh      # looks at tracked files only

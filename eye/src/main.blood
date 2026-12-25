@@ -1,0 +1,353 @@
+/// The command: what may be asked for, the settings, and the few steps from a song to a film.
+namespace eye
+
+priv const HELP: str = "eye: see a piece of music
+
+  eye show SONG.song OUT.mp4              the whole piece as a film
+  eye frame SONG.song OUT.png --at 58     one picture, at a second of the piece
+  eye sheet SONG.song OUT.png --at 5,58,302   several side by side; with --format all in every shape
+  eye cuts FILE.cuts FOLDER [--only NAME]   the short films a file describes, or one of them
+  eye events SONG.song                    everything that is drawn, as text: sections, chords, notes, in seconds
+  eye check SONG.song | FILE.cuts [--stems DIR]   counts flashes, finds the brightest moment, measures sound against picture
+
+Two settings cover most needs:
+
+  --look water | ink | iris | all        what the music becomes; or the path of a look of your own, ending in .metal
+  --format vertical | portrait | square | landscape | all     9:16, 4:5, 1:1, 16:9
+                                         all, or several names in quotes, give a film of each
+
+The sound is SONG.wav if it is there. If not, the orchestra plays it, which takes a while. SONG.desk is used if it is there.
+
+Everything else, as --name value, or as lines `name value` in SONG.look or in the file named by --with:
+
+  size    1080                         the short side in pixels: 720, 1080, 1440, 2160
+  draft   no | yes                     half the size and half the frames, to look at quickly
+  from    0        to   end            seconds of the piece
+  peak                     the second everything else is saved for
+  lead    1.2                          seconds of picture before the music, when the film begins at the beginning
+  sound   FILE.wav | none
+  stems   DIR                          a recording of every part; the picture then follows the sound of each note
+  rate    60       codec h264 | hevc   mbps  0 picks one
+  up      0.6      down 1.5            seconds the picture takes to come and go
+  soundup 0.01     sounddown 0.4       the same for the sound
+  turn    0        rich 1              turns every colour by degrees; more or less colour
+  roam    1        speed 1             how much the camera moves; how fast the notes travel
+  glow    1        grain 1"
+
+priv const FILM: str = "look format size draft from to peak lead sound stems rate codec mbps up down soundup sounddown"
+priv const NAMES: str = "$FILM turn rich roam speed glow grain"
+/// These are only for the command line.
+priv const ASKED: str = "at with only"
+
+/// What was asked for: a name and a value each, the later ones winning.
+pub struct Wish { priv all: Vec<(str, str)> }
+/// Reads settings from the lines of a file. `//` starts a remark.
+pub fn Wish.read(mut w: Wish, text_: str) fails { Trouble } {
+    for l in text_.lines() {
+        let line = l.split("//")[0].trim()
+        if line == "" { continue }
+        let cut = line.find(" ") ?? line.len()
+        w.set(line[0..cut].clone(), line[cut..line.len()].trim().clone())?
+    }
+}
+/// Sets one thing, or says which names there are.
+pub fn Wish.set(mut w: Wish, name: str, value: str) fails { Trouble } {
+    if !" $NAMES $ASKED ".contains(" $name ") {
+        fail Trouble { says: "there is no setting called $name; there is ${NAMES.replace(" ", ", ")}" }
+    }
+    if value == "" { fail Trouble { says: "$name wants a value" } }
+    w.all.push((name.clone(), value.clone()))
+}
+/// The last value given, or `or`.
+pub fn Wish.word(w: Wish, name: str, or: str) -> str { let v = or.clone(); for (n, x) in w.all { if n == name { v = x.clone() } }; v }
+/// The last value given as a number between two bounds, or `or`.
+pub fn Wish.number(w: Wish, name: str, or: f64, low: f64, high: f64) -> f64 fails { Trouble } {
+    let t = w.word(name, "")
+    if t == "" { return or }
+    let x = std.num.parse_f64(t) catch { _ => fail Trouble { says: "$name wants a number, not $t" } }
+    if !(x >= low && x <= high) { fail Trouble { says: "$name goes from $low to $high, not $t" } }
+    x
+}
+/// The style these settings describe. `all`, or several shapes at once, is nobody's shape; the caller goes through them one by one.
+pub fn Wish.style(w: Wish) -> Style fails { Trouble } {
+    let draft = w.word("draft", "no") == "yes"
+    let short = (w.number("size", 1080.0, 64.0, 2160.0)? / (if draft { 4.0 } else { 2.0 })).to_u64() * 2
+    let format = w.word("format", "vertical")
+    let (width, height) = find_shape(if format == "all" { "vertical" } else { format.split(" ")[0].clone() })?.pixels(short)
+    if several(format) && format != "all" { for x in format.split(" ") { let _ = find_shape(x.trim())? } }
+    Style {
+        look: w.word("look", "water"), format, width, height, rate: w.number("rate", if draft { 30.0 } else { 60.0 }, 1.0, 120.0)?
+        turn: w.number("turn", 0.0, -360.0, 360.0)?, rich: w.number("rich", 1.0, 0.0, 2.0)?, roam: w.number("roam", 1.0, 0.0, 2.0)?
+        speed: w.number("speed", 1.0, 0.25, 3.0)?, glow: w.number("glow", 1.0, 0.0, 4.0)?, grain: w.number("grain", 1.0, 0.0, 4.0)?
+    }
+}
+
+/// The piece, with the moment everything is saved for where the settings want it.
+priv fn Wish.aim(w: Wish, s: Story) -> Story fails { Trouble } {
+    let t = s.clone()
+    t.peak = w.number("peak", s.peak, 0.0, s.length + 60.0)?
+    t
+}
+priv fn seconds(t: str) -> Vec<f64> fails { Trouble } {
+    let out: Vec<f64> = []
+    for x in t.split(",") {
+        let s = std.num.parse_f64(x.trim()) catch { _ => fail Trouble { says: "--at wants seconds with commas between, not $t" } }
+        out.push(s)
+    }
+    out
+}
+priv fn read_file(path: str, what: str) -> str needs { std.sys.Fs } fails { Trouble } {
+    std.sys.Fs.read_text(path) catch { _ => fail Trouble { says: "$what $path cannot be opened" } }
+}
+/// A file that may be missing, which then says nothing.
+priv fn beside(path: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text(path) ?? "" }
+priv fn save(path: str, w: u64, h: u64, move pixels: Vec<u8>) needs { std.sys.Fs } fails { Trouble } {
+    let picture = image.Image { w: w.to_u32(), h: h.to_u32(), pixels }
+    let png = image.png_encode(picture) catch { _ => fail Trouble { says: "the picture could not be packed" } }
+    std.sys.Fs.write(path, png) catch { _ => fail Trouble { says: "$path cannot be written" } }
+}
+/// Takes away a file of our own making. That it is already gone is no trouble.
+priv fn clear(path: str) needs { std.sys.Fs } { if std.sys.Fs.exists(path) ?? false { std.sys.Fs.remove(path) ?? () } }
+/// A path without the ending of a song.
+priv fn stem(path: str) -> str { if path.ends_with(".song") { path[0..path.len() - 5].clone() } else { path.clone() } }
+
+/// A song that has been read, with everything that belongs to it.
+pub struct Piece { priv path: str, priv song: composer.Song, priv desk: str, priv story: Story }
+priv fn open_piece(path: str) -> Piece needs { std.sys.Fs } fails { Trouble } {
+    let song = composer.read_song(read_file(path, "the song")?)
+    if !song.passes() { fail Trouble { says: "$path cannot be read as a song; `ichor check` says why" } }
+    let desk = beside("${stem(path)}.desk")
+    let story = tell(song, desk)
+    if story.notes.len() == 0 { fail Trouble { says: "$path has no notes" } }
+    Piece { path: path.clone(), song, desk, story }
+}
+
+/// The piece with every note where its own part is heard, if there is a folder of parts.
+priv fn Piece.listening(p: Piece, stems: str) -> Piece needs { std.sys.Fs } fails { Trouble } {
+    let q = p.clone()
+    if stems != "" { q.story.listen(stems)? }
+    q
+}
+
+/// Does what the arguments ask and gives back the exit code: 0 done, 1 it did not work, 2 asked wrongly.
+pub fn serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks, Mac } {
+    let what = args.get_cloned(0) ?? "help"
+    if !" show frame sheet cuts events check ".contains(" $what ") {
+        std.sys.Stdio.eprintln(HELP)
+        return if what == "help" { 0 } else { 2 }
+    }
+    // only a Mac has the graphics system the films are drawn with
+    if !(std.os.target() is .MacOs) {
+        std.sys.Stdio.eprintln("eye: films are drawn by the graphics card of a Mac, and this is another computer")
+        return 1
+    }
+    try { work(what, args)? } catch { Trouble { says } => { std.sys.Stdio.eprintln("eye: $says"); 1 } }
+}
+
+priv fn work(what: str, args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks, Mac }
+    fails { Trouble } {
+    let files: Vec<str> = []
+    let flags = Wish { all: [] }
+    let i: u64 = 1
+    while i < args.len() {
+        if args[i].starts_with("--") {
+            flags.set(args[i][2..args[i].len()].clone(), args.get_cloned(i + 1) ?? "")?
+            i += 2
+        } else { files.push(args[i].clone()); i += 1 }
+    }
+    let writes = what != "events" && what != "check"
+    if files.len() != (if writes { 2 } else { 1 }) {
+        fail Trouble { says: if writes { "$what wants two files: what to read and what to write" } else { "$what wants one song" } }
+    }
+    if what == "cuts" { return cuts(files[0], files[1], flags)? }
+    if what == "check" && files[0].ends_with(".cuts") { return cuts(files[0], "", flags)? }
+    let piece = open_piece(files[0])?
+    let wish = Wish { all: [] }
+    let with = flags.word("with", "")
+    wish.read(if with != "" { read_file(with, "the settings")? } else { beside("${stem(files[0])}.look") })?
+    for (n, v) in flags.all { wish.set(n, v)? }
+    if what == "show" { return show(piece.listening(wish.word("stems", ""))?, files[1], wish, .None)? }
+    let style = wish.style()?
+    if what == "check" {
+        let (story, good) = (wish.aim(piece.story)?, true)
+        for name in wanted_looks(wish.word("look", "water")) {
+            if examine(story, find_look(name)?, style, wish.word("stems", ""))? != 0 { good = false }
+        }
+        return if good { 0 } else { 1 }
+    }
+    let look = find_look(wish.word("look", "water"))?
+    piece = piece.listening(wish.word("stems", ""))?
+    if what == "events" {
+        std.sys.Stdio.write_out(piece.story.text(wish.number("from", -LEAD_IN, -LEAD_IN, 99999.0)?, wish.number("to", 99999.0, 0.0,
+            99999.0)?)) catch { _ => fail Trouble { says: "the text could not be written out" } }
+        return 0
+    }
+    let times = seconds(wish.word("at", wish.word("from", "0")))?
+    if what == "frame" && times.len() != 1 { fail Trouble { says: "frame draws one second; sheet draws several" } }
+    piece.story = wish.aim(piece.story)?
+    let g = piece.story.stage(style)
+    if what == "sheet" { return sheet(piece.story, g, look, style, times, files[1])? }
+    let f = piece.story.frames(g, style, times[0], 1, (0.0, 0.0))
+    let p = Painter.new(card()?, look, style, piece.story, g, f)?
+    save(files[1], style.width, style.height, move p.bytes(0, f[0].reach)?)?
+    0
+}
+
+/// Several pictures on one sheet, side by side. In every shape at once, a row holds the shapes and each second has a row.
+priv fn sheet(s: Story, g: Stage, look: Look, style: Style, times: Vec<f64>,
+    path: str) -> u8 needs { std.sys.Fs, Mac } fails { Trouble } {
+    let every = several(style.format)
+    // drawn larger than they are shown, by this many times
+    let part: u64 = if every { 2 } else { 3 }
+    let tall = if every { style.height } else { style.height / part * part }
+    let cells: Vec<(str, u64)> = []
+    for x in shapes() { if wanted(style.format, x.name) { cells.push((x.name.clone(), tall * x.wide / x.high / part / 2 * 2)) } }
+    let (gap, row): (u64, u64) = (if every { 24 } else { 0 }, 0)
+    for (_, w) in cells { row += w + gap }
+    let (h, rows) = (tall / part, if every { times.len() } else { 1 })
+    let wide = if every { row + gap } else { row * times.len() }
+    let high = (h + gap) * rows + gap
+    let out: Vec<u8> = Vec.filled(wide * high * 4, 255)
+    for i in 0..wide * high { for k in 0..3u64 { out[i * 4 + k] = 18 } }
+    let left = gap
+    for (name, w) in cells {
+        let one = Style { format: name.clone(), width: w * part, height: h * part, ..style.clone() }
+        let f: Vec<Frame> = []
+        for t in times { f.append_move(s.frames(g, one, t, 1, (0.0, 0.0))) }
+        for i in 0..f.len() { f[i].mark = std.simd.u32x4.from_array([i.to_u32(), 0, 0, 0]) }
+        let p = Painter.new(card()?, look, one, s, g, f)?
+        for i in 0..times.len() {
+            let px = p.bytes(i, f[i].reach)?
+            let (x0, y0): (u64, u64) = if every { (left, gap + i * (h + gap)) } else { (i * w, 0) }
+            for y in 0..h { for x in 0..w { for k in 0..3u64 {
+                let sum: u64 = 0
+                for a in 0..part { for b in 0..part { sum += px[((y * part + a) * one.width + x * part + b) * 4 + k].to_u64() } }
+                out[((y0 + y) * wide + x0 + x) * 4 + k] = (sum / (part * part)).to_u8()
+            } } }
+        }
+        left += w + gap
+    }
+    save(path, wide, high, move out)?
+    0
+}
+
+/// Makes every film a file describes, or with no folder to put them in only counts their flashes. The lines before the first
+/// `cut` hold for all of them; `song` says which piece.
+priv fn cuts(file: str, folder: str, flags: Wish) -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks, Mac }
+    fails { Trouble } {
+    let (common, song): (Wish, str) = (Wish { all: [] }, "")
+    let all: Vec<(str, Wish)> = []
+    for l in read_file(file, "the cuts")?.lines() {
+        let line = l.split("//")[0].trim()
+        if line == "" { continue }
+        if line.starts_with("song ") { song = line[5..line.len()].trim().clone() }
+            else if line.starts_with("cut ") { all.push((line[4..line.len()].trim().clone(), Wish { all: common.all.clone() })) }
+            else if all.len() == 0 { common.read(line)? }
+            else { let k = all.len() - 1; all[k].1.read(line)? }
+    }
+    let only = flags.word("only", "")
+    if only != "" { all = [(n.clone(), w.clone()) for (n, w) in all if n == only] }
+    if song == "" || all.len() == 0 { fail Trouble { says: "$file wants a line `song FILE` and at least one line `cut NAME`" } }
+    if folder != "" { std.sys.Fs.make_dir_all(folder) catch { _ => fail Trouble { says: "the folder $folder cannot be made" } } }
+    let piece = open_piece(song)?
+    for i in 0..all.len() { for (n, v) in flags.all { all[i].1.set(n, v)? } }
+    if all[0].1.word("stems", "") != "" { piece.story.listen(all[0].1.word("stems", ""))? }
+    if folder == "" {
+        let good = true
+        for (name, w) in all {
+            std.sys.Stdio.eprintln("$name")
+            let span = (w.number("from", 0.0, -LEAD_IN, 99999.0)?, w.number("to", piece.story.length, 0.0, 99999.0)?)
+            if !safe(w.aim(piece.story)?, find_look(w.word("look", "water"))?, w.style()?, span, (w.number("up", 0.0, 0.0, 30.0)?,
+                w.number("down", 0.6, 0.0, 30.0)?))? { good = false }
+        }
+        return if good { 0 } else { 1 }
+    }
+    // one recording for all of them, so the orchestra plays once at most
+    let tape = sound_of(piece, "$folder/${all[0].0}", all[0].1)?
+    for (name, w) in all { let _ = show(piece, "$folder/$name.mp4", w, tape)? }
+    0
+}
+
+/// Draws a film, or one of every look and shape that was asked for, and lays the sound under it. `tape` is the sound when it has
+/// been opened already.
+priv fn show(piece: Piece, out: str, wish: Wish, tape: Option<audio.Buffer>) -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks, Mac }
+    fails { Trouble } {
+    if !out.ends_with(".mp4") && !out.ends_with(".mov") { fail Trouble { says: "the film is written to .mp4 or .mov, not $out" } }
+    let looks = wanted_looks(wish.word("look", "water"))
+    // everything that can be wrong is found before the orchestra plays, which takes minutes
+    for name in looks { let _ = find_look(name)? }
+    let _ = wish.style()?
+    let heard = if tape is .Some(_) { tape } else { sound_of(piece, out, wish)? }
+    for name in looks {
+        draw(piece, with_word(out, if looks.len() > 1 { name } else { "" }), find_look(name)?, wish, heard)?
+    }
+    0
+}
+/// The looks a wish names: one, several with spaces between, or all that come with the package.
+priv fn wanted_looks(asked: str) -> Vec<str> {
+    if asked == "all" { return [called(x) for x in looks()] }
+    if asked.ends_with(".metal") { return [asked.clone()] }
+    [x.trim().clone() for x in asked.split(" ") if x.trim() != ""]
+}
+/// The name of a film with a word put before its ending. No word leaves it as it is.
+priv fn with_word(path: str, word: str) -> str {
+    let dot = path.len() - 4
+    if word == "" { "$path" } else { "${path[0..dot]}-$word${path[dot..path.len()]}" }
+}
+/// The sound of a piece: the file that was named, or the one beside the song, or else what the orchestra plays now.
+priv fn sound_of(piece: Piece, out: str, wish: Wish) -> Option<audio.Buffer>
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks }
+    fails { Trouble } {
+    let (told, near) = (wish.word("sound", ""), "${stem(piece.path)}.wav")
+    if told == "none" { return .None }
+    if told != "" { return .Some(hear(told)?) }
+    if std.sys.Fs.exists(near) ?? false { return .Some(hear(near)?) }
+    std.sys.Stdio.eprintln("eye: there is no $near, so the orchestra plays it first")
+    let played = "$out.played.wav"
+    defer clear(played)
+    // the last line about a thing counts, so the desk wins over the song, as in `ichor play`
+    if orchestra.play_text("${composer.perform(piece.song).text()}\n${piece.desk}", played) != 0 {
+        fail Trouble { says: "the orchestra could not play it" }
+    }
+    .Some(hear(played)?)
+}
+/// Draws one look in every shape that was asked for.
+priv fn draw(piece: Piece, out: str, look: Look, wish: Wish, heard: Option<audio.Buffer>)
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, Mac }
+    fails { Trouble } {
+    let style = wish.style()?
+    let begins = wish.word("from", "") == ""
+    let from = if begins { -wish.number("lead", 1.2, 0.0, LEAD_IN)? } else { wish.number("from", 0.0, -LEAD_IN, piece.story.length)? }
+    let ends = if heard is .Some(b) { std.num.max(b.frames().to_f64() / b.sample_rate.to_f64(), piece.story.last) }
+        else { piece.story.last + 2.0 }
+    let to = wish.number("to", ends, from + 0.05, piece.story.length + 60.0)?
+    let up = wish.number("up", if begins { 0.6 } else { 0.0 }, 0.0, 30.0)?
+    let down = wish.number("down", if wish.word("to", "") == "" { 1.5 } else { 0.6 }, 0.0, 30.0)?
+    let ears = (wish.number("soundup", 0.01, 0.0, 30.0)?, wish.number("sounddown", 0.4, 0.0, 30.0)?)
+    let count = ((to - from) * style.rate + 0.5).to_u64()
+    let cut = "$out.cut.wav"
+    defer clear(cut)
+    let sound = ""
+    if heard is .Some(b) { cut_sound(b, cut, from, count.to_f64() / style.rate, ears)?; sound = cut.clone() }
+    let d = card()?
+    let story = wish.aim(piece.story)?
+    let g = story.stage(style)
+    for shape in shapes() {
+        if !wanted(style.format, shape.name) { continue }
+        let (width, height) = shape.pixels(std.num.min(style.width, style.height))
+        let one = Style { format: shape.name.clone(), width, height, ..style.clone() }
+        let path = with_word(out, if several(style.format) { shape.name } else { "" })
+        let frames = story.frames(g, one, from, count, (up, down))
+        let p = Painter.new(d, look, one, story, g, frames)?
+        let r = p.film(d, one, frames, Reel { path: path.clone(), codec: wish.word("codec", "h264"), mbps: wish.number("mbps", 0.0,
+            0.0, 400.0)?, sound: sound.clone() })?
+        let speed = r.frames.to_f64() / r.seconds
+        let (took, pace, times) = (fixed(r.seconds, 1), fixed(speed, 0), fixed(speed / one.rate, 2))
+        std.sys.Stdio.eprintln("$path: ${r.frames} frames of ${width}x${height} in $took s, $pace a second, ${times}x its own pace")
+    }
+}
+
+pub fn main() -> u8 { provide { std.sys.Host, std.tasks.PoolTasks, Mac } { serve(std.os.args()) } }

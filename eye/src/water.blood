@@ -1,0 +1,328 @@
+/// Still water. Notes hang in the dark like lanterns and come down; where one touches the sea it sounds, and the sea is
+/// really disturbed there: a wave field is solved on the graphics card, each note driving it at its own pitch and strength,
+/// so the rings of a chord cross, and bounce off the notes that stand in the water. What has been heard sinks, still
+/// glowing, and is seen through the moving surface. One light, on the horizon, and it only rises at the peak of the piece.
+namespace eye
+
+priv const WATER: str = r#"
+// look water
+// scene water_f
+// under mirror_v air_f
+// under trace_v trace_f fine
+// over air_v air_f
+// over spray_v spray_f copies 40 ringing
+// tank vertical 704 1344 portrait 944 1344 square 1088 1344 landscape 1440 1344
+// states 1
+// step wave_step 240 10
+// push push_v push_f ringing
+// push fall_v push_f copies 40 ringing
+// settle wave_show
+// exposure 1.35
+// edge 0.40
+
+constant float WALL = 1.4, FAST = 1.25;
+constant float CELL = 13.0 / 1344.0;
+constant float2 POND = TANK * CELL, POND_LOW = float2(-0.5 * TANK.x * CELL, -7.0);
+constexpr sampler sea(filter::linear, mip_filter::linear, address::clamp_to_edge, max_anisotropy(8));
+
+static float2 onto(constant Frame& f, float3 p) {
+    float d = max(p.z - f.eye.z, 0.05);
+    return float2((p.x - f.eye.x) / (d * f.eye.w * f.size.z), (p.y - f.eye.y) / (d * f.eye.w) + f.aim.x);
+}
+static float4 clip(constant Frame& f, float3 p) { return float4(onto(f, p), 0.5, 1); }
+static float2 to_uv(float2 n) { return float2(n.x * 0.5 + 0.5, 0.5 - n.y * 0.5); }
+static float3 vivid(float3 c) { float l = grey(c); return max(mix(float3(l), c, 1.55), 0.0); }
+static float depth_of(Strand n) { return (n.seat.x - 3.0) * 0.55; }
+/// How thick a note is. A loud one is a pillar, a soft one a thread.
+static float girth(Strand n, float loud) {
+    float w = n.kind.x < 0.5 ? 0.020 + 0.085 * loud * loud : n.kind.x < 1.5 ? 0.022 + 0.080 * loud * loud
+        : n.kind.x < 2.5 ? 0.030 + 0.070 * loud : 0.030 + 0.050 * loud;
+    return w * (n.kind.y < 2 ? 0.75 : 1.0) * (n.lane.y > 1.5 ? 0.80 : 1.0);
+}
+/// Where a pitch hangs. Players at the back stand wider, so the same pitch keeps the same place on the picture; those who
+/// play the same note stand side by side.
+static float hang(constant Frame& f, float tone, Strand n) {
+    float z = depth_of(n);
+    return ((tone - 0.5) * 2 * f.aim.y + n.lane.x * 2.3 * girth(n, 0.6)) * (z + 8.6) / 8.6;
+}
+/// How high above the water something is that will land when the music has travelled `d` further. It falls: slow far up,
+/// fastest where it lands.
+static float above(float d) { return d < 0 ? d * 2.0 : 10.0 * (1 - exp(-d * 0.20)); }
+/// The length of the wave a pitch makes: an octave up is half as long.
+static float wave_of(Strand n) { return n.kind.x > 3.5 ? 0.80 : max(0.62 * exp2(-3.1 * n.tone.x), 0.085); }
+
+// the sea
+struct Push { float4 at [[position]]; float2 p; float force [[flat]]; float wide [[flat]]; float post [[flat]]; };
+static float4 on_pond(float2 p) { float2 q = (p - POND_LOW) / POND; return float4(q.x * 2 - 1, 1 - q.y * 2, 0.5, 1); }
+vertex Push push_v(uint v [[vertex_id]], uint id [[instance_id]], constant Frame& f [[buffer(0)]],
+    constant Strand* notes [[buffer(1)]]) {
+    Strand n = notes[id]; Push o; o.p = 0; o.force = 0; o.wide = 0.05; o.post = 0; o.at = float4(2, 2, 2, 1);
+    float u = f.clock.x - n.span.x, now = strength(n, u), wave = wave_of(n), dt = f.clock.z;
+    if (u < 0 || u > n.span.y - n.span.x + 0.3) return o;
+    bool held = n.kind.x < 2.5 || n.seat.z > 0.5;
+    float hard = n.tone.z * n.tone.z * (n.kind.x > 3.5 ? 1.7 : 1.0);
+    // it lands: the water is pressed down, and gives back
+    float hit = u < 0.05 ? -hard * 0.95 / 0.05 * sin(3.14159 * u / 0.05) * 1.57 : 0;
+    // and while it sounds it shakes, at the rate its wave has
+    float w = 6.2831853 * FAST / wave, sound = held ? now * now * 0.26 * w * cos(w * u) * saturate(u * 8) : 0;
+    o.wide = hit != 0 ? 0.035 + 0.09 * n.tone.z * (n.kind.x > 3.5 ? 1.8 : 1.0) : max(0.20 * wave, 0.020);
+    o.force = hit + sound; o.post = held && dt > 0 ? girth(n, hand(n, 0.5)) * saturate(u * 6) : 0;
+    float reach = max(o.wide * 2.6, o.post + CELL * 2);
+    float2 c = float2(v & 1 ? 1 : -1, v & 2 ? 1 : -1); o.p = c * reach;
+    o.at = on_pond(float2(hang(f, n.tone.x, n), depth_of(n)) + o.p);
+    return o;
+}
+fragment float4 push_f(Push i [[stage_in]]) {
+    float r = length(i.p);
+    return float4(i.force * exp(-r * r / (i.wide * i.wide)), 0, i.post > 0 ? smoothstep(i.post, i.post * 0.6, r) : 0, 0);
+}
+kernel void wave_step(constant Frame& f [[buffer(0)]], texture2d<float> was [[texture(0)]], texture2d<float> push [[texture(3)]],
+    texture2d<float, access::write> out [[texture(4)]], uint2 g [[thread_position_in_grid]]) {
+    int2 p = int2(g), top = int2(TANK) - 1; float dt = f.clock.z;
+    float2 me = was.read(g).xy; float4 on = push.read(g); float sum = 0, slow = 0;
+    // nine cells, so a ring is round; a cell that holds a note gives nothing back but what it is given
+    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+        if (!x && !y) continue;
+        uint2 q = uint2(clamp(p + int2(x, y), int2(0), top)); float2 there = was.read(q).xy;
+        // what one gives the other takes, or the sea would gain strength from nothing
+        float k = (x && y) ? 1.0 / 6 : 4.0 / 6, hard = saturate(max(on.z, push.read(q).z));
+        sum += k * mix(there.x - me.x, 0.0, hard); slow += k * (there.y - me.y);
+    }
+    float2 at = (float2(g) + 0.5) / TANK, rim = min(at, 1 - at) * POND;
+    float shore = sq(saturate(1 - min(rim.x, rim.y) / 1.1));
+    float push_ = FAST * FAST * sum / (CELL * CELL) + 0.00012 * slow / (CELL * CELL) + on.x;
+    float v = (me.y + push_ * dt) / (1 + dt * (0.55 + 9 * shore + 30 * saturate(on.z)));
+    v = clamp(v, -3.0, 3.0); out.write(float4(clamp((me.x + v * dt) * (1 - dt * 0.10), -0.2, 0.2), v, 0, 0), g);
+}
+kernel void wave_show(texture2d<float> now [[texture(0)]], texture2d<float, access::write> out [[texture(4)]],
+    texture2d<float, access::write> more [[texture(5)]], uint2 g [[thread_position_in_grid]]) {
+    int2 p = int2(g), top = int2(TANK) - 1;
+#define AT(X, Y) now.read(uint2(clamp(p + int2(X, Y), int2(0), top))).x
+    float c = AT(0, 0), l = AT(-1, 0), r = AT(1, 0), d = AT(0, -1), u = AT(0, 1);
+    out.write(float4((r - l) / (2 * CELL), (u - d) / (2 * CELL), c, (l + r + d + u - 4 * c) / (CELL * CELL)), g);
+    more.write(float4(0), g);
+}
+
+// the notes in the air, and in the mirror
+struct Thread { float4 at [[position]]; float2 p; float2 mid; float y0; float y1; uint id [[flat]]; float px [[flat]]; };
+static Thread strung(uint v, uint id, constant Frame& f, constant Strand* notes, float turn, float finer) {
+    Strand n = notes[id]; Thread o; o.id = id;
+    float z = depth_of(n), d = z - f.eye.z; o.px = 2 * d * f.eye.w / f.size.y * finer;
+    float x = hang(f, n.tone.x, n), was = hang(f, n.tone.y, n);
+    float y0 = above(n.span.z - f.clock.y), y1 = above(n.span.w - f.clock.y);
+    if (n.kind.x > 2.5 && n.seat.z < 0.5) y1 = y0 + 0.30 + 0.9 * n.tone.z * (n.kind.x > 3.5 ? 0.15 : 0.8);
+    float wide = n.kind.x > 3.5 ? 0.46 : 0.10 + 3.0 * girth(n, max(n.tone.z, n.tone.w));
+    wide = wide * (1 + max(z, 0.0) * 0.08) + abs(n.kind.z) * 6 * f.aim.y;
+    float low = max(y0 - 0.16, 0.0), high = y1 + 0.12, top = f.eye.y + (1.05 - f.aim.x) * d * f.eye.w;
+    float2 c = float2(v & 1 ? 1 : -1, v & 2 ? 1 : 0);
+    float a = min(x, was) - wide, b = max(x, was) + wide;
+    o.p = float2(c.x < 0 ? a : b, mix(low, min(high, top), c.y)); o.mid = float2(x, was); o.y0 = y0; o.y1 = y1;
+    o.at = clip(f, float3(o.p.x, o.p.y * turn, z));
+    if (high <= 0 || low > top) o.at = float4(2, 2, 2, 1);
+    return o;
+}
+vertex Thread air_v(uint v [[vertex_id]], uint id [[instance_id]], constant Frame& f [[buffer(0)]],
+    constant Strand* notes [[buffer(1)]]) { return strung(v, id, f, notes, 1, 1); }
+vertex Thread mirror_v(uint v [[vertex_id]], uint id [[instance_id]], constant Frame& f [[buffer(0)]],
+    constant Strand* notes [[buffer(1)]]) { return strung(v, id, f, notes, -1, 2); }
+/// What a note looks like at a point: its light, and how much it hides.
+fragment float4 air_f(Thread i [[stage_in]], constant Frame& f [[buffer(0)]], constant Strand* notes [[buffer(1)]]) {
+    Strand n = notes[i.id]; float t = f.clock.x, y = i.p.y, px = i.px;
+    float u = t - n.span.x, now = strength(n, u), on = u >= 0 && t < n.span.y + 0.06 ? 1 : 0, len = i.y1 - i.y0;
+    float along = saturate((y - i.y0) / max(len, 0.01)), loud = hand(n, along);
+    // it bends in from the note it slid from
+    float mid = mix(i.mid.y, i.mid.x, smoothstep(0.0, 0.26, y - i.y0));
+    float live = on * exp(-max(y, 0.0) / (0.8 + 3.0 * now * now));
+    // vibrato runs up it from the water, and the blow of landing goes through it once
+    float blow = on * n.lane.z * exp(-u * 7.0);
+    mid += on * n.kind.z * f.aim.y * 2 * 1.9 * sin(6.2831853 * (n.kind.w * u - y * 0.55)) * exp(-y * 0.7) * smoothstep(0.1, 0.5, u);
+    mid += blow * 0.05 * sin(u * 34 - y * 7) * exp(-y * 1.2);
+    float dx = i.p.x - mid, end = smoothstep(-px, px * 2, y - i.y0) * smoothstep(-px, px * 2, i.y1 - y);
+    // it swells when it lands, and settles
+    float body = girth(n, on > 0 ? max(loud, now) : loud) * (1 + 0.55 * blow * cos(u * 19) * exp(-y * 1.5));
+    if (n.kind.x < 2.5) {
+        float soft = min(0.16, len * 0.32), shut = sqrt(saturate((i.y1 - y) / (soft * 1.8)));
+        if (i.y0 > 0) shut *= sqrt(saturate((y - i.y0) / soft));
+        body *= max(0.14 + 0.86 * shut, 0.05) * clamp(len * 4.0, 0.45, 1.0);
+    }
+    float3 tint = mix(n.light.rgb, f.lit.rgb, 0.5 * on * smoothstep(0.1, 0.6, u)), hot = mix(tint, float3(1, 0.96, 0.90), 0.45);
+    float lead = 0.60 + 0.55 * n.light.w, shape = 0, core = 0, hide = 0, far = exp(-max(y - 0.6, 0.0) * 0.13);
+    if (n.kind.x < 0.5) {
+        // hairs of light, more of them for more players, inside one glowing skin
+        int m = n.kind.y < 2 ? 2 : n.kind.y < 9 ? 4 : 6;
+        for (int k = 0; k < m; k++) {
+            float s = float(k) / float(m - 1) * 2 - 1;
+            float wob = noise(float2(y * 1.9 + float(k) * 9.1 + n.seat.y * 50 - t * 0.25 * on, float(k))) - 0.5;
+            float w = max(body * 0.16, px * 0.75), e = dx - s * body * 0.80 - wob * body * 0.55;
+            shape += exp(-e * e / (w * w));
+        }
+        float skin = saturate((body * 1.15 - abs(dx)) / max(px * 1.5, body * 0.25));
+        shape = 0.62 * shape + 0.20 * skin; core = shape * 0.75; hide = skin * 0.42;
+    } else if (n.kind.x < 1.5) {
+        // brass: a round bar that holds its light inside
+        float e = dx / body, a = saturate((body - abs(dx)) / px + 0.5), round_ = sqrt(saturate(1 - e * e));
+        shape = a * (0.25 + 0.35 * round_ + 1.1 * pow(saturate(1 - abs(e + 0.38)), 6.0)); core = a * (0.30 + 0.85 * round_);
+            hide = a * 0.75;
+    } else if (n.kind.x < 2.5) {
+        // breath: a column of mist that never keeps still
+        float m = noise(float3(dx * 14, y * 2.6 - t * 1.3, n.seat.y * 40 + t * 0.4)), e = dx + (m - 0.5) * body * 0.9;
+        shape = exp(-e * e / (body * body)) * (0.35 + 0.9 * m) * 0.6 + 0.5 * exp(-dx * dx / sq(max(0.18 * body, px)));
+        core = shape * 0.8;
+    } else if (n.kind.x < 3.5) {
+        // struck and plucked: a drop with a tail
+        float r = body, e = y - i.y0 - r, drop = length(float2(dx, e > 0 ? e * 0.55 : e)), a = saturate((r - drop) / px + 0.5);
+        shape = a * (0.45 + 0.8 * saturate(1 - length(float2(dx + r * 0.3, e - r * 0.3)) / r));
+        shape += exp(-dx * dx / sq(max(0.16 * r, px))) * exp(-max(e, 0.0) * 3.0) * step(0.0, e) * 0.7; core = shape; hide = a * 0.7;
+    } else {
+        // drums: a flat stone
+        float w = n.seat.w > 30 && n.seat.w < 40 ? 0.28 : n.seat.w > 48 ? 0.09 : 0.17, h = 0.034, e = y - i.y0 - h;
+        float s = length(float2(dx / w, e / h)), a = saturate((1 - s) * h / px + 0.5);
+        shape = a * (0.22 + 0.5 * saturate(e / h + 0.6)); core = shape; hide = a * 0.8;
+        if (n.seat.w > 37 && n.seat.w < 60) { shape *= 0.35; hide *= 0.3; }
+    }
+    float rest = 0.30 + 0.42 * smoothstep(5.5, 0.0, y) * (0.35 + 0.9 * loud);
+    float3 full = vivid(tint);
+    float3 c = mix(tint, full, 0.55) * shape * rest * lead * far * (0.75 + 0.35 * f.gaze.w);
+    // a lit note is as bright as it is loud, and loud is a long way from soft
+    c += mix(full, tint, 0.35) * core * live * (1.2 + 11 * now * now) * lead;
+    c += hot * sq(core) * live * live * (1.5 * now + 9 * now * now * now) * lead * (1 + 1.6 * blow);
+    return float4(c * end, hide * end * far);
+}
+
+// what has been heard: it leaves the note, drifts towards you and sinks
+struct Trace { float4 at [[position]]; float2 p; float x; float z0; uint id [[flat]]; };
+constant float FLOW = 0.60;
+static float sunk(float gone) { return 0.03 + 0.16 * gone; }
+vertex Trace trace_v(uint v [[vertex_id]], uint id [[instance_id]], constant Frame& f [[buffer(0)]],
+    constant Strand* notes [[buffer(1)]]) {
+    Strand n = notes[id]; Trace o; o.id = id; float z0 = depth_of(n); o.z0 = z0; o.x = hang(f, n.tone.x, n);
+    float head = z0 - (f.clock.y - n.span.z) * FLOW, tail = z0 - max(f.clock.y - n.span.w, 0.0) * FLOW, wide = 0.75;
+    float2 c = float2(v & 1 ? 1 : -1, v & 2 ? 1 : 0);
+    o.p = float2(o.x + c.x * wide, mix(max(head - 0.7, f.eye.z + 1.6), min(tail + 0.7, z0 + 0.3), c.y));
+    o.at = clip(f, float3(o.p.x, -sunk(max(z0 - o.p.y, 0.0) / FLOW), o.p.y));
+    if (f.clock.y < n.span.z || tail < f.eye.z + 1.2) o.at = float4(2, 2, 2, 1);
+    return o;
+}
+fragment float4 trace_f(Trace i [[stage_in]], constant Frame& f [[buffer(0)]], constant Strand* notes [[buffer(1)]]) {
+    Strand n = notes[i.id]; float gone = max(i.z0 - i.p.y, 0.0) / FLOW;
+    float a = i.z0 - max(f.clock.y - n.span.w, 0.0) * FLOW, b = i.z0 - (f.clock.y - n.span.z) * FLOW, z = clamp(i.p.y, b, a);
+    float x = (a - z) / max(a - b, 0.001), loud = hand(n, 1 - x), age = max(f.clock.y - n.span.z, 0.0);
+    // a soft ribbon with round ends that widens as it goes down, and is carried a little by the water
+    float drift = (noise(float2(i.p.y * 0.9 + n.seat.y * 40, f.clock.x * 0.10)) - 0.5) * 0.30 * saturate(gone * 0.25);
+    float w = (n.kind.x > 2.5 ? 0.035 : 0.6 * girth(n, loud) + 0.010) + 0.012 * gone;
+    float r2 = (sq(i.p.x - i.x - drift) + sq((i.p.y - z) * 0.55)) / (w * w);
+    // a bright vein in a little haze, and glints along it as the sea above gathers the light
+    float vein = noise(float2(i.p.y * 5 + n.seat.y * 60, f.clock.x * 0.5 + n.seat.y * 9));
+    float e = exp(-r2 * 2.2) * (0.45 + 0.9 * vein * vein) + 0.07 * exp(-r2 * 0.22), power_ = (0.04 + 0.70 * loud * loud) * 0.030 / w;
+    if (n.kind.x > 2.5) power_ *= 0.8 * exp(-age * 0.25);
+    return float4(mix(n.light.rgb, vivid(n.light.rgb), 0.5) * e * power_ * 0.62 * exp(-gone * 0.27) * smoothstep(14.0, 8.0,
+        gone) * (0.6 + 0.6 * n.light.w), 0);
+}
+
+// one light. it lies under the horizon, on the side the chord's root lies from home, and rises once
+static float3 sky(constant Frame& f, float3 d, bool stars) {
+    float up = max(d.y, 0.0), warm = f.slow.w, earned = f.gaze.w, sun = f.body.y;
+    float3 c = f.slow.rgb, full = vivid(c);
+    float side = d.x / max(d.z, 0.2) - f.form.w * 0.07;
+    float open = 0.10 + 0.30 * sq(saturate(0.5 + 0.5 * warm)) + 0.42 * earned * earned + 0.75 * sun * sun;
+    float3 low = full * exp(-up * 11.0) * 0.15 * open + mix(full, c,
+        0.4) * exp(-up * 26 - side * side * 5) * 0.62 * open * (1 + f.form.x * 0.6);
+    low += mix(c, float3(1, 0.82, 0.58), 0.45) * exp(-up * 70 - side * side * 16) * 1.3 * open * saturate(0.35 + warm);
+    // the disc itself, only at the peak
+    float2 to = float2(side, d.y / max(d.z, 0.2) - (-0.050 + 0.118 * smoothstep(0.25, 1.0, sun))); float r = length(to);
+    r = d.y < 0.001 ? 9 : r; float3 gold = mix(float3(1, 0.78, 0.48), full, 0.35);
+    low += gold * smoothstep(0.034, 0.029, r) * (0.55 + 0.45 * smoothstep(-0.03, 0.03, to.y)) * 20 * smoothstep(0.30, 0.8,
+        sun) + gold * (exp(-r * 11) * 0.7 + exp(-r * 3.4) * 0.045) * sun * sun;
+    float3 high = mix(float3(0.06, 0.20, 0.70), full * float3(0.4, 0.7, 1.1),
+        0.10) * (0.026 + 0.075 * earned) * (0.35 + 1.3 * exp(-up * 2.0));
+    float2 q = d.xz / (up + 0.16);
+    float cl = smoothstep(0.42, 0.86, cloud(q * float2(0.8, 2.2) + float2(f.clock.y * 0.012, 0), 5));
+    float3 s = high * (1 - 0.4 * cl) + low * (1 - 0.55 * cl) + full * cl * exp(-up * 6) * 0.14 * open;
+    if (stars && up > 0.02) {
+        float2 a = float2(atan2(d.x, d.z), d.y) * 105; uint2 k = uint2(int2(floor(a)) + 5000); float h = chance2(k);
+        float2 o = a - floor(a) - 0.25 - 0.5 * float2(chance(k.x * 31 + k.y), chance(k.y * 57 + k.x));
+        float st = h > 0.93 ? exp(-dot(o, o) * 260) * sq((h - 0.93) / 0.07) : 0;
+        s += float3(0.85, 0.92, 1) * st * (0.22 + 1.6 * f.form.z) * (1 - 0.8 * sun) * smoothstep(0.02, 0.25, up) * (1 - cl);
+    }
+    return s;
+}
+fragment float4 water_f(Lit i [[stage_in]], constant Frame& f [[buffer(0)]], texture2d<float> waves_ [[texture(0)]],
+    texture2d<float> mirror [[texture(1)]], texture2d<float> traces [[texture(2)]]) {
+    float2 ndc = float2(i.uv.x * 2 - 1, 1 - i.uv.y * 2);
+    float3 dir = float3(ndc.x * f.eye.w * f.size.z, (ndc.y - f.aim.x) * f.eye.w, 1), v = normalize(dir);
+    if (dir.y >= -0.0004) return float4(sky(f, v, true), 1);
+    float far = f.eye.y / -dir.y; float3 p = f.eye.xyz + dir * far; float foot = far * far * f.eye.w * 2 / (f.size.y * f.eye.y);
+    float2 uv = (p.xz - POND_LOW) / POND, in_ = smoothstep(0.0, 0.10, uv) * smoothstep(1.0, 0.90, uv); in_ *= step(abs(uv - 0.5), 0.5);
+    float2 dx = float2(2 * far * f.eye.w * f.size.z / f.size.x, 0) / POND, dy = float2(0, foot) / POND;
+    float4 sea_ = waves_.sample(sea, uv, gradient2d(dx, dy)) * in_.x * in_.y; float2 s = sea_.xy;
+    // wind, which rises with the music and dies in a silence
+    float wind = (0.008 + 0.040 * f.edge.w * f.edge.w + 0.022 * f.gaze.w) * (1 - 0.65 * f.form.z), t = f.clock.x;
+    float2 a = cloud_slope(p.xz * float2(1.3, 2.1) + float2(t * 0.16, -t * 0.30), 3).yz;
+    float2 b = cloud_slope(p.xz * float2(4.1, 6.3) + float2(-t * 0.31, -t * 0.5), 2).yz;
+    s += (a * 0.9 + b * 1.1 * exp(-foot * 6)) * wind; s *= 1 / (1 + foot * 3); s = s / sqrt(1 + dot(s, s) * 1.5);
+    float3 n = normalize(float3(-s.x, 1, -s.y)), r = reflect(v, n), flat_ = reflect(v, float3(0, 1, 0)); r.y = abs(r.y) + 0.002;
+    float face = saturate(-dot(v, n)), shine = 0.03 + 0.97 * pow(1 - face, 5.0);
+    // where the bent ray meets the notes, and so which part of their mirror picture is seen here
+    float reach = max(WALL - p.z, 0.0); float3 hit = p + r * (reach / max(r.z, 0.1)), calm = p + flat_ * (reach / max(flat_.z, 0.1));
+    float2 off = to_uv(onto(f, float3(hit.x, -hit.y, WALL))) - to_uv(onto(f, float3(calm.x, -calm.y, WALL)));
+    float lod = clamp(log2(1 + length(off) * f.size.y * 0.07), 0.0, 4.0); float3 m = 0;
+    for (int k = -2; k <= 2; k++) m += mirror.sample(smooth, i.uv + off * (1 + 0.18 * float(k)),
+        level(lod)).rgb * (k == 0 ? 0.32 : abs(k) == 1 ? 0.22 : 0.12);
+    // below: the light that has sunk, bent by the slope above it, gathered where the water is a lens, dimmed by the way up
+    float gone = max(0.25 - p.z, 0.0) / FLOW, deep = sunk(gone);
+        float2 bend = s * float2(0.25, -0.25) * (deep + 0.12) / (far * f.eye.w);
+    float lens = clamp(1 / max(1 + 0.9 * (deep + 0.1) * sea_.w * 0.25, 0.30), 0.35, 2.6), soft = 0.2 + 0.8 * deep;
+    float3 lay = 1.25 * traces.sample(smooth, i.uv + bend, level(soft)).rgb + 0.35 * traces.sample(smooth, i.uv + bend * 1.5,
+        level(soft + 2.5)).rgb;
+    lay = lay * lens + 0.18 * traces.sample(smooth, i.uv + bend * 2, level(6)).rgb;
+    // the notes light the water they stand in
+    float3 glow = 0; for (int k = 0; k < 9; k++) {
+        float g = float(k) * 2.4, w = sqrt((float(k) + 0.5) / 9);
+            float2 o = float2(cos(g) / f.size.z, sin(g)) * w * 0.030 * max(f.size.z, 1.0);
+        glow += mirror.sample(smooth, i.uv + off * 0.6 + bend + o, level(4.3)).rgb * exp(-1.8 * w * w) * 0.012;
+    }
+    float3 body = mix(float3(0.10, 0.42, 0.80), vivid(f.slow.rgb) * float3(0.35, 0.8, 1.1),
+        0.30) * (0.006 + 0.014 * f.gaze.w) * (1 + 0.8 * clamp(sea_.z * 9 + s.y * 0.6, -0.7, 2.0));
+    float3 c = sky(f, r, false) * shine * 1.15 + m * (0.10 + 0.95 * shine) + (lay + body + glow * (0.7 + 0.5 * lens)) * (1 - shine);
+    c = mix(c, sky(f, normalize(float3(dir.x, 0.004, 1)), false), smoothstep(14.0, 90.0, far) * 0.85);
+    return float4(c, 1);
+}
+
+// drops thrown up where a loud note lands: a crown that flies as drops do, and falls back
+struct Flight { float3 from; float3 speed; float size; float lands; float hard; };
+static Flight flight(constant Frame& f, Strand n, uint id) {
+    Flight o; uint s = id * 7 + 3; float turn = (float(id % 40) + 0.7 * chance(s)) / 40 * 6.2831853;
+    o.hard = saturate((n.tone.z - 0.30) * 1.7) * (n.kind.x > 1.5 && n.kind.x < 2.5 ? 0.25 : n.kind.x > 3.5 ? 1.15 : 1.0);
+    // most stand in the wall of the crown, a few go straight up from its middle
+    float middle = chance(s + 5) > 0.86 ? 0.15 : 1, z = depth_of(n), ring = (0.04 + girth(n, n.tone.z)) * middle;
+    o.from = float3(hang(f, n.tone.x, n) + cos(turn) * ring, 0, z + sin(turn) * ring);
+    float out_ = (0.30 + 0.55 * chance(s + 1)) * middle, up = (0.75 + 1.25 * chance(s + 2)) * (0.45
+        + 0.75 * o.hard) * (middle < 1 ? 1.45 : 1);
+    o.speed = float3(cos(turn) * out_, up, sin(turn) * out_); o.size = 0.0040 + 0.0100 * sq(chance(s + 3)) * (0.5 + 0.7 * o.hard);
+    o.lands = up / 2.9; return o;
+}
+vertex Push fall_v(uint v [[vertex_id]], uint id [[instance_id]], constant Frame& f [[buffer(0)]],
+    constant Strand* notes [[buffer(1)]]) {
+    Strand n = notes[id / 40]; Push o; o.p = 0; o.force = 0; o.wide = 0.022; o.post = 0; o.at = float4(2, 2, 2, 1);
+    if (id % 4 != 0) return o;
+    Flight k = flight(f, n, id); float u = f.clock.x - n.span.x - k.lands;
+    if (u < 0 || u > 0.021 || k.hard <= 0) return o;
+    float2 c = float2(v & 1 ? 1 : -1, v & 2 ? 1 : -1); o.p = c * 0.06; o.force = -(6 + 700 * k.size) * k.hard;
+    o.at = on_pond(k.from.xz + k.speed.xz * k.lands + o.p); return o;
+}
+struct Spray { float4 at [[position]]; float2 q; float3 c [[flat]]; };
+vertex Spray spray_v(uint v [[vertex_id]], uint id [[instance_id]], constant Frame& f [[buffer(0)]],
+    constant Strand* notes [[buffer(1)]]) {
+    Strand n = notes[id / 40]; Spray o; o.q = float2(v & 1 ? 1 : -1, v & 2 ? 1 : -1); o.c = 0; o.at = float4(2, 2, 2, 1);
+    float u = f.clock.x - n.span.x; Flight k = flight(f, n, id);
+    if (u < 0 || k.hard <= 0 || u > k.lands) return o;
+    float3 p = k.from + k.speed * u; p.y = k.speed.y * u - 2.9 * u * u;
+    float d = p.z - f.eye.z, px = 2 * d * f.eye.w / f.size.y, r = max(k.size, px * 0.7);
+    // seen for a sixtieth of a second, a drop is a short stroke along the way it flies
+    float2 way = float2(k.speed.x, k.speed.y - 5.8 * u), along = normalize(way + 1e-5), side = float2(-along.y, along.x);
+    p.xy += side * o.q.x * r * 1.6 + along * o.q.y * (r * 1.6 + length(way) * 0.009);
+    o.at = clip(f, p); float3 lit = mix(vivid(n.light.rgb), float3(1), 0.40);
+    o.c = lit * k.hard * (0.25 + 3.4 * exp(-u * 3.2)) * sq(min(1.0, k.size / r)); return o;
+}
+fragment float4 spray_f(Spray i [[stage_in]]) { return float4(i.c * exp(-dot(i.q, i.q) * 2.6), 0); }
+"#

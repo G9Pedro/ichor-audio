@@ -1,0 +1,313 @@
+/// Draws frames on the graphics card. Everything a film needs is put there once, at the start: the notes, and the numbers
+/// for every frame. After that a frame costs the processor a handful of calls and no memory.
+namespace eye
+
+/// Sixteen bits a colour, and thirty two, by the numbers Metal knows them by.
+priv const HALF: u64 = 115
+priv const FULL: u64 = 125
+priv const BLOOMS: u64 = 7
+
+/// Everything on the graphics card that a film needs.
+pub struct Painter {
+    priv queue: Obj
+    priv tank: Vec<Pool>
+    priv under: Vec<Obj>
+    priv scene: Obj
+    priv over: Vec<Obj>
+    priv halve: Obj
+    priv spread: Obj
+    priv finish: Obj
+    priv grey: Obj
+    priv tint: Obj
+    priv still: Obj
+    priv notes: Obj
+    priv frames: Obj
+    priv seconds: Vec<f64>
+    priv carved: Obj
+    priv low: Vec<Obj>
+    priv full: Obj
+    priv down: Vec<Obj>
+    priv up: Vec<Obj>
+    priv done: Obj
+    priv bytes: Obj
+    priv w: u64
+    priv h: u64
+    priv look: Look
+}
+
+/// A simulation: what it is made of, and how far it has come.
+pub struct Pool {
+    priv how: Tank
+    priv w: u64
+    priv h: u64
+    priv step: Obj
+    priv settle: Obj
+    priv push: Vec<Obj>
+    /// Two of each, one read while the other is written.
+    priv states: Vec<(Obj, Obj)>
+    priv force: Obj
+    priv shown: (Obj, Obj)
+    priv steps: Obj
+    priv reaches: Vec<simd<u32, 4>>
+    /// Steps taken since the lead-in began; -1 before the first.
+    priv done: i64
+}
+
+priv fn picture(d: Obj, format: u64, w: u64, h: u64, use_: u64, small: bool) -> Obj needs { Mac } fails { Trouble } {
+    let t = Mac.flat(Mac.texture_class(), format, w, h, small)
+    Mac.set_usage(t, use_)
+    Mac.set_storage(t, 2)
+    need(Mac.texture(d, t), .None, "a picture of $w by $h")?
+}
+priv fn kernel(d: Obj, l: Obj, name: str) -> Obj needs { Mac } fails { Trouble } {
+    let wrong: Option<Obj> = .None
+    let f = need(Mac.function(l, text(name)?), .None, "the shader $name")?
+    need(Mac.compute(d, f, mut wrong), wrong, "the shader $name")?
+}
+priv fn drawing(d: Obj, l: Obj, vertex: str, fragment: str, over: u64, merge: bool = false) -> Obj needs { Mac } fails { Trouble } {
+    let wrong: Option<Obj> = .None
+    let how = Mac.make(Mac.render_class())
+    Mac.set_vertex(how, need(Mac.function(l, text(vertex)?), .None, "the shader $vertex")?)
+    Mac.set_fragment(how, need(Mac.function(l, text(fragment)?), .None, "the shader $fragment")?)
+    let c = Mac.at(Mac.colours(how), 0)
+    Mac.set_format(c, HALF)
+    // 5 lets what is in front hide what is behind; 1 only adds
+    if over > 0 { Mac.set_blending(c, true); Mac.set_from(c, 1); Mac.set_onto(c, over); Mac.set_from_alpha(c,
+        1); Mac.set_onto_alpha(c, over) }
+    if merge { Mac.set_blend_how(c, 4) }
+    need(Mac.render(d, how, mut wrong), wrong, "the drawing $fragment")?
+}
+
+/// The graphics card this Mac has.
+priv fn card() -> Obj needs { Mac } fails { Trouble } { need(Mac.device(), .None, "no graphics card answers")? }
+
+/// Puts a film on the graphics card. `s` and `g` are asked again only for what is simulated, which has its own clock.
+pub fn Painter.new(d: Obj, look: Look, style: Style, s: Story, g: Stage, frames: Vec<Frame>) -> Painter needs { Mac } fails { Trouble } {
+    let (w, h) = (style.width, style.height)
+    let strands = s.strands(g, style)
+    let wrong: Option<Obj> = .None
+    let cells: (u64, u64) = (1, 1)
+    if look.tank is .Some(t) {
+        for (name, a, b) in t.cells { if name == style.format || cells.0 == 1 { cells = (a, b) } }
+    }
+    let (bright, grain) = (fixed(look.exposure, 3), fixed(look.grain * style.grain, 4))
+    let dim = fixed(look.edge, 3)
+    let film = "constant float EXPOSURE = $bright;\nconstant float GRAIN = $grain;\nconstant float PAPER_EDGE = $dim;\n"
+    let numbers = "${film}constant bool PRINT = ${look.print};\nconstant float2 TANK = float2(${cells.0}, ${cells.1});\n"
+    let shapes_ = "${abi.Metal.metal_decl(Option<Frame>.None)}${abi.Metal.metal_decl(Option<Strand>.None)}"
+    let head = "#include <metal_stdlib>\nusing namespace metal;\n$shapes_$numbers"
+    let l = need(Mac.library(d, text("$head${COMMON}${look.source}")?, .None, mut wrong), wrong, "the shaders of ${look.name}")?
+    let none: Vec<Obj> = []
+    let (cw, ch) = (std.num.max(look.carved.0, 1), std.num.max(look.carved.1, 1))
+    let p = Painter {
+        queue: need(Mac.queue(d), .None, "the queue")?
+        tank: []
+        under: none.clone(), over: none.clone(), low: none.clone(), down: none.clone(), up: none
+        scene: drawing(d, l, "whole", look.scene, 0)?
+        halve: kernel(d, l, "halve")?, spread: kernel(d, l, "spread")?, finish: kernel(d, l, "finish")?
+        grey: kernel(d, l, "pack_grey")?, tint: kernel(d, l, "pack_tint")?, still: kernel(d, l, "pack_still")?
+        notes: need(Mac.buffer_of_notes(d, strands, strands.len() * std.mem.size_of<Strand>(), 0), .None, "room for the notes")?
+        frames: need(Mac.buffer_of_frames(d, frames, frames.len() * std.mem.size_of<Frame>(), 0), .None, "room for the frames")?
+        seconds: [std.simd.f32x4.to_array(f.clock)[0].to_f64() for f in frames]
+        carved: picture(d, HALF, cw, ch, 3, true)?
+        full: picture(d, HALF, w, h, 5, false)?
+        done: picture(d, HALF, w, h, 3, false)?
+        bytes: need(Mac.buffer(d, w * h * 4, 0), .None, "room for a still")?
+        w, h, look: look.clone()
+    }
+    for x in look.under {
+        p.under.push(drawing(d, l, x.vertex, x.fragment, 5, x.merge)?)
+        let part: u64 = if x.fine { 1 } else { 2 }
+        p.low.push(picture(d, HALF, w / part, h / part, 5, true)?)
+    }
+    for x in look.over { p.over.push(drawing(d, l, x.vertex, x.fragment, 5)?) }
+    let (a, b) = (w, h)
+    for _ in 0..BLOOMS {
+        a = std.num.max(a / 2, 2)
+        b = std.num.max(b / 2, 2)
+        p.down.push(picture(d, HALF, a, b, 3, false)?)
+        p.up.push(picture(d, HALF, a, b, 3, false)?)
+    }
+    if look.tank is .Some(t) {
+        let own = Style { rate: t.rate, ..style.clone() }
+        let all = s.frames(g, own, -LEAD_IN, ((s.length + LEAD_IN + 5.0) * t.rate).to_u64(), (0.0, 0.0))
+        let k = Pool {
+            how: t.clone(), w: cells.0, h: cells.1, step: kernel(d, l, t.step)?, settle: kernel(d, l, t.settle)?, push: [], states: []
+            force: picture(d, HALF, cells.0, cells.1, 5, false)?
+            shown: (picture(d, HALF, cells.0, cells.1, 3, true)?, picture(d, HALF, cells.0, cells.1, 3, true)?)
+            steps: need(Mac.buffer_of_frames(d, all, all.len() * std.mem.size_of<Frame>(), 0), .None, "room for the steps")?
+            reaches: [f.reach for f in all]
+            done: -1
+        }
+        for x in t.push { k.push.push(drawing(d, l, x.vertex, x.fragment, 1)?) }
+        for _ in 0..t.states { k.states.push((picture(d, FULL, k.w, k.h, 7, false)?, picture(d, FULL, k.w, k.h, 7, false)?)) }
+        p.tank.push(k)
+    }
+    if look.carve != "" {
+        let c = Mac.commands(p.queue)
+        let e = Mac.compute_encoder(c)
+        Mac.set_compute(e, kernel(d, l, look.carve)?)
+        Mac.set_texture(e, p.carved, 0)
+        run(e, cw, ch)
+        Mac.end(e)
+        let m = Mac.blit_encoder(c)
+        Mac.shrink(m, p.carved)
+        Mac.end(m)
+        Mac.commit(c)
+    }
+    p
+}
+
+priv fn open(c: Obj, onto: Obj) -> Obj needs { Mac } {
+    let how = Mac.pass(Mac.pass_class())
+    let a = Mac.at(Mac.colours(how), 0)
+    Mac.set_target(a, onto); Mac.set_load(a, 2); Mac.set_store(a, 1)
+    Mac.set_clear(a, move Clear { r: 0.0, g: 0.0, b: 0.0, a: 0.0 })
+    Mac.render_encoder(c, how)
+}
+priv fn run(e: Obj, w: u64, h: u64) needs { Mac } { Mac.dispatch(e, move Size { w, h, d: 1 }, move Size { w: 16, h: 16, d: 1 }) }
+
+/// Brings the simulation to a second. It always begins a fixed time before the first frame, from rest, on the steps of the
+/// piece's own clock, so a clip comes out the same every time it is asked for.
+priv fn Pool.reach(mut k: Pool, queue: Obj, notes: Obj, c: Obj, t: f64) needs { Mac } {
+    let want = std.num.min(((t + LEAD_IN) * k.how.rate).to_i64(), k.reaches.len().to_i64() - 1)
+    let warm = (k.how.warm * k.how.rate).to_i64()
+    if k.done < 0 || want < k.done || want - k.done > warm {
+        let b = Mac.commands(queue)
+        for (x, y) in k.states { Mac.end(open(b, x)); Mac.end(open(b, y)) }
+        Mac.commit(b)
+        k.done = std.num.max(want - warm, 0)
+    }
+    // the way there is long the first time, and goes in parts the card can take between other work
+    if want - k.done > 32 {
+        while want - k.done > 32 {
+            let inner = Mac.pool()
+            defer Mac.drain(inner)
+            let b = Mac.commands(queue)
+            for _ in 0..32u64 { k.once(notes, b) }
+            Mac.commit(b)
+        }
+    }
+    while k.done < want { k.once(notes, c) }
+    let e = Mac.compute_encoder(c)
+    Mac.set_compute(e, k.settle)
+    Mac.set_buffer(e, k.steps, k.done.to_u64() * std.mem.size_of<Frame>(), 0)
+    for i in 0..k.states.len() { Mac.set_texture(e, k.states[i].0, i) }
+    Mac.set_texture(e, k.shown.0, 4)
+    Mac.set_texture(e, k.shown.1, 5)
+    run(e, k.w, k.h)
+    Mac.end(e)
+    let m = Mac.blit_encoder(c)
+    Mac.shrink(m, k.shown.0)
+    Mac.shrink(m, k.shown.1)
+    Mac.end(m)
+}
+/// One step: what the notes do to it, then what it does by itself.
+priv fn Pool.once(mut k: Pool, notes: Obj, c: Obj) needs { Mac } {
+    k.done += 1
+    let i = k.done.to_u64()
+    let at = i * std.mem.size_of<Frame>()
+    let r = std.simd.u32x4.to_array(k.reaches[i])
+    let e = open(c, k.force)
+    for j in 0..k.push.len() {
+        let x = k.how.push[j]
+        let (from, n): (u64, u64) = if x.single { (0, 1) } else if x.ringing { (r[2].to_u64(),
+            (r[3] - r[2]).to_u64()) } else { (r[0].to_u64(), (r[1] - r[0]).to_u64()) }
+        if n == 0 { continue }
+        Mac.set_render(e, k.push[j])
+        Mac.set_vertex_buffer(e, k.steps, at, 0)
+        Mac.set_vertex_buffer(e, notes, 0, 1)
+        Mac.set_fragment_buffer(e, k.steps, at, 0)
+        Mac.set_fragment_buffer(e, notes, 0, 1)
+        Mac.draw(e, 4, 0, 4, n * x.copies, from * x.copies)
+    }
+    Mac.end(e)
+    let s = Mac.compute_encoder(c)
+    Mac.set_compute(s, k.step)
+    Mac.set_buffer(s, k.steps, at, 0)
+    for j in 0..k.states.len() { Mac.set_texture(s, k.states[j].0, j); Mac.set_texture(s, k.states[j].1, 4 + j) }
+    Mac.set_texture(s, k.force, 3)
+    run(s, k.w, k.h)
+    Mac.end(s)
+    for x in mut k.states { x = (x.1, x.0) }
+}
+
+/// Writes down everything it takes to draw frame `i`, up to the finished picture. `reach` is the frame's own list of notes in sight.
+pub fn Painter.compose(mut p: Painter, c: Obj, i: u64, reach: simd<u32, 4>) needs { Mac } {
+    let at = i * std.mem.size_of<Frame>()
+    let r = std.simd.u32x4.to_array(reach)
+    let (first, count) = (r[0].to_u64(), (r[1] - r[0]).to_u64())
+    let (ring, rings) = (r[2].to_u64(), (r[3] - r[2]).to_u64())
+    if p.tank.len() > 0 {
+        let (queue, notes, t) = (p.queue, p.notes, p.seconds[i])
+        p.tank[0].reach(queue, notes, c, t)
+    }
+    for k in 0..p.under.len() {
+        let e = open(c, p.low[k])
+        p.layer(e, p.under[k], p.look.under[k], at, first, count, ring, rings)
+        Mac.end(e)
+        let b = Mac.blit_encoder(c)
+        Mac.shrink(b, p.low[k])
+        Mac.end(b)
+    }
+    let e = open(c, p.full)
+    Mac.set_render(e, p.scene)
+    Mac.set_fragment_buffer(e, p.frames, at, 0)
+    Mac.set_fragment_buffer(e, p.notes, 0, 1)
+    // what is not there is an empty picture
+    for k in 0..6u64 { Mac.set_fragment_texture(e, p.carved, k) }
+    if p.tank.len() > 0 { Mac.set_fragment_texture(e, p.tank[0].shown.0, 0); Mac.set_fragment_texture(e, p.tank[0].shown.1, 4) }
+    for k in 0..p.low.len() { Mac.set_fragment_texture(e, p.low[k], k + 1) }
+    Mac.draw(e, 3, 0, 3, 1, 0)
+    for k in 0..p.over.len() { p.layer(e, p.over[k], p.look.over[k], at, first, count, ring, rings) }
+    Mac.end(e)
+
+    let b = Mac.compute_encoder(c)
+    Mac.set_buffer(b, p.frames, at, 0)
+    Mac.set_compute(b, p.halve)
+    let (w, h) = (p.w, p.h)
+    for k in 0..BLOOMS {
+        w = std.num.max(w / 2, 2)
+        h = std.num.max(h / 2, 2)
+        Mac.set_texture(b, if k == 0 { p.full } else { p.down[k - 1] }, 0)
+        Mac.set_texture(b, p.down[k], 1)
+        run(b, w, h)
+    }
+    Mac.set_compute(b, p.spread)
+    for j in 0..BLOOMS - 1 {
+        let k = BLOOMS - 2 - j
+        Mac.set_texture(b, if j == 0 { p.down[k + 1] } else { p.up[k + 1] }, 0)
+        Mac.set_texture(b, p.down[k], 1)
+        Mac.set_texture(b, p.up[k], 2)
+        run(b, std.num.max(p.w >> (k + 1), 2), std.num.max(p.h >> (k + 1), 2))
+    }
+    Mac.set_compute(b, p.finish)
+    Mac.set_texture(b, p.full, 0)
+    Mac.set_texture(b, p.up[0], 1)
+    Mac.set_texture(b, p.done, 2)
+    run(b, p.w, p.h)
+    Mac.end(b)
+}
+priv fn Painter.layer(p: Painter, e: Obj, how: Obj, l: Layer, at: u64, first: u64, count: u64, ring: u64, rings: u64) needs { Mac } {
+    let (from, n): (u64, u64) = if l.single { (0, 1) } else if l.ringing { (ring, rings) } else { (first, count) }
+    if n == 0 { return }
+    Mac.set_render(e, how)
+    Mac.set_vertex_buffer(e, p.frames, at, 0); Mac.set_vertex_buffer(e, p.notes, 0, 1)
+    Mac.set_fragment_buffer(e, p.frames, at, 0); Mac.set_fragment_buffer(e, p.notes, 0, 1)
+    Mac.draw(e, 4, 0, 4, n * l.copies, from * l.copies)
+}
+/// Draws one frame and gives its bytes back: red, green, blue and alpha for every pixel.
+pub fn Painter.bytes(mut p: Painter, i: u64, reach: simd<u32, 4>) -> Vec<u8> needs { Mac } fails { Trouble } {
+    let pool = Mac.pool()
+    defer Mac.drain(pool)
+    let c = Mac.commands(p.queue)
+    p.compose(c, i, reach)
+    let e = Mac.compute_encoder(c)
+    Mac.set_compute(e, p.still); Mac.set_texture(e, p.done, 0); Mac.set_buffer(e, p.bytes, 0, 0)
+    run(e, p.w, p.h)
+    Mac.end(e); Mac.commit(c); Mac.wait(c)
+    if Mac.status(c) != 4 { fail Trouble { says: "the graphics card gave up on a frame" } }
+    let out: Vec<u8> = Vec.filled(p.w * p.h * 4, 0)
+    let _ = Mac.copy_out(mut out, Mac.contents(p.bytes), p.w * p.h * 4)
+    out
+}

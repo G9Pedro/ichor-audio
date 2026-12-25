@@ -8,6 +8,7 @@ What changed in Ichor, newest first.
 
 - **One command from a page of text to a finished recording:** `ichor play` reads a song, has it performed, and records it in a hall, with every sound worked out from how the instrument moves.
 - **A critic that reads the score and an ear that listens to the sound:** both say where, what a listener would notice, and what to try.
+- **Films of a piece:** `ichor film` draws one from the notes, as rain on a dark sea, ink on paper or an eye, in four shapes.
 - **Open for contributions:** a guide, issue forms, and checks on every pull request.
 
 ### Command line
@@ -15,6 +16,7 @@ What changed in Ichor, newest first.
 #### Features
 
 - `ichor hall` looks at a hall, changes one thing in it, says what to expect, and then measures it. `ichor hall try` plays the same seconds of a song in two halls, and `ichor hall paths` gives the ways a sound takes, for drawing.
+- `ichor film SONG.song OUT.mp4` draws a film with sound, on a Mac. `--look` is `water`, `ink`, `iris` or `all`, `--format` is `vertical`, `portrait`, `square`, `landscape` or `all`. `ichor eye` has the rest: stills, sheets, short cuts, a count of flashes, and looks of your own. [Eye](eye/README.md) shows how.
 - `ichor tone SONG.song` says what the tone lines of a song do to its parts, octave by octave.
 - `play`, `tone` and `hall try` take a line of a desk as a flag, for once: `--hall "ROOM ring 1.2" --tone "vsolo warm"`.
 

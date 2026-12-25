@@ -1,0 +1,30 @@
+// Three short films of one piece, one for each look, in every shape.
+//   ichor eye cuts eye/cuts/second-cup.cuts out/cuts
+// New music: say where it is, and everything follows, the picture note by note.
+//   ichor eye cuts eye/cuts/second-cup.cuts out/cuts --sound NEW.wav --stems NEW-STEMS
+song    orchestra/songs/second-cup.song
+format  all
+
+// the first time through the tune, written on paper
+cut     ink
+look    ink
+from    12.0
+to      37.6
+down    0        // paper does not fade; it stays
+sounddown 1.2
+
+// the tune comes back and climbs, everybody stops for a breath, and the height comes after it
+cut     water
+look    water
+from    128.9
+to      160.8
+down    1.4
+sounddown 1.2
+
+// two cups, then the first chord in major
+cut     iris
+look    iris
+from    160.4
+to      186.0
+down    1.4
+sounddown 1.2

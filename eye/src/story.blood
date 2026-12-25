@@ -1,0 +1,271 @@
+/// What happens in a piece, in seconds: every note as the players will play it, what it is to the chord under it, the
+/// chords, the phrases, the places where everybody lifts. Nothing here is guessed from the sound.
+namespace eye
+
+/// What an instrument is made of on screen.
+@derive(Copy, Eq, Show) pub enum Matter { Hair, Metal, Breath, Drop, Skin }
+/// What a note is to the chord it sounds with.
+@derive(Copy, Eq, Show) pub enum Place { Root, Third, Fifth, Colour, Stranger, Stroke }
+
+/// One note, as it sounds.
+pub struct Sound {
+    priv at: f64
+    priv long: f64
+    priv midi: i64
+    /// Loudness at both ends, 0 to 1.
+    priv loud: f64
+    priv fades: f64
+    /// Joined to the note before it, which was this pitch.
+    priv slur: bool
+    priv before: i64
+    /// Vibrato: how deep in semitones, how fast in hertz.
+    priv deep: f64
+    priv rate: f64
+    priv matter: Matter
+    priv place: Place
+    /// Carries the tune.
+    priv lead: bool
+    /// Leans on the note it resolves to.
+    priv leans: bool
+    priv shaken: bool
+    priv seats: i64
+    /// How far back the player sits, in metres.
+    priv back: f64
+    priv stream: u64
+    priv chord: u64
+    priv hue: Hue
+}
+/// A chord while it lasts.
+priv struct Harmony {
+    priv at: f64
+    priv until: f64
+    priv name: str
+    priv bright: f64
+    priv tension: f64
+    /// Where its root lies from home, in fifths: the dominant is 1, the subdominant -1.
+    priv fifth: f64
+    priv minor: bool
+    priv hue: Hue
+    /// How strongly it comes home: a dominant that falls to the tonic, most of all where a phrase begins or ends.
+    priv cadence: f64
+    priv sec: u64
+}
+/// A section of the piece.
+priv struct Stretch {
+    priv at: f64
+    priv until: f64
+    priv name: str
+    priv key: str
+    priv minor: bool
+    priv away: f64
+    priv tempo: f64
+    priv about: str
+}
+/// The whole piece, ready to be drawn.
+pub struct Story {
+    priv title: str
+    priv length: f64
+    /// When the last note stops.
+    priv last: f64
+    priv notes: Vec<Sound>
+    priv chords: Vec<Harmony>
+    priv stretches: Vec<Stretch>
+    priv phrases: Vec<(f64, f64)>
+    priv lifts: Vec<(f64, f64)>
+    /// The lines of players: name and instrument.
+    priv streams: Vec<(str, str)>
+    /// The lowest and highest pitch that matter, as MIDI numbers.
+    priv low: f64
+    priv high: f64
+    /// When the piece is at its height.
+    priv peak: f64
+}
+
+/// When a tick was heard, learnt from the players themselves: the middle one of everybody who struck there.
+pub struct Heard { priv ticks: Vec<i64>, priv at: Vec<f64> }
+priv fn heard(p: composer.Performance) -> Heard {
+    let all: Vec<(i64, f64)> = []
+    for s in p.streams { for n in s.notes { all.push((n.tick, n.at)) } }
+    all.sort_by { (a: (i64, f64), b: (i64, f64)) -> std.Ordering =>
+        if a.0 != b.0 { a.0.cmp(b.0) } else if a.1 < b.1 { .Less } else if a.1 > b.1 { .Greater } else { .Equal }
+    }
+    let out = Heard { ticks: [], at: [] }
+    let i: u64 = 0
+    while i < all.len() {
+        let j = i
+        while j < all.len() && all[j].0 == all[i].0 { j += 1 }
+        let mid = all[(i + j) / 2].1
+        let n = out.at.len()
+        out.ticks.push(all[i].0)
+        out.at.push(if n > 0 { std.num.max(mid, out.at[n - 1] + 0.001) } else { mid })
+        i = j
+    }
+    out
+}
+/// The second a tick was heard, between two that were struck in a straight line.
+pub fn Heard.time(h: Heard, tick: i64) -> f64 {
+    let n = h.ticks.len()
+    if n < 2 { return 0.0 }
+    let (lo, hi): (u64, u64) = (0, n)
+    while lo < hi { let mid = (lo + hi) / 2; if h.ticks[mid] <= tick { lo = mid + 1 } else { hi = mid } }
+    let i = std.num.clamp(lo, 1, n - 1) - 1
+    let k = (tick - h.ticks[i]).to_f64() / (h.ticks[i + 1] - h.ticks[i]).to_f64()
+    std.num.max(h.at[i] + k * (h.at[i + 1] - h.at[i]), 0.0)
+}
+
+/// Reads what happens in a song. `desk` is the mixing notes beside it, which say how close each part is heard.
+priv fn tell(song: composer.Song, desk: str) -> Story {
+    let p = composer.perform(song)
+    let clock = heard(p)
+    let early: f64 = 0.0
+    for l in desk.lines() { let w = l.split(" "); if w[0] == "early" && w.len() > 1 { early = std.num.parse_f64(w[1].trim()) ?? 0.0 } }
+    let home = song.sections[0].key
+    let sec_away: Vec<f64> = [std.num.max(fifths(s.key.home(), home.home()), -5).to_f64() for s in song.sections]
+    let story = Story { title: song.title.clone(), length: p.length, last: 0.0, notes: [], chords: [], stretches: [], phrases: []
+        lifts: [(a - early, b - early) for (a, b) in p.lifts]
+        streams: [], low: 60.0, high: 72.0, peak: 0.0
+    }
+    for i in 0..song.sections.len() {
+        let s = song.sections[i]
+        let end = s.at + s.bars * s.metre.bar()
+        story.stretches.push(Stretch {
+            at: clock.time(s.at) - early, until: clock.time(end) - early, name: s.name.clone(), key: s.key.words()
+            minor: s.key.minor, away: sec_away[i], tempo: s.tempo, about: s.about.clone()
+        })
+        if s.peak > 0 { story.peak = clock.time(s.peak) - early }
+    }
+    for f in song.phrases() { story.phrases.push((clock.time(f.from) - early, clock.time(f.to) - early)) }
+    for i in 0..song.chords.len() {
+        let c = song.chords[i]
+        let sec = song.section_at(c.at)
+        let key = song.sections[sec].key
+        // a dash says that the chord before it goes on, or that there is none at all
+        let last = story.chords.len()
+        if c.chord.empty && last > 0 && story.chords[last - 1].sec == sec {
+            story.chords[last - 1].until = clock.time(c.at + c.long) - early
+            continue
+        }
+        let bright = if c.chord.empty { if key.minor { -1.6 } else { 0.9 } } else { brightness(c.chord, key.home()) }
+        let tens = tension(c.chord, key.home())
+        let fifth = if c.chord.empty { 0.0 } else { fifths(c.chord.root, key.home()).to_f64() }
+        let cadence: f64 = 0.0
+        if last > 0 && !c.chord.empty {
+            let b = story.chords[last - 1]
+            if fifth == 0.0 && b.fifth > 0.0 && b.tension > tens {
+                cadence = std.f64.clamp((b.tension - tens) * (if b.fifth == 1.0 { 1.4 } else { 0.9 }), 0.0, 1.0)
+            }
+        }
+        story.chords.push(Harmony {
+            at: clock.time(c.at) - early, until: clock.time(c.at + c.long) - early, name: c.chord.name.clone(), bright, tension: tens
+            fifth, minor: c.chord.tones[1] == 3, hue: colour_of(bright, sec_away[sec]), cadence, sec
+        })
+    }
+    for q in 0..p.streams.len() {
+        let s = p.streams[q]
+        story.streams.push((s.id.clone(), s.tool.clone()))
+        let (matter, deep, rate) = matter_of(s.tool, s.style)
+        let (a, b) = seats_of(s.tool)
+        let back = 0.5 * (a.1 + b.1)
+        // the sound has to cross the hall to the microphones, two metres above the players, before anybody hears it
+        let side = 0.5 * (a.0 + b.0)
+        // the band is recorded close, so its sound is there at once
+        let air = if in_band(s.tool) { 0.0 } else { std.f64.sqrt(side * side + back * back + 4.0) / 343.0 + speaks(s.tool, s.seats) }
+        let was: i64 = 0
+        for n in s.notes {
+            let sec = song.section_at(n.tick)
+            let k = song.chord_at(n.tick)
+            let chord = story.chord_at(n.at - early + 0.03)
+            let drum = matter == .Skin && s.tool != "timpani"
+            let place: Place = if drum { .Stroke } else if k is .Some(i) { place_in(song.chords[i].chord, n.midi) } else { .Root }
+            let lead = song.leads(s.part, sec)
+            let hue = note_hue(if story.chords.len() > 0 { story.chords[chord].hue } else { colour_of(0.0, 0.0) }, place, n.midi)
+            story.notes.push(Sound {
+                at: n.at - early + air, long: ring(s.tool, s.style, n.long, n.midi), midi: n.midi, loud: n.loud, fades: n.fades
+                slur: n.slur && was > 0, before: if n.slur && was > 0 { was } else { n.midi }, deep: deep * n.shake, rate, matter
+                place, lead, leans: false, shaken: s.style == .Shaken, seats: s.seats, back, stream: q, chord, hue
+            })
+            was = n.midi
+        }
+    }
+    story.sort()
+    // which notes the ear follows, and where the piece is highest
+    let pitches: Vec<i64> = []
+    let (top, count): (f64, f64) = (0.0, 0.0)
+    for n in story.notes {
+        story.last = std.num.max(story.last, n.at + n.long)
+        if n.place != .Stroke { pitches.push(n.midi) }
+        let power = story.power(n.at + 0.05)
+        if story.peak == 0.0 && power > top + 0.02 { top = power; count = n.at }
+    }
+    if story.peak == 0.0 { story.peak = count }
+    pitches.sort()
+    if pitches.len() > 0 {
+        story.low = pitches[pitches.len() / 200].to_f64()
+        story.high = std.num.max(pitches[pitches.len() - 1].to_f64(), story.low + 24.0)
+    }
+    story
+}
+priv fn place_in(c: composer.Chord, midi: i64) -> Place {
+    if c.empty { return .Root }
+    let up = wrap(midi - c.root, 12)
+    if up == 0 { .Root } else if c.tones[1] >= 0 && up == c.tones[1] && !c.sus { .Third } 
+        else if c.tones[2] >= 0 && up == c.tones[2] { .Fifth } else if c.holds(midi) { .Colour } else { .Stranger }
+}
+/// A note takes the colour of its chord. The third carries most of it, added notes begin to pull away, and a stranger to the
+/// chord glows with the opposite.
+priv fn note_hue(chord: Hue, place: Place, midi: i64) -> Hue {
+    let own = match place {
+        .Root => chord
+        .Fifth => Hue { c: chord.c * 0.8, l: chord.l + 0.02, ..chord }
+        .Third => Hue { c: chord.c * 1.22, ..chord }
+        .Colour => chord.mix(chord.against(), 0.22)
+        .Stranger => chord.mix(chord.against(), 0.72)
+        .Stroke => Hue { c: chord.c * 0.35, l: 0.86, ..chord }
+    }
+    // higher notes are lighter to almost everybody
+    let high = std.f64.clamp((midi.to_f64() - 36.0) / 56.0, 0.0, 1.0)
+    Hue { l: own.l - 0.09 + 0.17 * high, ..own }
+}
+/// Puts the notes in the order they are heard.
+pub fn Story.sort(mut s: Story) {
+    s.notes.sort_by { (a: Sound, b: Sound) -> std.Ordering =>
+        if a.at < b.at { .Less } else if a.at > b.at { .Greater } 
+            else if a.midi != b.midi { a.midi.cmp(b.midi) } else { a.stream.cmp(b.stream) }
+    }
+}
+/// The chord sounding at a second.
+pub fn Story.chord_at(s: Story, t: f64) -> u64 {
+    let (lo, hi): (u64, u64) = (0, s.chords.len())
+    while lo < hi { let mid = (lo + hi) / 2; if s.chords[mid].at <= t { lo = mid + 1 } else { hi = mid } }
+    if lo > 0 { lo - 1 } else { 0 }
+}
+/// The section sounding at a second.
+pub fn Story.stretch_at(s: Story, t: f64) -> u64 {
+    let found: u64 = 0
+    for i in 0..s.stretches.len() { if s.stretches[i].at <= t { found = i } }
+    found
+}
+/// How strong a note is `u` seconds after it begins, from 0 to 1: what the player does, and how the thing itself dies away.
+pub fn Sound.strength(n: Sound, u: f64) -> f64 {
+    if u < 0.0 || u > n.long + 0.25 { return 0.0 }
+    let x = std.f64.clamp(u / std.num.max(n.long, 0.01), 0.0, 1.0)
+    let hand = n.loud + (n.fades - n.loud) * x * x * (3.0 - 2.0 * x)
+    let after = if u > n.long { std.f64.exp(-(u - n.long) * 14.0) } else { 1.0 }
+    if (n.matter == .Drop || n.matter == .Skin) && !n.shaken { n.loud * std.f64.exp(-1.9 * u / std.num.max(n.long,
+        0.15)) * after } else { hand * after }
+}
+/// How loud everybody is together, 0 to 1, on the same scale of 40 decibels the players use.
+pub fn Story.power(s: Story, t: f64) -> f64 {
+    let sum: f64 = 0.0
+    let (lo, hi): (u64, u64) = (0, s.notes.len())
+    while lo < hi { let mid = (lo + hi) / 2; if s.notes[mid].at <= t { lo = mid + 1 } else { hi = mid } }
+    let i = lo
+    while i > 0 {
+        i -= 1
+        let n = s.notes[i]
+        if n.at < t - 12.0 { break }
+        let v = n.strength(t - n.at)
+        if v > 0.02 { sum += std.f64.pow(10.0, 4.0 * (v - 1.0)) * std.f64.sqrt(n.seats.to_f64()) }
+    }
+    if sum <= 0.00002 { 0.0 } else { std.f64.clamp((10.0 * std.f64.log10(sum) + 38.0) / 50.0, 0.0, 1.0) }
+}

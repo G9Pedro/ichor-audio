@@ -1,0 +1,94 @@
+/// What the picture has to know about each player: what the sound is made of, where they sit, how long they take to speak and how
+/// long they ring. The orchestra sits in a hall; the band is recorded close and has no seats to look at, so it gets places on a
+/// stage in front.
+namespace eye
+
+/// The drums, cymbals and hands of the band: how long each is heard after it is hit, and where it stands, metres to the right.
+priv const KIT: [(str, f64, f64); 15] = [
+    ("kick", 0.28, 0.0), ("backbeat", 0.30, -0.5), ("crossstick", 0.16, -0.5), ("hat", 0.10, -1.2), ("halfhat", 0.30, -1.2)
+    ("openhat", 0.55, -1.2), ("foothat", 0.10, -1.2), ("ride", 0.90, 1.3), ("ridebell", 0.80, 1.3), ("crash", 1.60, -1.0)
+    ("lowtom", 0.60, 1.0), ("hightom", 0.45, 0.3), ("claps", 0.22, 2.4), ("snaps", 0.14, -2.6), ("shaker", 0.12, -2.0)
+]
+/// What the band plays that is plucked, struck or pressed: what it is made of, how long it rings on, and where it stands.
+priv const KEYS: [(str, Matter, f64, f64); 8] = [
+    ("ebass", .Drop, 0.12, 1.8), ("guitar", .Drop, 0.25, -2.8), ("epiano", .Drop, 0.30, 3.0), ("synthbass", .Metal, 0.05, 0.6)
+    ("synthpluck", .Drop, 0.35, -3.2), ("synthpad", .Breath, 0.50, 3.6), ("synthbrass", .Metal, 0.12, -3.6)
+    ("synthlead", .Breath, 0.10, 0.4)
+]
+/// Where the band stands, in metres in front of the microphones.
+priv const STAGE: f64 = 3.0
+
+/// Whether this one belongs to the band.
+priv fn in_band(tool: str) -> bool {
+    for (name, _, _) in KIT { if name == tool { return true } }
+    for (name, _, _, _) in KEYS { if name == tool { return true } }
+    false
+}
+/// What each instrument is made of, how deep and how fast its vibrato goes. The numbers are the orchestra's own.
+priv fn matter_of(tool: str, style: composer.Style) -> (Matter, f64, f64) {
+    let plucked = style == .Pluck
+    for (name, matter, _, _) in KEYS { if name == tool { return (matter, 0.0, 0.0) } }
+    if tool == "violin" { (if plucked { .Drop } else { .Hair }, 0.17, 5.9) }
+        else if tool == "viola" { (if plucked { .Drop } else { .Hair }, 0.16, 5.6) }
+        else if tool == "cello" { (if plucked { .Drop } else { .Hair }, 0.15, 5.3) }
+        else if tool == "bass" { (if plucked { .Drop } else { .Hair }, 0.10, 4.8) }
+        else if tool == "horn" || tool == "trombone" { (.Metal, 0.03, 4.8) }
+        else if tool == "trumpet" { (.Metal, 0.06, 5.2) }
+        else if tool == "tuba" { (.Metal, 0.02, 4.4) }
+        else if tool == "oboe" { (.Breath, 0.13, 5.4) }
+        else if tool == "flute" { (.Breath, 0.11, 5.1) }
+        else if tool == "clarinet" { (.Breath, 0.01, 4.5) }
+        else if tool == "bassoon" { (.Breath, 0.03, 4.9) }
+        else if tool == "piano" || tool == "harp" || tool == "marimba" || tool == "glock" { (.Drop, 0.0, 0.0) }
+        else { (.Skin, 0.0, 0.0) }
+}
+/// Where a section sits, as the two ends of its row: metres to the right of the conductor and metres in front.
+priv fn seats_of(who: str) -> ((f64, f64), (f64, f64)) {
+    for (name, _, side) in KIT { if name == who { return ((side, STAGE), (side, STAGE)) } }
+    for (name, _, _, side) in KEYS { if name == who { return ((side, STAGE), (side, STAGE)) } }
+    if who == "violin" { ((-5.6, 3.0), (-1.7, 1.9)) }
+        else if who == "violin2" { ((-3.2, 5.0), (-0.6, 3.6)) }
+        else if who == "viola" { ((0.7, 3.8), (3.2, 4.8)) }
+        else if who == "cello" { ((1.9, 1.9), (5.4, 3.0)) }
+        else if who == "bass" { ((5.4, 4.8), (7.4, 4.0)) }
+        else if who == "harp" { ((-6.3, 5.6), (-5.9, 5.6)) }
+        else if who == "piano" { ((-4.6, 6.2), (-3.4, 6.6)) }
+        else if who == "flute" { ((-1.6, 6.0), (-0.7, 6.0)) }
+        else if who == "oboe" { ((0.6, 6.0), (1.5, 6.0)) }
+        else if who == "clarinet" { ((-1.6, 7.3), (-0.7, 7.3)) }
+        else if who == "bassoon" { ((0.6, 7.3), (1.5, 7.3)) }
+        else if who == "horn" { ((-4.6, 8.2), (-2.4, 8.8)) }
+        else if who == "trumpet" { ((0.2, 9.0), (1.8, 9.0)) }
+        else if who == "trombone" { ((2.8, 9.0), (4.6, 8.7)) }
+        else if who == "tuba" { ((5.6, 8.3), (6.0, 8.3)) }
+        else if who == "timpani" { ((-0.8, 10.4), (0.6, 10.4)) }
+        else if who == "marimba" || who == "glock" { ((-5.4, 9.6), (-4.0, 9.8)) }
+        else { ((-3.0, 10.4), (-2.0, 10.4)) }
+}
+/// How long an instrument takes to speak: from the player's beginning to a tenth of the sound, in seconds. A reed must find
+/// its note first. Measured on the orchestra's own recordings, part by part, by `eye check --stems`.
+priv fn speaks(tool: str, seats: i64) -> f64 {
+    if tool == "oboe" { 0.108 }
+        else if tool == "clarinet" { 0.088 }
+        else if tool == "bassoon" { 0.050 }
+        else if tool == "flute" { 0.034 }
+        else if tool == "cello" { if seats == 1 { 0.010 } else { 0.0 } }
+        else if tool == "violin" || tool == "viola" { if seats == 1 { 0.010 } else { -0.008 } }
+        else if tool == "timpani" { -0.007 }
+        else { 0.0 }
+}
+/// How long a struck or plucked note is still heard after it is let go.
+priv fn ring(tool: str, style: composer.Style, long: f64, midi: i64) -> f64 {
+    for (name, after, _) in KIT { if name == tool { return after } }
+    for (name, _, after, _) in KEYS { if name == tool { return long + after } }
+    let low = std.f64.clamp((84.0 - midi.to_f64()) / 48.0, 0.0, 1.0)
+    if tool == "harp" { std.num.max(long, 0.9 + 1.2 * low) }
+        else if tool == "piano" { long + 0.18 }
+        else if tool == "marimba" || tool == "glock" { std.num.max(long, 0.5 + 0.5 * low) }
+        else if tool == "timpani" { std.num.max(long, 0.7) }
+        else if tool == "sleigh" { std.num.max(long, 0.35) }
+        else if tool == "cymbals" { std.num.max(long, 1.6) }
+        else if tool == "bassdrum" { std.num.max(long, 0.8) }
+        else if style == .Pluck { std.num.max(long, 0.35 + 0.5 * low) }
+        else { long }
+}

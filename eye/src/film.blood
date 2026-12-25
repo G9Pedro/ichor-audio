@@ -1,0 +1,210 @@
+/// Writes a film: the graphics card draws straight into the pictures the encoder reads, so nothing is copied, and three
+/// frames are always on their way at once. The Mac's own encoder makes H.264 or HEVC, and AAC for the sound.
+namespace eye
+
+/// How a film is written down.
+priv struct Reel {
+    priv path: str
+    /// `h264`, which every site takes, or `hevc`, which has ten bits and no bands.
+    priv codec: str = "h264"
+    /// Millions of bits a second. Zero picks a rate that suits the size.
+    priv mbps: f64 = 0.0
+    /// A sound file that begins with the film. Empty for a silent film.
+    priv sound: str = ""
+}
+/// How it went.
+@derive(Copy, Show) priv struct Tally { priv frames: u64, priv seconds: f64, priv card_ms: f64, priv waited: f64 }
+
+/// How many frames may be on their way at once.
+priv const AHEAD: u64 = 3
+priv const TICKS: i32 = 60000
+/// How long to sit still when the encoder is full.
+priv const NAP: std.time.Duration = std.time.nanos(300000)
+
+/// A film while it is being written: the writer, its pictures and its sound.
+pub struct Film {
+    priv writer: Obj
+    priv eyes: Obj
+    priv bridge: Obj
+    priv ears: Option<Obj>
+    priv tape: Option<Obj>
+    priv deep: bool
+    /// Pictures the card may still be reading.
+    priv seen: Vec<(u64, Obj, Obj)>
+    priv heard: bool
+}
+
+priv fn put(d: Obj, k: str, v: Obj) needs { Mac } fails { Trouble } { Mac.put(d, v, text(k)?) }
+priv fn whole(v: i64) -> Obj needs { Mac } { Mac.number(Mac.number_class(), v) }
+priv fn table() -> Obj needs { Mac } { Mac.make(Mac.dictionary_class()) }
+
+priv fn open_film(r: Reel, style: Style) -> Film needs { Mac, std.sys.Fs } fails { Trouble } {
+    clear(r.path)
+    let wrong: Option<Obj> = .None
+    let deep = r.codec == "hevc"
+    if !deep && r.codec != "h264" { fail Trouble { says: "the codec is h264 or hevc, not ${r.codec}" } }
+    let kind = if r.path.ends_with(".mov") { "com.apple.quicktime-movie" } else { "public.mpeg-4" }
+    let w = need(Mac.writer(Mac.writer_class(), Mac.url(Mac.url_class(), text(r.path)?), text(kind)?, mut wrong), wrong,
+        "the film ${r.path}")?
+    let pixels = (style.width * style.height).to_f64() * style.rate
+    let rate = if r.mbps > 0.0 { r.mbps } else { std.f64.clamp(pixels / 1000000.0 * (if deep { 0.11 } else { 0.16 }), 6.0, 90.0) }
+    let how = table()
+    put(how, "AVVideoCodecKey", text(if deep { "hvc1" } else { "avc1" })?)?
+    put(how, "AVVideoWidthKey", whole(style.width.to_i64()))?
+    put(how, "AVVideoHeightKey", whole(style.height.to_i64()))?
+    let colour = table()
+    put(colour, "ColorPrimaries", text("ITU_R_709_2")?)?
+    put(colour, "TransferFunction", text("ITU_R_709_2")?)?
+    put(colour, "YCbCrMatrix", text("ITU_R_709_2")?)?
+    put(how, "AVVideoColorPropertiesKey", colour)?
+    let press = table()
+    put(press, "AverageBitRate", whole((rate * 1000000.0).to_i64()))?
+    put(press, "ProfileLevel", text(if deep { "HEVC_Main10_AutoLevel" } else { "H264_High_AutoLevel" })?)?
+    put(press, "MaxKeyFrameInterval", whole((style.rate * 2.0).to_i64()))?
+    put(press, "ExpectedFrameRate", whole((style.rate + 0.5).to_i64()))?
+    put(how, "AVVideoCompressionPropertiesKey", press)?
+    let eyes = Mac.keep(Mac.input(Mac.input_class(), text("vide")?, .Some(how)))
+    Mac.set_live(eyes, false)
+    Mac.set_media_scale(eyes, TICKS)
+    let shape = table()
+    // 420v: brightness and colour apart, eight bits; x420: the same with ten
+    put(shape, "PixelFormatType", whole(if deep { 0x78343230 } else { 0x34323076 }))?
+    put(shape, "Width", whole(style.width.to_i64()))?
+    put(shape, "Height", whole(style.height.to_i64()))?
+    put(shape, "IOSurfaceProperties", table())?
+    put(shape, "MetalCompatibility", whole(1))?
+    let bridge = Mac.keep(Mac.adaptor(Mac.adaptor_class(), eyes, .Some(shape)))
+    Mac.add_input(w, eyes)
+    let f = Film { writer: Mac.keep(w), eyes, bridge, ears: .None, tape: .None, deep, seen: [], heard: true }
+    if r.sound != "" {
+        let a = Mac.asset(Mac.asset_class(), Mac.url(Mac.url_class(), text(r.sound)?), .None)
+        let track = need(Mac.first(Mac.tracks(a, text("soun")?)), .None, "the sound ${r.sound}")?
+        let reader = need(Mac.reader(Mac.reader_class(), a, mut wrong), wrong, "the sound ${r.sound}")?
+        let plain = table()
+        put(plain, "AVFormatIDKey", whole(0x6c70636d))?
+        let tape = Mac.output(Mac.output_class(), track, .Some(plain))
+        Mac.add_output(Mac.keep(reader), tape)
+        if !Mac.start_reading(reader) { fail Trouble { says: "the sound ${r.sound} cannot be read" } }
+        let aac = table()
+        put(aac, "AVFormatIDKey", whole(0x61616320))?
+        put(aac, "AVSampleRateKey", whole(48000))?
+        put(aac, "AVNumberOfChannelsKey", whole(2))?
+        put(aac, "AVEncoderBitRateKey", whole(256000))?
+        let ears = Mac.keep(Mac.input(Mac.input_class(), text("soun")?, .Some(aac)))
+        Mac.set_live(ears, false)
+        Mac.add_input(w, ears)
+        f.ears = .Some(ears); f.tape = .Some(Mac.keep(tape)); f.heard = false
+    }
+    if !Mac.start(w) { let _ = need(.None, Mac.trouble(w), "the film ${r.path}")? }
+    Mac.session(w, move Moment { value: 0, scale: TICKS })
+    f
+}
+/// Hands over sound for as long as the film has room for it.
+priv fn Film.listen(mut f: Film) needs { Mac } fails { Trouble } {
+    let (.Some(ears), .Some(tape)) = (f.ears, f.tape) else { return }
+    while !f.heard && Mac.ready(ears) {
+        if Mac.next_sound(tape) is .Some(s) {
+            let ok = Mac.append_sound(ears, s)
+            Mac.release(s)
+            if !ok { let _ = need(.None, Mac.trouble(f.writer), "the sound")? }
+        } else { Mac.finish_input(ears); f.heard = true }
+    }
+}
+/// The two planes of a picture as Metal sees them. The encoder uses the same few pictures again and again, so each is only opened once.
+priv fn Film.planes(mut f: Film, d: Obj, p: Obj, w: u64, h: u64) -> (Obj, Obj) needs { Mac } fails { Trouble } {
+    let s = need(Mac.surface(p), .None, "the picture for the encoder")?
+    for (k, a, b) in f.seen { if k == s.raw { return (a, b) } }
+    let t = Mac.flat(Mac.texture_class(), if f.deep { 20 } else { 10 }, w, h, false)
+    Mac.set_usage(t, 3)
+    let a = need(Mac.plane(d, t, s, 0), .None, "the picture for the encoder")?
+    let u = Mac.flat(Mac.texture_class(), if f.deep { 60 } else { 30 }, w / 2, h / 2, false)
+    Mac.set_usage(u, 3)
+    let b = need(Mac.plane(d, u, s, 1), .None, "the picture for the encoder")?
+    f.seen.push((s.raw, a, b))
+    (a, b)
+}
+
+/// Draws every frame and writes the film.
+pub fn Painter.film(mut p: Painter, d: Obj, style: Style, frames: Vec<Frame>,
+    r: Reel) -> Tally needs { Mac, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { Trouble } {
+    let outer = Mac.pool()
+    defer Mac.drain(outer)
+    let f = open_film(r, style)?
+    let pool = need(Mac.pixel_pool(f.bridge), .None, "pictures for the encoder")?
+    let began = std.sys.Clock.now()
+    let (card, waited): (f64, f64) = (0.0, 0.0)
+    let going: [Option<(Obj, Obj)>; 3] = [.None, .None, .None]
+    let step = (TICKS.to_f64() / style.rate + 0.5).to_i64()
+    let n = frames.len()
+    let said = began
+    for i in 0..n + AHEAD {
+        let inner = Mac.pool()
+        defer Mac.drain(inner)
+        let slot = i % AHEAD
+        if going[slot] is .Some(was) {
+            let (c, pic) = was
+            Mac.wait(c)
+            if Mac.status(c) != 4 { fail Trouble { says: "the graphics card gave up on frame ${i - AHEAD}" } }
+            card += Mac.ended(c) - Mac.began(c)
+            let t0 = std.sys.Clock.now()
+            f.listen()?
+            while !Mac.ready(f.eyes) { f.listen()?; std.sys.Clock.sleep(NAP) }
+            waited += (std.sys.Clock.now() - t0).to_f64() / 1000000000.0
+            if !Mac.append(f.bridge, pic, move Moment { value: (i - AHEAD).to_i64() * step, scale: TICKS }) { let _ = need(.None,
+                Mac.trouble(f.writer), "frame ${i - AHEAD}")? }
+            Mac.release(pic); Mac.release(c)
+            going[slot] = .None
+        }
+        if i < n {
+            let pic: Option<Obj> = .None
+            let code = Mac.pixels(.None, pool, mut pic)
+            let .Some(x) = pic else { fail Trouble { says: "no picture for the encoder, code $code" } }
+            let (a, b) = f.planes(d, x, p.w, p.h)?
+            let c = Mac.keep(Mac.commands(p.queue))
+            p.compose(c, i, frames[i].reach)
+            let e = Mac.compute_encoder(c)
+            Mac.set_texture(e, p.done, 0)
+            Mac.set_compute(e, p.grey); Mac.set_texture(e, a, 1); run(e, p.w, p.h)
+            Mac.set_compute(e, p.tint); Mac.set_texture(e, b, 1); run(e, p.w / 2, p.h / 2)
+            Mac.end(e)
+            Mac.commit(c)
+            going[slot] = .Some((c, x))
+        }
+        let now = std.sys.Clock.now()
+        if now - said > 10000000000 {
+            said = now
+            let speed = (i.to_f64() / ((now - began).to_f64() / 1000000000.0)).to_i64()
+            std.sys.Stdio.eprintln("${i * 100 / n}%, $speed frames a second")
+        }
+    }
+    Mac.finish_input(f.eyes)
+    while !f.heard { f.listen()?; std.sys.Clock.sleep(NAP) }
+    // the last of the writing blocks, and the system wants that away from the main thread
+    Mac.aside(f.writer, Mac.selector(text("finishWriting")?), .None)
+    while Mac.status(f.writer) == 1 { std.sys.Clock.sleep(NAP) }
+    if Mac.status(f.writer) != 2 { let _ = need(.None, Mac.trouble(f.writer), "the film ${r.path}")? }
+    Tally { frames: n, seconds: (std.sys.Clock.now() - began).to_f64() / 1000000000.0, card_ms: card * 1000.0 / n.to_f64(), waited }
+}
+
+/// Opens a recording.
+priv fn hear(path: str) -> audio.Buffer needs { std.sys.Fs } fails { Trouble } {
+    let bytes = std.sys.Fs.read(path) catch { _ => fail Trouble { says: "the sound $path cannot be opened" } }
+    let b = audio.decode_wav(bytes) catch { _ => fail Trouble { says: "$path is not a WAV file I can read" } }
+    b
+}
+/// Cuts a stretch out of a recording, with silence where there is none, and the shortest of fades so no edge clicks.
+priv fn cut_sound(whole_: audio.Buffer, to: str, start: f64, long: f64, fades: (f64, f64)) needs { std.sys.Fs } fails { Trouble } {
+    let rate = whole_.sample_rate.to_f64()
+    let n = (long * rate).to_u64()
+    let out = audio.Buffer.silent(whole_.sample_rate, n)
+    let skip = std.f64.round(start * rate).to_i64()
+    let frames = (whole_.samples.len() / 2).to_i64()
+    let (up, down) = (std.num.max(fades.0, 0.004) * rate, std.num.max(fades.1, 0.02) * rate)
+    for i in 0..n {
+        let j = i.to_i64() + skip
+        if j < 0 || j >= frames { continue }
+        let g = std.f64.smoothstep(0.0, 1.0, i.to_f64() / up) * std.f64.smoothstep(0.0, 1.0, (n - i).to_f64() / down)
+        for k in 0..2u64 { out.samples[i * 2 + k] = whole_.samples[j.to_u64() * 2 + k] * g.to_f32() }
+    }
+    audio.write_wav(to, out) catch { _ => fail Trouble { says: "$to cannot be written" } }
+}

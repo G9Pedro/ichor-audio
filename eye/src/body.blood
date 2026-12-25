@@ -1,0 +1,95 @@
+/// Everything that moves with weight: the camera, the pupil, the eyelid, the gaze. Each is a mass on a spring that is
+/// pulled by the music, so it starts late, arrives late and settles; nothing runs on a wheel, and in a silence it holds still.
+namespace eye
+
+/// A mass on a spring. `quick` is how fast it swings, `calm` 1 for no overshoot and less for some.
+@derive(Copy) pub struct Spring { priv at: f64, priv speed: f64 = 0.0 }
+/// Pulls it towards `want` for one step of the grid.
+pub fn Spring.pull(mut s: Spring, want: f64, quick: f64, calm: f64) {
+    let dt = 1.0 / GRID
+    // the end of the step decides, so it is steady however stiff
+    let k = quick * quick
+    s.speed = (s.speed + (want - s.at) * k * dt) / (1.0 + 2.0 * calm * quick * dt + k * dt * dt)
+    s.at += s.speed * dt
+}
+/// A walk that never repeats: smooth chance along a line.
+priv fn stroll(x: f64, salt: u64) -> f64 {
+    let i = std.f64.floor(x)
+    let t = x - i
+    let k = (i + 100000.0).to_u64()
+    std.f64.lerp(speck(k, salt), speck(k + 1, salt), t * t * t * (t * (t * 6.0 - 15.0) + 10.0))
+}
+
+/// The stretches of silence at least `least` seconds long, the last one after the last note.
+pub fn Story.silences(s: Story, least: f64) -> Vec<(f64, f64)> {
+    let out: Vec<(f64, f64)> = []
+    let until: f64 = 0.0
+    for n in s.notes {
+        if n.at - until > least && until > 0.0 { out.push((until, n.at)) }
+        // a note that dies away by itself is silent before it is let go
+        until = std.num.max(until, n.at + (if n.matter == .Drop || n.matter == .Skin { n.long * 0.8 } else { n.long }))
+    }
+    out.push((until, until + 99.0))
+    out
+}
+
+/// Works out the moving parts, step by step, over the whole piece.
+pub fn Story.move_body(s: Story, mut g: Stage) {
+    let n = g.travel.len()
+    let quiet = s.silences(0.75)
+    let (breath, rise, x, y, z) = (Spring { at: 0.0 }, Spring { at: 0.0 }, Spring { at: 0.0 }, Spring { at: 0.0 }, Spring { at: 0.0 })
+    let (lid, pupil, moment) = (Spring { at: 0.0 }, Spring { at: 0.12 }, Spring { at: 0.0 })
+    let (gx, gy) = (Spring { at: 0.0 }, Spring { at: 0.0 })
+    let (step, look_x, look_y, looked, tune_was): (f64, f64, f64, f64, f64) = (0.0, 0.0, 0.0, -9.0, 0.5)
+    let (phrase, gap): (u64, u64) = (0, 0)
+    let most: f64 = 0.05
+    for v in g.build { most = std.num.max(most, v) }
+    for i in 0..n {
+        let t = i.to_f64() / GRID + g.from
+        let ahead = std.num.min(i + 5, n - 1)
+        let still = g.hush[i]
+        // the phrase is one breath: in, a little held, and out
+        while phrase + 1 < s.phrases.len() && s.phrases[phrase].1 <= t { phrase += 1 }
+        let in_: f64 = if s.phrases.len() > 0 && t >= s.phrases[phrase].0 {
+            let p = std.f64.clamp((t - s.phrases[phrase].0) / std.num.max(s.phrases[phrase].1 - s.phrases[phrase].0, 0.5), 0.0, 1.0)
+            std.f64.sin(PI * std.f64.pow(p, 0.8)) * std.f64.clamp((s.phrases[phrase].1 - s.phrases[phrase].0) / 6.0, 0.4, 1.0)
+        } else { 0.0 }
+        breath.pull(if still > 0.5 { breath.at } else { in_ }, 1.6, 0.95)
+        // the walk only goes on while there is music
+        step += (1.0 - still) * (0.10 + 0.22 * g.energy[i]) / GRID
+        x.pull(stroll(step, 11), 1.2, 1.0)
+        y.pull(stroll(step * 0.8 + 40.0, 12), 1.2, 1.0)
+        z.pull(stroll(step * 0.6 + 80.0, 13), 1.0, 1.0)
+        // light is earned slowly and spent once
+        rise.pull(g.build[i] / most, 0.9, 1.0)
+        let near = std.f64.smoothstep(s.peak - 7.0, s.peak, t)
+        moment.pull(if t < s.peak { 0.22 * near * near } else { std.f64.exp(-(t - s.peak) / 16.0) },
+            if t < s.peak { 2.0 } else { 4.5 }, 0.8)
+        // the pupil answers a moment before the sound, as a listener who knows the piece does
+        pupil.pull(0.100 + 0.150 * g.energy[ahead] * g.energy[ahead] + 0.075 * g.build[i] + 0.010 * stroll(t * 0.7,
+            21) * (1.0 - still), 8.0, 0.50)
+        // the lid falls into a silence, and lifts just before the next note
+        while gap + 1 < quiet.len() && quiet[gap].1 + 0.4 < t { gap += 1 }
+        let (from, to) = quiet[gap]
+        let shut = t > from + 0.12 && t < to - 0.22
+        lid.pull(if shut { 1.0 } else { 0.0 }, if shut { if to - from > 50.0 { 2.6 } else { 7.0 } } else { 11.0 }, 0.85)
+        // the eye jumps to where the tune goes, and rests there
+        let tune = g.tune[ahead]
+        if (std.f64.abs(tune - tune_was) > 0.10 && t - looked > 0.7 || t - looked > 3.4) && still < 0.3 && t > 0.0 {
+            let k = (t * 60.0).to_u64()
+            look_x = 0.030 * speck(k, 31)
+            look_y = 0.055 * (tune - 0.5) + 0.014 * speck(k, 32)
+            looked = t
+            tune_was = tune
+        }
+        gx.pull(look_x, 42.0, 0.72)
+        gy.pull(look_y, 42.0, 0.72)
+        g.breath.push(breath.at)
+        g.sway.push([x.at, y.at, z.at])
+        g.moment.push(std.f64.clamp(moment.at, 0.0, 1.1))
+        g.earned.push(std.f64.clamp(rise.at, 0.0, 1.0))
+        g.lid.push(std.f64.clamp(lid.at, 0.0, 1.0))
+        g.pupil.push(pupil.at)
+        g.gaze.push([gx.at, gy.at, 0.0])
+    }
+}

@@ -1,0 +1,85 @@
+/// Colour from harmony. The rules are the ones listeners agree on, not a table of favourite colours.
+///
+/// Notes stand on the line of fifths: F C G D A E B, each a step brighter than the one before. The middle of a chord on that
+/// line, measured from home, says how bright it feels: a major third is four steps up, a minor third three steps down. So
+/// the third of a chord decides whether it is warm or cool, chords that share notes share colour, and a chord with no third
+/// has almost no colour at all. That fast, major music is felt as light, warm and full, and slow, minor music as dark, blue
+/// and pale, was measured by Palmer, Schloss, Xu and Prado-Leon (PNAS 110, 2013).
+namespace eye
+
+/// A colour as light: red, green and blue in linear Rec. 709, and one number to carry along.
+priv fn light(r: f64, g: f64, b: f64, a: f64) -> simd<f32, 4> { std.simd.f32x4.from_array([r.to_f32(), g.to_f32(), b.to_f32(),
+    a.to_f32()]) }
+
+priv const PI: f64 = 3.141592653589793
+
+/// Lightness, chroma and hue in degrees, in a space where equal steps look equal (OKLCH, Ottosson 2020).
+@derive(Copy, Show) pub struct Hue { priv l: f64, priv c: f64, priv h: f64 }
+/// The same colour as light.
+pub fn Hue.light(x: Hue, a: f64) -> simd<f32, 4> {
+    let (s, c) = std.f64.sin_cos(x.h * PI / 180.0)
+    let (u, v) = (x.c * c, x.c * s)
+    let l = cube(x.l + 0.3963377774 * u + 0.2158037573 * v)
+    let m = cube(x.l - 0.1055613458 * u - 0.0638541728 * v)
+    let k = cube(x.l - 0.0894841775 * u - 1.2914855480 * v)
+    light(std.num.max(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * k, 0.0),
+        std.num.max(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * k,
+        0.0), std.num.max(-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * k, 0.0), a)
+}
+/// A mixture that never passes through a colour that is not between the two: the mixing is done on the plane, not round the wheel.
+pub fn Hue.mix(a: Hue, b: Hue, t: f64) -> Hue {
+    let (s0, c0) = std.f64.sin_cos(a.h * PI / 180.0)
+    let (s1, c1) = std.f64.sin_cos(b.h * PI / 180.0)
+    let (u, v) = (std.f64.lerp(a.c * c0, b.c * c1, t), std.f64.lerp(a.c * s0, b.c * s1, t))
+    let h = std.f64.atan2(v, u) * 180.0 / PI
+    Hue { l: std.f64.lerp(a.l, b.l, t), c: std.f64.sqrt(u * u + v * v), h: if h < 0.0 { h + 360.0 } else { h } }
+}
+priv fn cube(x: f64) -> f64 { x * x * x }
+
+/// Steps along the line of fifths from home to a note, from -5 to 6.
+priv fn fifths(note: i64, home: i64) -> i64 { let k = wrap((note - home) * 7, 12); if k > 6 { k - 12 } else { k } }
+
+/// How bright a chord feels at home in `key`: about -4 for the darkest, 0 for no colour, 3 for the warmest.
+priv fn brightness(c: composer.Chord, home: i64) -> f64 {
+    if c.empty { return 0.0 }
+    let (sum, n): (f64, f64) = (fifths(c.root, home).to_f64(), 1.0)
+    for t in c.tones { if t >= 0 { sum += fifths(c.root + t, home).to_f64(); n += 1.0 } }
+    // the chord's own third speaks louder than its place in the key
+    let small = if c.tones[2] == 6 { -0.8 } else { -1.3 }
+    let own = if c.sus { 0.0 } else if c.tones[1] == 3 { small } else if c.tones[1] == 4 { 0.35 } else { 0.0 }
+    sum / n + own
+}
+
+/// How much a chord wants to move, from 0 for home to 1: the harshness of its intervals, its distance from home, and whether it
+/// holds the leading note.
+priv fn tension(c: composer.Chord, home: i64) -> f64 {
+    if c.empty { return 0.55 }
+    let all = c.classes()
+    let rough: f64 = 0.0
+    for i in 0..all.len() { for j in 0..i {
+        let d = wrap(all[i] - all[j], 12)
+        let k = std.num.min(d, 12 - d)
+        rough += if k == 1 { 0.42 } else if k == 2 { 0.17 } else if k == 6 { 0.34 } else { 0.0 }
+    } }
+    let far = std.f64.abs(fifths(c.root, home).to_f64()) / 6.0
+    let leads = if all.contains(wrap(home + 11, 12)) && !all.contains(wrap(home, 12)) { 0.24 } else { 0.0 }
+    let turned = if c.bass != c.root { 0.06 } else { 0.0 }
+    std.f64.clamp(0.34 * far + 0.75 * std.f64.tanh(rough) + leads + turned, 0.0, 1.0)
+}
+
+/// The colour of a brightness. `away` is how many fifths this key lies from the key the piece began in: flat keys lean to rose
+/// and violet, sharp keys to yellow and green.
+priv fn colour_of(bright: f64, away: f64) -> Hue {
+    let lean = std.f64.clamp(away, -5.0, 5.0)
+    if bright < 0.2 {
+        let t = std.f64.clamp((0.2 - bright) / 3.4, 0.0, 1.0)
+        Hue { l: 0.74 - 0.12 * t, c: 0.018 + 0.125 * std.f64.pow(t, 0.75), h: 226.0 + 38.0 * t - 2.6 * lean }
+    } else {
+        let t = std.f64.clamp((bright - 0.2) / 2.6, 0.0, 1.0)
+        Hue { l: 0.82 - 0.09 * t, c: 0.018 + 0.135 * std.f64.pow(t, 0.75), h: 88.0 - 38.0 * t + 4.8 * lean }
+    }
+}
+/// The colour that pulls against another one: what a leaning note glows with until it gives way.
+pub fn Hue.against(x: Hue) -> Hue {
+    if x.h > 130.0 && x.h < 330.0 { Hue { l: 0.74, c: 0.155, h: 42.0 } } else { Hue { l: 0.80, c: 0.10, h: 222.0 } }
+}

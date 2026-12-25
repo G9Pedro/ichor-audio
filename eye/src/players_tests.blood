@@ -1,0 +1,53 @@
+/// The eye must know every player the composer can write for, the band as well as the orchestra.
+namespace eye
+
+priv const BANDSTAND: str = r#"title "t"
+key A minor
+metre 4/4
+tempo 120
+seed 4
+part tune = synthlead octave 5 as tune
+part low = ebass octave 2 as bass
+part keys = epiano octave 4 as pad
+part kick = kick as drum
+part hat = hat as drum
+section a bars 2
+chords | Am | F |
+tune: | f 1q rq 3q rq | 5q rq 3q rq |
+low: | f 1h 1h | 1h 1h |
+keys: | mf 1h 3h | 1h 3h |
+kick: | f x q x x x | x x x x |
+hat: | mf x x x x | x x x x |
+"#
+
+test "drums are strokes and everything with a pitch is not" {
+    for (name, _, _) in KIT { assert matter_of(name, .Long).0 == .Skin && in_band(name) }
+    for (name, _, _, _) in KEYS { assert matter_of(name, .Long).0 != .Skin && in_band(name) }
+    for name in ["glock", "piano", "harp", "marimba"] { assert matter_of(name, .Long).0 == .Drop && !in_band(name) }
+}
+test "a drum is seen for as long as it is heard, and no longer" {
+    assert ring("hat", .Long, 0.5, 42) < 0.2
+    assert ring("crash", .Long, 0.1, 57) > 1.0
+    assert ring("synthpad", .Long, 2.0, 60) > 2.0
+}
+test "the band is seen when it is written, and the orchestra when it has crossed the hall" {
+    let s = tell(composer.read_song(BANDSTAND), "")
+    let o = tell(composer.read_song(BANDSTAND.replace("synthlead", "flute")), "")
+    assert s.notes.len() == o.notes.len() && s.notes.len() > 10
+    let near = [n.at for n in s.notes if s.streams[n.stream].1 == "synthlead"]
+    let far = [n.at for n in o.notes if o.streams[n.stream].1 == "flute"]
+    assert near.len() == 4 && far.len() == 4
+    for i in 0..4u64 { assert far[i] - near[i] > 0.02 && far[i] - near[i] < 0.12 }
+}
+test "looks and films are named one by one" {
+    assert wanted_looks("ink").len() == 1
+    assert wanted_looks("water iris").len() == 2
+    assert wanted_looks("all").len() == looks().len()
+    assert wanted_looks("my look.metal").len() == 1
+    assert with_word("a/b.mp4", "ink") == "a/b-ink.mp4"
+}
+test "numbers are written with the decimals that were asked for" {
+    assert fixed(1.005, 1) == "1.0" && fixed(-0.25, 2) == "-0.25" && fixed(2.6, 0) == "3" && fixed(0.05, 2) == "0.05"
+    assert note_name(60) == "C4" && note_name(21) == "A0"
+    assert wrap(-1, 12) == 11
+}

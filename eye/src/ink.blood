@@ -1,0 +1,298 @@
+/// Ink. The score is ruled on wet paper in pencil, and the players go over it with the brush. The brush leaves pigment and
+/// water, and from there nobody decides: the water spreads until the paper holds it back, carries the colour to its edge,
+/// dries, and leaves it there. That is solved on the graphics card for as long as the page is in sight. Those who accompany
+/// write in soot; the tune and every stranger to the chord have colour. Drums are clean water thrown at the page, and push
+/// the paint away. Silence is bare paper. Wide films are written from left to right, tall ones upwards.
+namespace eye
+
+priv const INK: str = r#"
+// look ink
+// scene paper_f
+// under stroke_v stroke_f fine merge
+// print
+// grain 0.010
+// edge 0.26
+// tank vertical 768 1536 portrait 1024 1440 square 1152 1296 landscape 1056 2016
+// states 3
+// step flow_step 240 9
+// push brush_v brush_f ringing
+// settle flow_show
+
+// everything is measured in halves of the height. `b` runs across the staff, `a` along time, 0 where the brush is, up into the past
+static bool sideways(constant Frame& f) { return f.size.z > 1.2; }
+static float span_of(constant Frame& f) { return sideways(f) ? 2.0 : 2.0 * f.size.z; }
+static float pace(constant Frame& f) { return sideways(f) ? 0.50 : 0.36; }
+static float brush_at(constant Frame& f) { return sideways(f) ? 0.42 * f.size.z : f.size.z < 0.7 ? -0.26 : -0.44; }
+static float2 to_screen(constant Frame& f, float2 q) {
+    return sideways(f) ? float2((brush_at(f) - q.y) / f.size.z, q.x) : float2(q.x / f.size.z, brush_at(f) + q.y);
+}
+static float2 to_page(constant Frame& f, float2 ndc) {
+    return sideways(f) ? float2(ndc.y, brush_at(f) - ndc.x * f.size.z) : float2(ndc.x * f.size.z, ndc.y - brush_at(f));
+}
+static float staff(constant Frame& f, float tone) {
+    float2 r = sideways(f) ? float2(-0.82, 0.82) : float2(f.room.x + 0.07, f.room.y - 0.05) * f.size.z;
+    return mix(r.x, r.y, tone);
+}
+static float along(constant Frame& f, float way) { return (f.clock.y - way) * pace(f); }
+/// A wide page stands further from the eye, so it is written larger.
+constant float BOLD = TANK.y > 1.8 * TANK.x ? 1.35 : 1.0;
+/// How far the bristles reach to each side.
+static float press(Strand n, float loud) {
+    float w = n.kind.x < 0.5 ? 0.0050 + 0.0300 * loud * loud : n.kind.x < 1.5 ? 0.0070 + 0.0340 * loud * loud
+        : n.kind.x < 2.5 ? 0.0060 + 0.0180 * loud : 0.0050 + 0.0170 * loud;
+    return w * (n.kind.x < 0.5 && n.kind.y < 2 ? 0.8 : 1.0) * BOLD;
+}
+/// The line the hand follows: from the note before, with the bow's vibrato, a slow bend of its own, and no ruler.
+static float hand_line(constant Frame& f, Strand n, float in_, float len) {
+    float x = saturate(in_ / max(len, 0.001)), s = x * (n.span.y - n.span.x), whole = min(len / 0.5, 1.0);
+    float b = mix(staff(f, n.tone.y), staff(f, n.tone.x), smoothstep(0.0, 0.085, in_)) + n.lane.x * 1.9 * press(n, 0.65);
+    b += (n.seat.y - 0.5) * 0.045 * sin(3.14159 * x) * whole + (noise(float2(in_ * 7, n.seat.y * 77)) - 0.5) * 0.010 * whole;
+    float wide = staff(f, 1) - staff(f, 0);
+    return b + n.kind.z * wide * 0.85 * sin(6.2831853 * n.kind.w * s) * smoothstep(0.12, 0.7, s) * (0.25 + 0.6 * noise(float2(s * 1.7,
+        n.seat.y * 40)));
+}
+/// How much of each colour of light a pigment keeps for itself.
+static float3 keeps(float3 c) {
+    float top = max(max(c.r, c.g), c.b); float3 h = pow(saturate(c / max(top, 1e-4)), 1.15); h = mix(float3(grey(h)), h, 0.86);
+    return -log(max(h * float3(0.86, 0.80, 0.84), 0.05));
+}
+constant float3 SOOT = float3(1.80, 1.93, 1.84);
+/// The one moment: what the tune writes at the peak is written in gold.
+static float gilt(Strand n) { return n.lane.w * step(0.5, n.light.w) * step(n.kind.x, 2.5); }
+static float3 paint(Strand n) {
+    float own = saturate(n.light.w + (n.seat.w > 0.5 && n.seat.w < 1.5 ? 0.85 : 0.0)); if (n.kind.x > 3.5) own = 0;
+    return mix(mix(SOOT, keeps(n.light.rgb), 0.13), keeps(n.light.rgb) * 1.25, own);
+}
+
+// what the brush gives the paper in one step: pigment, and water
+struct Give { float4 at [[position]]; float2 p; uint id [[flat]]; float wide [[flat]]; float4 what [[flat]]; };
+static float cell(constant Frame& f) { return span_of(f) * 1.02 / TANK.x; }
+/// Where on the paper the simulation's rows lie. The paper goes on for ever; the rows are used again and again.
+static float4 on_paper(constant Frame& f, float2 q, float2 off) {
+    float row = (f.clock.y * pace(f) - q.y) / cell(f), size = TANK.y;
+    float2 t = float2((q.x + off.x) / (cell(f) * TANK.x) + 0.5, fract(row / size) - off.y / (cell(f) * size));
+    return float4(t.x * 2 - 1, 1 - t.y * 2, 0.5, 1);
+}
+vertex Give brush_v(uint v [[vertex_id]], uint id [[instance_id]], constant Frame& f [[buffer(0)]],
+    constant Strand* notes [[buffer(1)]]) {
+    Strand n = notes[id]; Give o; o.id = id; o.p = 0; o.wide = 0.01; o.what = 0; o.at = float4(2, 2, 2, 1);
+    float u = f.clock.x - n.span.x, long_ = n.span.y - n.span.x, dt = f.clock.z; if (u < 0) return o;
+    float2 c = float2(v & 1 ? 1 : -1, v & 2 ? 1 : -1), q; float reach;
+    if (n.kind.x < 2.5) {
+        if (u > long_) return o;
+        float now = hand(n, u / long_), in_ = (f.clock.y - n.span.z) * pace(f), len = (n.span.w - n.span.z) * pace(f),
+            left = saturate((long_ - u) * 6);
+        // a wind's note is mostly water, a bow's mostly paint, and the tune is given more of both
+        float wet = n.kind.x < 0.5 ? 0.55 : n.kind.x < 1.5 ? 0.35 : 1.35, much = 0.35 + 0.65 * n.light.w;
+        o.wide = press(n, now) * (n.kind.x > 1.5 ? 1.7 : 1.0);
+        q = float2(hand_line(f, n, in_, len), 0.004); reach = o.wide * 1.5 + 0.004;
+        float rate = dt * (0.3 + 0.7 * left) * f.clock.y / f.clock.y;
+        o.what = float4(mix(paint(n), float3(0.10, 0.34, 0.90) * 0.8, gilt(n)) * (0.5 + 2.6 * now * now) * much * 2.6,
+            wet * (0.7 + 7.0 * now * now) * (0.5 + 0.8 * much)) * rate;
+        // it waits a moment where it lands
+        o.what *= 1 + 5 * exp(-u * 22) * now;
+    } else {
+        // a drop: paint and water for a string that is struck, only water for a drum
+        if (u > 0.05) return o;
+        bool skin = n.kind.x > 3.5; float hard = n.tone.z;
+        o.wide = skin ? 0.020 + 0.060 * hard * hard : 0.008 + 0.020 * hard; reach = o.wide * 1.4;
+        q = float2(staff(f, n.tone.x) + (skin ? (n.seat.y - 0.5) * 0.10 : 0), along(f, n.span.z));
+        o.what = float4(paint(n) * (skin ? 0.030 : 0.9 * (0.4 + hard)), skin ? 1.5 * (0.3 + hard) : 0.8) * dt / 0.05;
+    }
+    o.p = c * reach; o.at = on_paper(f, q, o.p); return o;
+}
+fragment float4 brush_f(Give i [[stage_in]], constant Frame& f [[buffer(0)]], constant Strand* notes [[buffer(1)]]) {
+    float r = length(i.p) / i.wide, turn = atan2(i.p.y, i.p.x), seed = notes[i.id].seat.y * 90;
+    r *= 1 + 0.35 * (noise(float2(cos(turn), sin(turn)) * 2.2 + seed) - 0.5);
+    return i.what * smoothstep(1.05, 0.65, r) * (0.6 + 0.8 * noise(i.p * 160 + seed));
+}
+/// The paper: how high its fibres stand.
+static float paper_height(float2 page) { return 0.62 * cloud(page * 170, 2) + 0.38 * cloud(page * float2(30, 42), 3) + 0.08; }
+// one step of the water and the paint. first state: depth, two speeds, how damp; second: paint in the water; third: paint in the paper
+kernel void flow_step(constant Frame& f [[buffer(0)]], texture2d<float> wet [[texture(0)]], texture2d<float> loose [[texture(1)]],
+    texture2d<float> fast [[texture(2)]], texture2d<float> give [[texture(3)]], texture2d<float, access::write> wet2 [[texture(4)]],
+    texture2d<float, access::write> loose2 [[texture(5)]], texture2d<float, access::write> fast2 [[texture(6)]],
+        uint2 g [[thread_position_in_grid]]) {
+    int size = int(TANK.y), wide = int(TANK.x); float h = cell(f);
+    // the newest row on the paper is a little ahead of the brush; what comes round again is clean
+    int top = int(floor((f.clock.y * pace(f) + 0.13) / h));
+    int back = ((top - int(g.y)) % size + size) % size, row = top - back;
+    float4 w = wet.read(g), p = loose.read(g), d = fast.read(g), in_ = give.read(g);
+    // the paper comes in ahead of the brush, clean, and what is known of its grain stays with it
+    if (row > top - 8 || p.a == 0) {
+        float2 here = float2(float(g.x), float(row)) * h; float thirst = smoothstep(0.30, 0.68, cloud(here * 5.5, 3));
+        wet2.write(float4(0), g); loose2.write(float4(0, 0, 0, paper_height(here)), g);
+            fast2.write(float4(0, 0, 0, 0.025 + 0.42 * sq(1 - thirst)), g); return;
+    }
+    const int2 to[4] = { int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1) };
+    uint2 at[4]; bool there[4]; float4 around[4]; float any = w.x + in_.w + in_.r + in_.g + in_.b;
+    for (int k = 0; k < 4; k++) {
+        int2 q = int2(g) + to[k]; int its = row + to[k].y; there[k] = q.x >= 0 && q.x < wide && its <= top && its > top - size;
+        at[k] = uint2(clamp(q.x, 0, wide - 1), (q.y + size) % size); around[k] = there[k] ? wet.read(at[k]) : float4(0);
+        any += around[k].x;
+    }
+    // nothing happens on dry paper
+    if (any == 0) { wet2.write(float4(0, 0, 0, w.w * 0.9992), g); loose2.write(p, g); fast2.write(d, g); return; }
+    float high = p.a, flow = 0, dry = 0, near = 1; float3 carried = 0, bleed = 0; float2 push = 0, along = w.yz;
+    for (int k = 0; k < 4; k++) {
+        if (!there[k]) continue;
+        float4 o = around[k], op = loose.read(at[k]); if (op.a == 0) continue;
+        float2 way = float2(to[k]); float speed = dot(0.5 * (w.yz + o.yz), way) + 0.34 * (w.x - o.x) / max(w.x + o.x, 0.05);
+        speed = clamp(speed, -0.21, 0.21); if (o.x > 0.002) { along += o.yz; near += 1; }
+        push -= way * ((o.x + 0.10 * op.a) - (w.x + 0.10 * high)) * step(0.0005, max(o.x, w.x));
+        // dry paper holds the water back until there is enough of it; damp paper lets it in
+        if (speed > 0) {
+            float its = fast.read(at[k]).a, gate = o.x > 0.002 ? 1 : smoothstep(its, its + 0.05, w.x - 0.09 * op.a + 0.05 * o.w);
+            flow -= speed * w.x * gate; carried -= speed * p.rgb * gate;
+        } else {
+            float gate = w.x > 0.002 ? 1 : smoothstep(d.a, d.a + 0.05, o.x - 0.09 * high + 0.05 * w.w);
+            flow -= speed * o.x * gate; carried -= speed * op.rgb * gate;
+        }
+        // where two washes meet they bleed into each other
+        bleed += 0.16 * min(o.x, w.x) * (op.rgb / max(o.x, 0.02) - p.rgb / max(w.x, 0.02));
+        if (o.x < 0.002) dry += 1;
+    }
+    float depth = max(w.x + flow + in_.w, 0.0); float3 ink = max(p.rgb + carried + bleed + in_.rgb * 0.75, 0.0),
+        held = d.rgb + in_.rgb * 0.25;
+    float2 v = (mix(w.yz, along / near, 0.45) + 0.08 * push) * (0.880 + 0.100 * smoothstep(0.0, 0.5, depth)); float fast_ = length(v);
+        v *= min(1.0, 0.30 / max(fast_, 1e-5));
+    // it dries fastest at its edge, so the water runs there and brings the colour with it
+    depth = max(depth - (0.00022 + 0.00085 * min(dry, 2.0)) * step(0.0005, depth), 0.0);
+    // paint settles, sooner in the hollows and where the water is thin, and a fresh wave lifts some of it again
+    float settle = 0.0016 + 0.0050 * smoothstep(0.62, 0.30, high) + 0.035 * smoothstep(0.10, 0.0, depth),
+        lift = 0.0022 * smoothstep(0.03, 0.30, depth);
+    float3 down = ink * settle, up = held * lift; ink += up - down; held += down - up;
+    if (depth < 0.0008) { held += ink; ink = 0; v = 0; depth = 0; }
+    float damp = max(w.w * 0.9992, saturate(depth * 5));
+    wet2.write(float4(depth, v, damp), g); loose2.write(float4(ink, high), g); fast2.write(float4(held, d.a), g);
+}
+kernel void flow_show(texture2d<float> wet [[texture(0)]], texture2d<float> loose [[texture(1)]], texture2d<float> fast [[texture(2)]],
+    texture2d<float, access::write> out [[texture(4)]], texture2d<float, access::write> more [[texture(5)]],
+        uint2 g [[thread_position_in_grid]]) {
+    float4 w = wet.read(g); out.write(float4(loose.read(g).rgb + fast.read(g).rgb, w.x), g); more.write(float4(w.w, w.x, 0, 0), g);
+}
+
+// the stroke itself, hair by hair, at the full sharpness of the picture; and the pencil that waits for it
+struct Stroke { float4 at [[position]]; float2 q; uint id [[flat]]; };
+vertex Stroke stroke_v(uint v [[vertex_id]], uint id [[instance_id]], constant Frame& f [[buffer(0)]],
+    constant Strand* notes [[buffer(1)]]) {
+    Strand n = notes[id]; Stroke o; o.id = id; bool drop = n.kind.x > 2.5;
+    float a1 = along(f, n.span.z), a0 = drop ? a1 : along(f, n.span.w), x = staff(f, n.tone.x), was = staff(f, n.tone.y);
+    float wide = drop ? 0.24 : 0.045 + 1.4 * press(n, 1.0) + abs(n.lane.x) * 2 * press(n, 0.65) + abs(n.kind.z) * 1.6,
+        more = drop ? 0.24 : 0.080;
+    float2 c = float2(v & 1 ? 1 : 0, v & 2 ? 1 : 0); o.q = float2(mix(min(x, was) - wide, max(x, was) + wide, c.x), mix(a0 - more,
+        a1 + more, c.y));
+    float2 s = to_screen(f, o.q); o.at = float4(s, 0.5, 1); float far = sideways(f) ? 2.2 * f.size.z : 2.2;
+    if (a0 - more > far || a1 + more < -far) o.at = float4(2, 2, 2, 1);
+    return o;
+}
+fragment float4 stroke_f(Stroke i [[stage_in]], constant Frame& f [[buffer(0)]], constant Strand* notes [[buffer(1)]]) {
+    Strand n = notes[i.id]; float px = 2 / f.size.y, u = f.clock.x - n.span.x, begin = along(f, n.span.z), end = along(f, n.span.w);
+    float in_ = begin - i.q.y, out_ = i.q.y - end, len = max(begin - end, 0.001), x = saturate(in_ / len), loud = hand(n, x), wet = 0,
+        pencil = 0;
+    float2 page = float2(i.q.x, i.q.y - f.clock.y * pace(f)); float tooth = paper_height(page);
+    bool drop = n.kind.x > 2.5; float mid = drop ? staff(f, n.tone.x) : hand_line(f, n, in_, len), e = i.q.x - mid;
+    // pencil: what is written and not yet played
+    float stone = smoothstep(0.42, 0.60, tooth + 0.18 * noise(page * 60));
+    if (i.q.y < 0) {
+        float ruled = mix(staff(f, n.tone.y), staff(f, n.tone.x), smoothstep(0.0, 0.085, in_)) + n.lane.x * 0.012, l = i.q.x - ruled;
+        if (!drop) pencil = smoothstep(px * 1.5, px * 0.4, abs(l)) * step(0.0, in_) * step(0.0, out_) + smoothstep(px * 1.6, 0.0,
+            abs(in_)) * smoothstep(0.013, 0.011, abs(l));
+        else pencil = smoothstep(px * 1.5, 0.0, abs(length(float2(i.q.x - mid, in_)) - (n.kind.x > 3.5 ? 0.022 : 0.008)));
+        float far = sideways(f) ? 0.98 * f.size.z - brush_at(f) : 1.0 + brush_at(f);
+        pencil *= stone * smoothstep(-far, -far * 0.55, i.q.y) * (0.5 + 0.5 * n.light.w);
+    }
+    if (!drop && u > 0) {
+        // the brush lands aslant, gives under the hand, follows its weight, and is lifted while it still moves
+        // it is set down with the whole belly of the brush, which stands a little to both sides of the line it writes on
+        float foot = 0.62 * min(press(n, n.tone.z), 0.5 * len + 0.006) * smoothstep(-0.02, 0.035,
+            u) * (f.clock.x < n.span.y ? 1.0 : exp(-(f.clock.x - n.span.y) * 26));
+        float short_ = smoothstep(0.24, 0.13, len), slant = in_ + 0.62 * min(press(n, n.tone.z), 0.5 * len + 0.006) + e * mix(0.25,
+            0.95, n.seat.y) * (1 - 0.6 * short_) + (noise(page * 60) - 0.5) * 0.010;
+        float land = sqrt(1 - sq(1 - saturate(slant / 0.026))), edge_ = saturate(slant / 0.004),
+            give_ = 1 + 0.26 * exp(-sq((in_ - 0.030) / 0.022)) - 0.10 * exp(-sq((in_ - 0.085) / 0.040));
+        float flow = 0.86 + 0.22 * noise(float2(in_ * 9 + n.seat.y * 50, 3.0)) + 0.10 * noise(float2(in_ * 31, n.seat.y * 30));
+        float w = min(press(n, loud), 0.55 * len + 0.004 * BOLD) * give_ * flow * (0.30 + 0.70 * land), lift = min(0.15, len * 0.42),
+            rise = saturate(out_ / lift);
+        w *= mix(0.62 + 0.38 * sqrt(rise), pow(1 - pow(1 - saturate(out_ / (0.95 * len)), 3.0), 0.36), short_);
+             w *= sqrt(1 - sq(1 - saturate((i.q.y + foot + 0.002) / (1.6 * foot + 0.006))));
+        float t = e / max(w, 1e-4), body = smoothstep(w + px * 0.6, w - px * 1.2,
+            abs(e) + (noise(page * 130) - 0.5) * 0.0014 + (noise(float2(in_ * 26, n.seat.y * 50 + sign(e) * 9)) - 0.5) * 0.10 * w);
+        // every hair carries its own ink: it runs dry on its own, and leaves the paper on its own
+        float many = 5 + 260 * w, own = noise(float2(t * many * 0.5 + n.seat.y * 60,
+            n.seat.y * 9)) * 0.6 + noise(float2(t * many * 1.3 + n.seat.y * 20, in_ * 1.5)) * 0.4;
+        float left = 1.20 - 0.50 * smoothstep(0.10, 1.3, in_) + 0.35 * (loud - 0.5) - (n.kind.x > 0.5 ? -0.25 : 0.0);
+        float dry = 1 - left + 0.75 * sq(1 - rise) * (1 - short_), streak = noise(float2(t * many + n.seat.y * 40, in_ * 5));
+        float cover = smoothstep(dry - 0.12, dry + 0.14, own * 0.75 + 0.25 * streak + 0.16 * (tooth - 0.5) + 0.12);
+        float leaves = noise(float2(t * many * 0.8 + n.seat.y * 90, 7.0)) * 0.75 + 0.25 * noise(float2(t * many * 2.1, 3.0)) - 0.10 * t;
+        cover *= mix(smoothstep(-0.010, 0.012, out_ - lift * 0.95 * leaves), 1.0, short_);
+        // one side of the brush was dipped deeper than the other
+        float side = n.lane.y > 1.5 ? 0 : (n.seat.y > 0.5 ? t : -t),
+            round_ = (0.86 + 0.24 * side) * (0.90 + 0.35 * noise(float2(in_ * 4,
+            n.seat.y * 33 + t))) * (0.62 + 0.76 * noise(float2(t * many * 0.45 + n.seat.y * 70, in_ * 0.9))) + 0.26 * smoothstep(0.55,
+            0.96, abs(t)) + 0.35 * exp(-in_ / 0.030) * loud;
+        wet = body * cover * edge_ * round_ * step(-0.004, out_) * step(-foot - 0.002,
+            i.q.y) * (n.kind.x < 0.5 ? 0.50 + 0.55 * loud : n.kind.x < 1.5 ? 0.62 + 0.50 * loud : 0.10);
+    } else if (drop && u > 0) {
+        float2 d = float2(e, i.q.y - begin); float r = length(d); float2 way = d / max(r, 1e-4); bool skin = n.kind.x > 3.5;
+            float hard = n.tone.z;
+        if (!skin) {
+            float big = (0.0050 + 0.0130 * hard) * (0.7 + 0.3 * saturate(u * 9)) * (1 + 0.4 * (noise(way * 1.8
+                + n.seat.y * 70) - 0.5)) + (noise(page * 150) - 0.5) * 0.002;
+            wet = smoothstep(big, big - px * 2.5, r) * 0.75;
+        }
+        // thrown hard enough, it spits
+        if (hard > 0.45) for (uint j = 0; j < 18; j++) {
+            uint h = i.id * 131 + j * 7; float g = chance(h) * 6.2831853, far = 0.030 + 0.19 * sq(chance(h + 1)) * hard,
+                big = 0.0008 + 0.0042 * sq(sq(chance(h + 2)));
+            float2 s = float2(cos(g), sin(g)), o = d - s * far; o -= s * dot(o, s) * 0.45;
+            wet += smoothstep(px * 1.5, 0.0, length(o) - big) * step(chance(h + 3), sq(hard)) * step(far * 0.35, u) * 0.7;
+        }
+    }
+    float gold = gilt(n); return float4(paint(n) * wet * (1 - gold) + float3(0.78, 0.76, 0.72) * pencil, wet * gold);
+}
+
+constexpr sampler page_(filter::linear, mip_filter::linear, s_address::clamp_to_edge, t_address::repeat);
+fragment float4 paper_f(Lit i [[stage_in]], constant Frame& f [[buffer(0)]], texture2d<float> flow [[texture(0)]],
+    texture2d<float> ink [[texture(1)]], texture2d<float> damp_ [[texture(4)]]) {
+    float2 uv = i.uv, ndc = float2(uv.x * 2 - 1, 1 - uv.y * 2), q = to_page(f, ndc), page = float2(q.x, q.y - f.clock.y * pace(f));
+    float h = cell(f); float2 on = float2(q.x / (h * TANK.x) + 0.5, (f.clock.y * pace(f) - q.y) / (h * TANK.y));
+    on.y += 0.0; float known = smoothstep(-0.115, -0.09, q.y) * step(q.y, h * TANK.y - 0.12);
+    // the paper: cotton, pressed cold, lit from the upper left by one lamp
+    float e = 0.0022, here = paper_height(page), lay = paper_height(page + float2(-e, e)) - here, pulp = cloud(page * float2(3, 4), 4);
+    float3 paper = float3(0.925, 0.886, 0.806) * (0.965 + 0.055 * pulp + 0.42 * lay);
+    float2 lit = float2(ndc.x * min(f.size.z, 1.0), ndc.y) - float2(-0.30, 0.40);
+        float3 lamp = 1.05 - float3(0.085, 0.095, 0.115) * dot(lit, lit);
+    float4 s = flow.sample(page_, on, level(0)) * known; float2 damp = damp_.sample(page_, on, level(0)).xy * known;
+    float3 a = ink.sample(smooth, uv, level(0)).rgb, soak = ink.sample(smooth, uv, level(2)).rgb;
+    float3 d = a * (0.86 + 0.40 * smoothstep(0.65, 0.35, here)) + soak * 0.05 + s.rgb * (0.80 + 0.45 * smoothstep(0.62, 0.34, here));
+    // paint over paint grows darker ever more slowly, and never as dark as a hole
+    d = 2.7 * (1 - exp(-d / 2.7)); float3 c = paper * lamp * exp(-d);
+    // wet paper is darker, and wet ink stands up and shines until it dries
+    c *= 1 - 0.06 * saturate(damp.x);
+    float2 t = float2(1.5 / TANK.x, 1.5 / TANK.y); float gx = flow.sample(page_, on + float2(t.x, 0),
+        level(0.7)).w - flow.sample(page_, on - float2(t.x, 0), level(0.7)).w;
+    float gy = flow.sample(page_, on + float2(0, t.y), level(0.7)).w - flow.sample(page_, on - float2(0, t.y), level(0.7)).w;
+        float2 g = float2(gx, gy) * known;
+    if (sideways(f)) g = g.yx; else g.y = -g.y;
+    float3 n = normalize(float3(-g * 4.5, 1)), half_ = normalize(float3(-0.42, 0.55, 1.0));
+    c += float3(1.0, 0.97, 0.92) * smoothstep(0.06, 0.40, damp.y) * pow(saturate(dot(n, half_)), 60.0) * 0.20;
+    // gold leaf: it has no colour of its own to speak of, only the lamp in it, and the lamp moves across it as the page goes by
+    float gilt_ = saturate(ink.sample(smooth, uv, level(0)).a * 1.6);
+    if (gilt_ > 0.004) {
+        float2 k = 1 / f.size.xy; float gx2 = ink.sample(smooth, uv + float2(k.x, 0) * 1.5, level(1)).a - ink.sample(smooth,
+            uv - float2(k.x, 0) * 1.5, level(1)).a;
+        float gy2 = ink.sample(smooth, uv + float2(0, k.y) * 1.5, level(1)).a - ink.sample(smooth, uv - float2(0, k.y) * 1.5,
+            level(1)).a;
+        float crease = cloud(page * float2(16, 13), 4) - 0.5;
+        float3 m = normalize(float3(float2(-gx2, gy2) * 0.8 + float2(-lay, lay) * 1.2 + crease * float2(0.7, -0.5), 1));
+        float3 to_lamp = normalize(float3(float2(-0.35, 0.55) - float2(ndc.x * f.size.z, ndc.y) * 0.8, 1.0)),
+            h2 = normalize(to_lamp + float3(0, 0, 1));
+        float at = saturate(dot(m, h2)), wide = pow(at, 9.0), fine = pow(at, 70.0);
+        float3 leaf = float3(0.60, 0.36, 0.085) * (0.38 + 0.75 * wide) + float3(1.0, 0.76, 0.34) * wide * 0.42 + float3(1.0, 0.93,
+            0.74) * fine * 0.75;
+        c = mix(c, leaf, gilt_);
+    }
+    return float4(c, 1);
+}
+"#

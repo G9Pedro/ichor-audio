@@ -39,9 +39,9 @@ Always build with `--release` when you want to hear something.
 | Command | What it does |
 | --- | --- |
 | `blood check` | types and ownership, in all parts |
-| `blood lint composer ear command` | must say `0 lint findings`; the orchestra is not there yet |
+| `blood lint composer ear eye command` | must say `0 lint findings`; the orchestra is not there yet |
 | `blood test --release` | everything; add `--timeout 120` on a slow or busy computer. Without `--release` it takes about ten times as long |
-| `blood test ear` | one part; also `composer` or `orchestra` |
+| `blood test ear` | one part; also `composer`, `orchestra` or `eye` |
 | `./ichor ear selftest` | the ear on sounds with known answers, with the numbers |
 | `./ichor check SONG` | what the critic says about a song |
 | `./ichor ear compare BEFORE.wav AFTER.wav` | what a listener would notice between two takes |
@@ -56,9 +56,10 @@ To show that a cleanup changed nothing, play the same song with the old and the 
 | `composer` | a song as text | remarks from the critic, or a page of notes with seconds, loudness and vibrato |
 | `orchestra` | a page of notes, and mixing notes from a `.desk` | a WAV file |
 | `ear` | a WAV file | words, scores and a picture |
-| `command` | what you type | the three above as one program |
+| `eye` | a song, and its WAV file for the sound | a film |
+| `command` | what you type | the four above as one program |
 
-The parts meet only in those files. The composer does not know how a string moves, and the ear does not know what was written. Keep it that way: it is why the ear can be trusted to judge the rest.
+The composer, the orchestra and the ear meet only in those files. The composer does not know how a string moves, and the ear does not know what was written. Keep it that way: it is why the ear can be trusted to judge the rest.
 
 In each part, `src/main.blood` reads the command line. A file such as `src/critic.blood` is the way in, and `src/critic/` holds its pieces. Tests are in `src/*_tests.blood`.
 
@@ -70,6 +71,13 @@ In each part, `src/main.blood` reads the command line. A file such as `src/criti
 4. Test its pitch and loudness in `orchestra/src/orchestra_tests.blood`.
 5. Add it to the list of players in `composer/README.md`, and to the models in `orchestra/README.md`.
 6. Attach a scale and a short tune, soft and loud.
+
+### Add a look
+
+1. Write it as a file of your own, `NAME.metal`, and try it with `--look NAME.metal`. [Eye](eye/README.md) lists what a look can say and what it is told.
+2. When it is done, put it in `eye/src/NAME.blood` and its word in `looks()` in `eye/src/look.blood`.
+3. Add it to the tests that draw the same film twice and count its flashes. More than three a second is never allowed.
+4. Compose it for all four shapes, and attach a sheet: `ichor eye sheet SONG.song OUT.png --at 5,60 --format all`.
 
 ### Add a composing rule
 

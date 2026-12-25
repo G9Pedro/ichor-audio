@@ -1,0 +1,49 @@
+/// The events as text, for a person or an agent who wants to know what is driving the picture.
+namespace eye
+
+priv fn hex(h: Hue) -> str {
+    let c = std.simd.f32x4.to_array(h.light(1.0))
+    let out = "#"
+    let digits = "0123456789abcdef"
+    for i in 0..3u64 {
+        let x = std.f64.clamp(c[i].to_f64(), 0.0, 1.0)
+        let v = ((if x <= 0.0031308 { 12.92 * x } else { 1.055 * std.f64.pow(x, 1.0 / 2.4) - 0.055 }) * 255.0 + 0.5).to_u64()
+        out.push(digits[v / 16..v / 16 + 1]); out.push(digits[v % 16..v % 16 + 1])
+    }
+    out
+}
+priv fn two(x: f64) -> str { fixed(x, 2) }
+
+/// Everything between two seconds, one line for each event, in the order it happens.
+pub fn Story.text(s: Story, from: f64, to: f64) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("title ${s.title}\nlength ${two(s.length)}\npeak ${two(s.peak)}\n")
+    out.push_str("pitches ${s.low.to_i64()} ${s.high.to_i64()}\nnotes ${s.notes.len()}\n")
+    out.push_str("# section START END NAME KEY\n")
+    for x in s.stretches { if x.until > from && x.at < to { out.push_str("section ${two(x.at)} ${two(x.until)} ${x.name} ${x.key}\n") } }
+    out.push_str("# lift FROM TO: everybody is silent\n")
+    for (a, b) in s.lifts { if b > from && a < to { out.push_str("lift ${two(a)} ${two(b)}\n") } }
+    out.push_str("# chord START END NAME BRIGHTNESS TENSION FIFTHS CADENCE COLOUR\n")
+    for c in s.chords {
+        if c.until <= from || c.at >= to { continue }
+        out.push_str("chord ${two(c.at)} ${two(c.until)} ${c.name} ${two(c.bright)} ${two(c.tension)} ")
+        out.push_str("${c.fifth.to_i64()} ${two(c.cadence)} ${hex(c.hue)}\n")
+    }
+    out.push_str("# note START LONG PITCH LOUD FADES WHO MATTER PLACE LEAD VIBRATO COLOUR\n")
+    for n in s.notes {
+        if n.at + n.long < from || n.at > to { continue }
+        let lead = if n.lead { "lead" } else { "-" }
+        out.push_str("note ${fixed(n.at, 3)} ${fixed(n.long, 3)} ${note_name(n.midi)} ")
+        out.push_str("${two(n.loud)} ${two(n.fades)} ")
+        out.push_str("${s.streams[n.stream].0} ${n.matter.word()} ${n.place.word()} $lead ${two(n.deep)} ${hex(n.hue)}\n")
+    }
+    out.to_str() ?? ""
+}
+/// The matter in one word.
+pub fn Matter.word(m: Matter) -> str {
+    match m { .Hair => "hair", .Metal => "metal", .Breath => "breath", .Drop => "drop", .Skin => "skin" }
+}
+/// The place in the chord in one word.
+pub fn Place.word(p: Place) -> str {
+    match p { .Root => "root", .Third => "third", .Fifth => "fifth", .Colour => "added", .Stranger => "stranger", .Stroke => "stroke" }
+}
