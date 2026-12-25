@@ -65,6 +65,7 @@ What changed in Ichor, newest first.
 #### Improvements
 
 - Bowed notes speak sooner, above all on the cello and the bass, and are even in strength from low to high. Every player has a wooden box of their own.
+- **Strings that never choke:** a loud bow presses only as hard as the string can carry, and leans in once the note runs. Loud low notes of the cello and the bass used to growl and sound flat; four in five of those are gone. The boxes of all four were tuned to recordings again.
 - Every note of the clarinet, flute, oboe, bassoon and horn is checked: right octave, soon enough, and as loud as its neighbours.
 - **Brass closer to life:** horns, trumpets and trombones have the ground note recorded ones have, and a held note swells and gives like a person's instead of standing still. The trumpet's tone is off by half as much as before.
 - Players in a wind section each hear "in tune" a few hundredths of a semitone apart and wander a little. Two horns no longer cancel each other's ground note for a second at a time.

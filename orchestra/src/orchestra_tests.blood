@@ -357,3 +357,21 @@ test "the measured sound has been through the instrument's box once, in a hall a
     r.box("harp")
     for i in 0..dry.len() { assert dry[i] == r.a[i] + r.b[i] }
 }
+
+test "loud low strings are on their note within a tenth of a second" {
+    // a bow that presses too hard chokes a thick string: it growls, and it sounds flat
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        for (who, low) in [("cello", 36.0f32), ("bass", 28.0)] {
+            let line: Vec<Note> = []
+            for i in 0..24u32 { line.push(Note { at: 0.2 + 0.7 * i.to_f32(), midi: low + ((i * 7) % 24).to_f32(), long: 0.68, v: 0.9, shake: 0.0 }) }
+            let r = Row.new(18.0)
+            r.play(who, "long", line, 1, ready(who, []))
+            let bad: u32 = 0
+            for n in line {
+                let (turn, clear) = wave(r.a, frame(n.at + 0.1), hz(n.midi))
+                if clear < 0.6 || std.f32.abs(1731.234 * std.f32.ln(RATE / turn / hz(n.midi))) > 40.0 { bad += 1 }
+            }
+            assert bad <= 3
+        }
+    }
+}
