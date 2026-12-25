@@ -99,6 +99,7 @@ I10 | error | string slur or bow longer than | 6 s soft or 2.5 s loud for one pl
 # LOUDNESS
 D01 | error | range between the 5th and 95th percentile of loudness, per piece | under 0.35 (about 15 dB where 0..1 spans 40 dB) | nothing can rise | OWN HL | style: acoustic
 D02 | warn | held melody notes over 700 ms with the same loudness at both ends | more than 1 in 3 | a player's note always goes somewhere | KTH OWN | style: acoustic
+D03 | hint | crescendos that reach the loudness they point at | every one, of 6 or more | a promise that is always kept stops being heard | OWN | universal
 D04 | hint | sudden change of loudness of 0.35 or more within one beat | none, or more than 4 per minute | sudden change reaches the body, but tires quickly | HL GRE | universal
 
 # PERFORMANCE

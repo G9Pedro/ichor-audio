@@ -137,6 +137,41 @@ test "words that cannot be read get a friendly answer" {
     }
 }
 
+test "a comment hides everything after it" {
+    let s = read_song("cell // = x\n${HEAD}section a bars 2\nchords | Dm | Dm |\ntune: | 1w | 1w |\n")
+    assert s.remarks.any({ r => r.line == 1 && r.says.contains("no notes") })
+    let unnamed = read_song("cell = 1q\n${HEAD}section a bars 2\nchords | Dm | Dm |\ntune: | 1w | 1w |\n")
+    assert unnamed.remarks.any({ r => r.line == 1 && r.says.contains("no name") })
+    let quiet = tiny("chords | Dm | Dm |\ntune: rest // she waits\nlow: | 1w | 1w |\n")
+    assert quiet.passes() && midis(quiet, "tune").len() == 0
+}
+
+test "a drum stroke in a part that plays notes is refused and not played" {
+    let s = tiny("chords | Dm | Dm |\ntune: | x 1h. | 1w |\n")
+    assert s.remarks.any({ r => r.says.contains("drum stroke") })
+    assert midis(s, "tune") == [62, 62]
+}
+
+test "a count is said the way people say it" {
+    assert [nth(n) for n in [1i64, 2, 3, 4, 11, 12, 13, 21, 22, 101, 111]]
+        == ["1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "101st", "111th"]
+}
+
+test "crescendos that all arrive are named, and one that vanishes is enough to stop that" {
+    let bar = "p < 1q 2q 3q 4q | f 5w | "
+    let always = judged("${HEAD}section a bars 12\ntune: | ${bar.repeat(6)}\n")
+    assert named(always, "D03", .Hint) == 1
+    let once = judged("${HEAD}section a bars 12\ntune: | ${bar.repeat(5)}p < 1q 2q 3q 4q | pp 5w |\n")
+    assert named(once, "D03", .Hint) == 0
+}
+
+test "a silent section between two others does not hide their keys" {
+    let tune = "tune: | mf 1h 3h | 5w | 1h 3h | 5w |\n"
+    let quiet = "section b bars 4\ndrum: | xq xq xq xq | R | R | R |\n"
+    let s = judged("${HEAD}section a bars 4\n$tune${quiet}section c bars 4\n$tune")
+    assert s.remarks.any({ r => r.rule.starts_with("U04") && r.says.contains("`a`") })
+}
+
 test "the critic hears a lean that is never answered" {
     let good = judged("${HEAD}section a bars 2\nchords | Dm | Dm |\ntune: | mf 2h~ 1h | 5,w |\n")
     assert named(good, "L01", .Error) == 0

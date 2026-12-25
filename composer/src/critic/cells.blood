@@ -252,11 +252,13 @@ priv fn Texture.differs(a: Texture, b: Texture) -> i64 {
 
 /// Neighbours must differ in something.
 priv fn check_contrast(mut s: Song, q: Study) {
-    let last: Option<Texture> = .None
+    // a section where no pitch sounds is stepped over, so the last one heard may be further back
+    let last: Option<(u64, Texture)> = .None
     for k in 0..s.sections.len() {
         let .Some(now) = s.texture(q, k) else { continue }
-        if last is .Some(b) {
-            let (c, before) = (s.sections[k].clone(), s.sections[k - 1].clone())
+        if last is .Some(heard) {
+            let (j, b) = heard
+            let (c, before) = (s.sections[k].clone(), s.sections[j].clone())
             let d = now.differs(b)
             if c.key.home() != before.key.home() || c.key.minor != before.key.minor { d += 1 }
             if d < 2 && c.bars >= 4 {
@@ -268,7 +270,7 @@ priv fn check_contrast(mut s: Song, q: Study) {
                 )
             }
         }
-        last = .Some(now)
+        last = .Some((k, now))
     }
 }
 

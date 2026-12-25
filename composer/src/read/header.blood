@@ -132,7 +132,11 @@ priv fn read_cell(mut s: Song, row: str, w: Vec<Word>, line: i64) {
         s.wrong(line, w[0].col, "", "this cell has no notes", "write: cell call = 5,q. 1e 2q 3h")
         return
     }
-    let name = if w.len() > 1 { w[1].text.clone() } else { "" }
+    if w.len() < 2 || w[1].text.starts_with("=") {
+        s.wrong(line, w[0].col, "", "this cell has no name", "write: cell call = 5,q. 1e 2q 3h")
+        return
+    }
+    let name = w[1].text.clone()
     if looks_like_note(name) {
         s.wrong(
             line, w[1].col, "",
