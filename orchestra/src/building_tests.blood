@@ -102,6 +102,15 @@ test "the air takes what the tables say" {
         assert std.f32.abs(b.air_loss(f) * 1000.0 / want - 1.0) < 0.03
     }
 }
+test "two microphones in one place hear the same echoes" {
+    let r = plain("-9 9 -9 9 -4 14", "plaster")
+    let one = r.building.microphones[0].clone()
+    r.building.microphones = [one.clone(), Microphone { name: "other", kind: .Omni, at: one.at, aim: one.aim, left: 0.0, right: 1.0 }]
+    let (a, b) = r.late(Source.open(Place { x: 3.0, y: 8.0, z: 1.5 }), 1u32, false)
+    let (sum, apart): (f32, f32) = (0.0, 0.0)
+    for i in 0..a.len() { sum += a[i] * a[i]; apart += (a[i] - b[i]) * (a[i] - b[i]) }
+    assert sum > 0.0 && apart < sum * 0.000001
+}
 test "the edge of a screen leaves half of the wave" {
     // half the space between the two is closed by a tall wall whose edge just touches the line between them
     let b = Building.read("name Test\nair 20 50\nwalls -40 40 -40 40 0 80 open\npanel screen 15 0 40 30 80 0 open\n")

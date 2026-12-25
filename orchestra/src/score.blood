@@ -160,17 +160,16 @@ pub fn Score.play(s: Score) -> Hall needs { std.sys.Fs, std.sys.Env, std.sys.Std
             if stems.len() > 0 { let p = some[i].part; for k in 0..done[i].a.len() { if start + k >= h.out.a.len() { break }; solo[p].a[start + k] += done[i].a[k]; solo[p].b[start + k] += done[i].b[k] } }
         }
     }
-    for i in 0..solo.len() {
-        if !solo[i].keep("${stems}/${s.parts[i].id}.wav") { std.sys.Stdio.eprintln("could not write into ${stems}"); break }
-    }
+    let names: Vec<str> = [p.id.clone() for p in s.parts]
     // whatever is free to ring has heard all this, and answers
     if free.len() > 0 {
         let r = h.ring(place, free, s.setting.ringing)
         h.add(r, 0)
-        if stems.len() > 0 { let _ = r.keep("${stems}/free.strings.wav") }
+        if stems.len() > 0 { solo.push(r); names.push("free.strings") }
         let n = h.out.a.len()
         for i in 0..std.num.min(n, 38400) { let g = ease(i.to_f32() / 38400.0); h.out.a[n - 1 - i] *= g; h.out.b[n - 1 - i] *= g }
     }
+    if !kept_apart(stems, names, mut solo) { std.sys.Stdio.eprintln("could not write into ${stems}") }
     // sound takes time to speak and to cross the room; for a picture, players sit a touch ahead of the beat
     if s.early > 0.0 { let d = frame(s.early); for k in 0..h.out.a.len() { h.out.a[k] = if k + d < h.out.a.len() { h.out.a[k + d] } else { 0.0 }; h.out.b[k] = if k + d < h.out.b.len() { h.out.b[k + d] } else { 0.0 } } }
     if s.steady > 0.0 { h.steady(s.steady) }
@@ -182,4 +181,15 @@ pub fn Score.play(s: Score) -> Hall needs { std.sys.Fs, std.sys.Env, std.sys.Std
         h.seat(r, "hands", 1.0, (-0.8, 2.0), (0.8, 2.0), -7.0)
     }
     h
+}
+
+/// Writes every part to a file of its own in `folder`. One gain for all of them keeps the loudest whole and the balance true.
+priv fn kept_apart(folder: str, names: Vec<str>, mut parts: Vec<Row>) -> bool needs { std.sys.Fs } {
+    let most: f32 = 0.0001
+    for r in parts { for k in 0..r.a.len() { most = std.num.max(most, std.num.max(std.f32.abs(r.a[k]), std.f32.abs(r.b[k]))) } }
+    for i in 0..parts.len() {
+        for x in mut parts[i].a { x *= 0.9 / most }; for x in mut parts[i].b { x *= 0.9 / most }
+        if !parts[i].keep("$folder/${names[i]}.wav") { return false }
+    }
+    true
 }
