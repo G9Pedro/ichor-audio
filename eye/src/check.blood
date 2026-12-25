@@ -63,18 +63,28 @@ priv fn onset(b: audio.Buffer, at: f64) -> Option<f64> {
     .None
 }
 
-/// How far each note that stands alone in a recording of its part is from where the story has it: the note, and the seconds.
+/// How far each note of part `k` that stands alone is, in its recording, from where the story has it. The orchestra writes the parts as they are played, and moves only the finished
+/// recording forward when the desk says `early`, so that much is taken off here.
+pub fn Story.heard_on(s: Story, k: u64, b: audio.Buffer) -> Vec<(u64, f64)> {
+    let out: Vec<(u64, f64)> = []
+    for i in 0..s.notes.len() {
+        let n = s.notes[i]
+        if n.stream != k || n.slur { continue }
+        if onset(b, n.at + s.early) is .Some(t) {
+            let late = t - s.early - n.at
+            if late > -0.06 && late < 0.16 { out.push((i, late)) }
+        }
+    }
+    out
+}
+/// The same for every part that has a recording in the folder: the note, and the seconds.
 priv fn Story.heard_in(s: Story, stems: str) -> Vec<(u64, f64)> needs { std.sys.Fs } fails { Trouble } {
     let out: Vec<(u64, f64)> = []
     for k in 0..s.streams.len() {
         let file = "$stems/${s.streams[k].0}.wav"
         if !(std.sys.Fs.exists(file) ?? false) { continue }
         let b = hear(file)?
-        for i in 0..s.notes.len() {
-            let n = s.notes[i]
-            if n.stream == k && !n.slur { if onset(b, n.at) is .Some(t) { if t - n.at > -0.06 && t - n.at < 0.16 { out.push((i,
-                t - n.at)) } } }
-        }
+        for x in s.heard_on(k, b) { out.push(x) }
     }
     if out.len() == 0 { fail Trouble { says: "no note in $stems stands alone enough to be timed" } }
     out
@@ -124,9 +134,9 @@ priv fn safe(s: Story, look: Look, style: Style, span: (f64, f64), fades: (f64, 
     let good = true
     for shape in shapes() {
         if !wanted(style.format, shape.name) { continue }
-        // small pictures are enough to see a flash, and quick
+        // small pictures are enough to see a flash, and quick, but there must be as many of them as the film will have
         let (w, h) = shape.pixels(120)
-        let small = Style { format: shape.name.clone(), width: w, height: h, rate: 30.0, grain: 0.0, ..style.clone() }
+        let small = Style { format: shape.name.clone(), width: w, height: h, grain: 0.0, ..style.clone() }
         let f = s.frames(g, small, span.0, ((span.1 - span.0) * small.rate).to_u64(), fades)
         let p = Painter.new(card()?, look, small, s, g, f)?
         defer p.close()

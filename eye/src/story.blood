@@ -79,6 +79,8 @@ pub struct Story {
     priv high: f64
     /// When the piece is at its height.
     priv peak: f64
+    /// How much sooner than played everything is heard and seen, as the desk says.
+    priv early: f64
 }
 
 /// When a tick was heard, learnt from the players themselves: the middle one of everybody who struck there.
@@ -123,7 +125,7 @@ priv fn tell(song: composer.Song, desk: str) -> Story {
     let sec_away: Vec<f64> = [std.num.max(fifths(s.key.home(), home.home()), -5).to_f64() for s in song.sections]
     let story = Story { title: song.title.clone(), length: p.length, last: 0.0, notes: [], chords: [], stretches: [], phrases: []
         lifts: [(a - early, b - early) for (a, b) in p.lifts]
-        streams: [], low: 60.0, high: 72.0, peak: 0.0
+        streams: [], low: 60.0, high: 72.0, peak: 0.0, early
     }
     for i in 0..song.sections.len() {
         let s = song.sections[i]
