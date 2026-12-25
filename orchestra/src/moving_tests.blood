@@ -9,7 +9,7 @@ priv fn alone(who: str, seats: u32) -> (Room, Job) {
     (r, Job { who: who.clone(), how: "long", seats, from: 0, to: 1, off: 0.0, line: [], desk, gain: 1.0, part: 0 })
 }
 /// How loud, and with what turn, a pitch is in `x` over a fifth of a second from a moment on.
-priv fn tone_at(x: Vec<f32>, f: f32, from: f32) -> (f32, f32) {
+priv fn swing_at(x: Vec<f32>, f: f32, from: f32) -> (f32, f32) {
     let (re, im): (f32, f32) = (0.0, 0.0)
     for i in frame(from)..frame(from + 0.2) {
         let t = (i.to_f32() * f / RATE) % 1.0
@@ -44,8 +44,8 @@ test "a moving player bends no pitch, and changes the colour of what is held" {
             for (there, here) in [(moving.a, still.a), (moving.b, still.b)] {
                 let (most, before, low, high): (f32, f32, f32, f32) = (0.0, 0.0, 999.0, -999.0)
                 for k in 0..60u64 {
-                    let (size, turn) = tone_at(there, f, 2.0 + k.to_f32() * 0.1)
-                    let (usual, home) = tone_at(here, f, 2.0 + k.to_f32() * 0.1)
+                    let (size, turn) = swing_at(there, f, 2.0 + k.to_f32() * 0.1)
+                    let (usual, home) = swing_at(here, f, 2.0 + k.to_f32() * 0.1)
                     low = std.num.min(low, 2.0 * tens(size / usual)); high = std.num.max(high, 2.0 * tens(size / usual))
                     let now = turn - home
                     let step = now - before - TAU * std.f32.floor((now - before) / TAU + 0.5)

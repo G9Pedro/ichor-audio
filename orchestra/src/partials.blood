@@ -1,0 +1,269 @@
+/// Partial by partial. A note that sounds wrong is wrong for one of two reasons: what drives it (the string, the lips) leans
+/// too much on some harmonics, whatever note is played; or what it drives (the body, the bell, the room) leans too much
+/// on some frequencies, whichever harmonic lands there. Laid out note by note, the two can be told apart.
+namespace orchestra
+
+const COUNT: u64 = 40
+
+/// How strong each harmonic of `midi` is between two moments, in decibels, and how far it swings from moment to moment.
+/// A harmonic that does not stand clear of what lies between the harmonics counts as absent (-999).
+struct Comb { level: Vec<f32>, swing: Vec<f32>, floor_: Vec<f32> }
+fn comb_of(x: Vec<f32>, from: u64, to: u64, midi: f32) -> Comb {
+    let n: u64 = 8192
+    let f0 = hz(midi) * n.to_f32() / RATE
+    let (sum, low): (Vec<f32>, Vec<f32>) = (Vec.filled(COUNT, 0.0), Vec.filled(COUNT, 0.0))
+    let each: Vec<Vec<f32>> = []
+    for _ in 0..COUNT { each.push([]) }
+    let at = from
+    let turns: f32 = 0.0
+    while at + n < std.num.min(to, x.len()) || turns < 0.5 {
+        let (re, im): (Vec<f32>, Vec<f32>) = (Vec.filled(n, 0.0), Vec.filled(n, 0.0))
+        for i in 0..n { if at + i < x.len() { re[i] = x[at + i] * (0.5 - 0.5 * std.f32.cos(TAU * i.to_f32() / n.to_f32())) } }
+        audio.fft_radix2_inplace(mut re, mut im, n)
+        for h in 0..COUNT {
+            let mid = f0 * (h.to_f32() + 1.0)
+            if mid * RATE / n.to_f32() > 15000.0 { break }
+            // vibrato and a section smear a harmonic by a share of its own pitch
+            let wide = std.num.min(mid * 0.012 + 2.5, f0 * 0.32)
+            let (p, q, c): (f32, f32, f32) = (0.0, 0.0, 0.0)
+            let (a, b) = ((mid - wide).to_u64(), (mid + wide).to_u64() + 1)
+            for k in a..(b + 1) { p += re[k] * re[k] + im[k] * im[k] }
+            let (g0, g1) = ((mid + 0.40 * f0).to_u64(), (mid + 0.60 * f0).to_u64() + 1)
+            for k in g0..(g1 + 1) { q += re[k] * re[k] + im[k] * im[k]; c += 1.0 }
+            sum[h] += p; low[h] += q / c * (b - a + 1).to_f32(); each[h].push(db(p))
+        }
+        turns += 1.0; at += 2048
+    }
+    let (level, swing, floor_): (Vec<f32>, Vec<f32>, Vec<f32>) = ([], [], [])
+    for h in 0..COUNT {
+        if sum[h] <= 0.0 || sum[h] < low[h] * 2.5 { level.push(-999.0) } else { level.push(db(sum[h] / turns)) }
+        floor_.push(db(low[h] / turns))
+        let (m, s, c): (f32, f32, f32) = (0.0, 0.0, each[h].len().to_f32())
+        for v in each[h] { m += v / c }
+        for v in each[h] { s += (v - m) * (v - m) / c }
+        swing.push(std.f32.sqrt(s))
+    }
+    Comb { level, swing, floor_ }
+}
+
+fn third_of(f: f32) -> u64 { std.num.clamp(std.f32.ln(f / 62.5) / 0.23104906 + 0.5, 0.0, 23.0).to_u64() }
+/// Harmonics share a drawer once they crowd: 1 to 8 alone, then by thirds of an octave.
+fn drawer(h: u64) -> u64 { if h < 8 { h } else { std.num.min(8 + (std.f32.ln((h.to_f32() + 1.0) / 9.0) / 0.2310).to_u64(), 14) } }
+
+fn drawer_mid(h: u64) -> f32 { (if h < 8 { std.f32.ln(h.to_f32() + 1.0) } else { 2.197 + 0.2310 * (h.to_f32() - 7.5) }) - 2.0 }
+
+/// `orchestra partials WHO HOW`: how far each partial is from the recordings, and whose fault it is.
+fn partials(who: str, how: str, wet: bool, ways: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
+    let dir = std.os.env("REAL") ?? "real"
+    let sh = shelf(who, how)
+    let (files, notes): (Vec<(Vec<f32>, f32, u64)>, Vec<f32>) = ([], [])
+    for e in std.sys.Fs.list(dir) catch { _ => { return } } {
+        if !e.name.starts_with(sh.path) { continue }
+        for l in 0..sh.layers.len() { if e.name.contains(sh.layers[l]) { files.push((load("${dir}/${e.name}"), named(e.name) + sh.up, l)); notes.push(named(e.name) + sh.up); break } }
+    }
+    if files.len() == 0 { std.sys.Stdio.eprintln("nothing for ${who} ${how}"); return }
+    let me = ready(who, notes)
+    if is_fiddle(who) { me.fiddle = me.fiddle.but(ways) }
+    let (from, to): (f32, f32) = if is_struck(who) { (0.03, 0.50) } else if how == "pluck" { (0.01, 0.20) } else if sh.long < 0.3 { (0.02, 0.20) } else { (0.35, 1.05) }
+    let done: Vec<(Comb, Comb, f32, u64)> = std.tasks.par_map_dynamic(files.view_of(), 1, |f| {
+        let (x, m, l) = f
+        let y = ours_of(who, how, m, sh.weights[l], sh.long, sh.seats, me, wet)
+        let (p, q) = (listen(x, 0, x.len(), m, sh.long), listen(y, 0, y.len(), m, sh.long))
+        (comb_of(x, frame(p.start + from), frame(p.start + to), m), comb_of(y, frame(q.start + from), frame(q.start + to), m), m, l)
+    })
+    for only in 0..(sh.layers.len() + 1) {
+        let all = only == sh.layers.len()
+        // each gap, after setting the note as a whole to the same loudness
+        let gaps: Vec<(f32, u64, u64, u64)> = []
+        let (swing_a, swing_b, air_a, air_b): (Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>) = ([], [], [], [])
+        for i in 0..done.len() {
+            let (a, b, m, l) = done[i]
+            if !all && l != only { continue }
+            let top: f32 = -900.0
+            for h in 0..COUNT { top = std.num.max(top, a.level[h]) }
+            let (d, c): (f32, f32) = (0.0, 0.0)
+            for h in 0..COUNT { if a.level[h] > top - 50.0 && b.level[h] > -900.0 { d += a.level[h] - b.level[h]; c += 1.0 } }
+            if c < 2.0 { continue }
+            for h in 0..COUNT { if a.level[h] > top - 50.0 && b.level[h] > -900.0 {
+                gaps.push((a.level[h] - b.level[h] - d / c, drawer(h), third_of(hz(m) * (h.to_f32() + 1.0)), i))
+                swing_a.push(a.swing[h]); swing_b.push(b.swing[h])
+                air_a.push(a.level[h] - a.floor_[h]); air_b.push(b.level[h] - b.floor_[h])
+            } }
+        }
+        if gaps.len() < 8 { continue }
+        let (drive, body): (Vec<f32>, Vec<f32>) = (Vec.filled(15, 0.0), Vec.filled(BANDS, 0.0))
+        // a note's own loudness is fitted along with the rest, and what is left of a plain slope belongs to the body
+        let lift: Vec<f32> = Vec.filled(done.len(), 0.0)
+        for _ in 0..200u32 {
+            let (s0, w0): (Vec<f32>, Vec<f32>) = (Vec.filled(done.len(), 0.0), Vec.filled(done.len(), 0.0001))
+            for (g, h, t, i) in gaps { s0[i] += g - body[t] - drive[h]; w0[i] += 1.0 }
+            for i in 0..done.len() { lift[i] = s0[i] / w0[i] }
+            let (s, w): (Vec<f32>, Vec<f32>) = (Vec.filled(15, 0.0), Vec.filled(15, 1.0))
+            for (g, h, t, i) in gaps { s[h] += g - body[t] - lift[i]; w[h] += 1.0 }
+            for h in 0..15u64 { drive[h] = s[h] / w[h] }
+            let (tilt, square, m, c): (f32, f32, f32, f32) = (0.0, 0.0, 0.0, 0.0)
+            for h in 0..15u64 { if w[h] > 2.0 { m += drive[h]; c += 1.0 } }
+            for h in 0..15u64 { if w[h] > 2.0 { let u = drawer_mid(h); tilt += u * (drive[h] - m / c); square += u * u } }
+            for h in 0..15u64 { if w[h] > 2.0 { drive[h] -= m / c + tilt / square * drawer_mid(h) } }
+            let (s2, w2): (Vec<f32>, Vec<f32>) = (Vec.filled(BANDS, 0.0), Vec.filled(BANDS, 1.0))
+            for (g, h, t, i) in gaps { s2[t] += g - drive[h] - lift[i]; w2[t] += 1.0 }
+            for t in 0..BANDS { body[t] = s2[t] / w2[t] }
+        }
+        let (raw, left): (f32, f32) = (0.0, 0.0)
+        for (g, h, t, i) in gaps { raw += std.f32.abs(g) / gaps.len().to_f32(); left += std.f32.abs(g - drive[h] - body[t] - lift[i]) / gaps.len().to_f32() }
+        let line = "${who} ${how} ${if all { "all" } else { sh.layers[only] }}: each partial off by ${tenth(raw)} dB, ${tenth(left)} once drive and body are right; swing real ${tenth(middle_of(swing_a))} ours ${tenth(middle_of(swing_b))}; above its floor real ${tenth(middle_of(air_a))} ours ${tenth(middle_of(air_b))}"
+        line = "${line}\n   drive"
+        for v in drive { line = "${line} ${tenth(v)}" }
+        line = "${line}\n   body"
+        for v in body { line = "${line} ${tenth(v)}" }
+        std.sys.Stdio.eprintln(line)
+    }
+}
+
+/// One note as we would play it to the machine that made the recordings, folded to one ear.
+fn ours_of(who: str, how: str, midi: f32, v: f32, long: f32, seats: u32, me: Player, wet: bool) -> Vec<f32> {
+    let r = Row.new(long + 1.2)
+    r.play(who, how, [Note { at: 0.1, midi, long, v }], seats, me)
+    // a hall folds the box into its answer, so the box is only for the dry sound
+    if !wet { r.box(who) }
+    let y: Vec<f32> = []
+    for i in 0..r.a.len() { y.push(r.a[i] + r.b[i]) }
+    if !wet { return y }
+    let h = Hall { out: Row.new(long + 1.2), room: Room.open(Building.read(hall_page("SMALL") ?? "")) }
+    let far: f32 = if seats > 4 { 2.2 } else if seats > 1 { 0.8 } else { 0.0 }
+    h.seat(r, who, 1.0, (0.0 - far, 3.0), (far, 3.0), -99.0)
+    let z: Vec<f32> = []
+    for i in 0..h.out.a.len() { z.push(h.out.a[i] + h.out.b[i]) }
+    z
+}
+
+/// How long the room behind the recordings rings, octave by octave from 125 Hz, heard in what is left after short notes.
+fn echoes(who: str) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
+    let dir = std.os.env("REAL") ?? "real"
+    let sh = shelf(who, "short")
+    let files: Vec<Vec<f32>> = []
+    for e in std.sys.Fs.list(dir) catch { _ => { return } } { if e.name.starts_with(sh.path) { files.push(load("${dir}/${e.name}")) } }
+    let line = "${who} rings"
+    for o in 0..7u64 {
+        let f = 125.0 * std.f32.exp(o.to_f32() * 0.6931472)
+        let times = std.tasks.par_map_dynamic(files.view_of(), 1, |x| {
+            let (a, b) = (filter(f, 1.4), filter(f, 1.4))
+            let e: Vec<f32> = []
+            let s: f32 = 0.0
+            for i in 0..x.len() { a.feed(x[i]); b.feed(a.band); s += b.band * b.band; if i % 480 == 479 { e.push(s); s = 0.0 } }
+            let (top, at): (f32, u64) = (0.0, 0)
+            for i in 0..e.len() { if e[i] > top { top = e[i]; at = i } }
+            // from 12 to 30 dB under the top, by a straight line
+            let (sx, sy, sxx, sxy, c): (f32, f32, f32, f32, f32) = (0.0, 0.0, 0.0, 0.0, 0.0)
+            for i in at..e.len() { let d = db(e[i] / top); if d < -30.0 { break }; if d < -12.0 { let u = i.to_f32() * 0.01; sx += u; sy += d; sxx += u * u; sxy += u * d; c += 1.0 } }
+            let slope = if c > 3.0 { (c * sxy - sx * sy) / (c * sxx - sx * sx) } else { 0.0 }
+            if slope < -1.0 { -60.0 / slope } else { 0.0 }
+        })
+        let good: Vec<f32> = []
+        for t in times { if t > 0.0 { good.push(t) } }
+        line = "${line}  ${f.to_i32()}: ${fixed_to(middle_of(good), 2)} s"
+    }
+    std.sys.Stdio.eprintln(line)
+}
+
+/// `orchestra regime WHO`: does the string turn once for every note, as it should, or whistle and groan? Every
+/// semitone, six weights, two players. A note whose upper harmonics stand far above a plain sawtooth is slipping twice.
+fn regime(who: str, ways: Vec<str>) needs { std.sys.Stdio, std.tasks.Tasks } {
+    let f = fiddle(who).but(ways)
+    let (work, done) = turns_of(f)
+    let (bad, line): (f32, str) = (0.0, "")
+    for i in 0..work.len() { bad += done[i].0; if i % 6 == 0 { line = "${line}\n   ${work[i].0}:" }; line = "${line} ${if done[i].0 > 0.0 { "BAD" } else { "ok" }}/${done[i].1.to_i32()}ms" }
+    if ways.len() > 0 && ways[ways.len() - 1] == "brief" { line = "" }
+    std.sys.Stdio.eprintln("${who} lean ${f.lean} ease ${f.ease_} reach ${f.reach} dull ${f.dull}: ${bad} of ${work.len() * 2} notes slip wrongly${line}")
+}
+/// The notes `regime` asks for, how many of the two players slip on each, and how long it takes to rise.
+fn turns_of(f: Fiddle) -> (Vec<(f32, f32)>, Vec<(f32, f32)>) needs { std.tasks.Tasks } {
+    let work: Vec<(f32, f32)> = []
+    for i in 0..32u32 { for v in [0.1f32, 0.2, 0.35, 0.5, 0.7, 0.9] { work.push((f.low + i.to_f32(), v)) } }
+    let done = std.tasks.par_map_dynamic(work.view_of(), 1, |w| {
+        let (m, v) = w
+        let g = f
+        g.first = 0.0
+        let (bad, slow): (f32, f32) = (0.0, 0.0)
+        for seat in [0u32, 1] {
+            let x = g.player([Note { at: 0.1, midi: m, long: 1.3, v }], seat, 2, false, 72000)
+            let c = comb_of(x, frame(0.5), frame(1.2), m)
+            let over: f32 = 0.0
+            for h in 1..6u64 { over = std.num.max(over, c.level[h] - c.level[0] + 8.6858896 * std.f32.ln(h.to_f32() + 1.0)) }
+            if over > 5.0 { bad += 1.0 }
+            slow += listen(x, 0, x.len(), m, 1.3).rise * 500.0
+        }
+        (bad, slow)
+    })
+    (work, done)
+}
+
+/// What a struck thing is made of: its strongest notes, how loud each is, and how long it would take to fall by 60 dB,
+/// judged from its first moments and again from its later ones.
+fn tones_of(x: Vec<f32>, low: f32, high: f32, many: u64, early: f32, late: f32) -> Vec<(f32, f32, f32, f32)> {
+    let top: f32 = 0.0
+    let at: u64 = 0
+    for i in 0..x.len() { if std.f32.abs(x[i]) > top { top = std.f32.abs(x[i]) } }
+    while at < x.len() && std.f32.abs(x[at]) < top * 0.1 { at += 1 }
+    let n: u64 = 32768
+    let (re, im): (Vec<f32>, Vec<f32>) = (Vec.filled(n, 0.0), Vec.filled(n, 0.0))
+    for i in 0..n { let k = at + 1200 + i; if k < x.len() { re[i] = x[k] * (0.5 - 0.5 * std.f32.cos(TAU * i.to_f32() / n.to_f32())) } }
+    audio.fft_radix2_inplace(mut re, mut im, n)
+    let e: Vec<f32> = []
+    for k in 0..(n / 2) { e.push(re[k] * re[k] + im[k] * im[k]) }
+    let out: Vec<(f32, f32, f32, f32)> = []
+    for _ in 0..many {
+        let best: u64 = 0
+        for k in (low * n.to_f32() / RATE).to_u64()..std.num.min((high * n.to_f32() / RATE).to_u64(), n / 2) { if best == 0 || e[k] > e[best] { best = k } }
+        let f = best.to_f32() * RATE / n.to_f32()
+        let level = db(e[best])
+        let wide = std.num.max((f * 0.045 * n.to_f32() / RATE).to_u64(), 4)
+        for k in (best - std.num.min(best, wide))..(best + wide) { if k < e.len() { e[k] = 0.0 } }
+        // its loudness over time, through a narrow gate
+        let track: Vec<f32> = []
+        let hop: u64 = 1200
+        let long: u64 = 7200
+        let k = at + 600
+        while k + long < x.len() && track.len() < 160 {
+            let (c, s): (f32, f32) = (0.0, 0.0)
+            for i in 0..long { let w = 0.5 - 0.5 * std.f32.cos(TAU * i.to_f32() / long.to_f32()); let ph = TAU * (f * i.to_f32() / RATE); c += x[k + i] * w * std.f32.cos(ph); s += x[k + i] * w * std.f32.sin(ph) }
+            track.push(db(c * c + s * s)); k += hop
+        }
+        out.push((f, level, falls(track, 0.0, early), falls(track, early, late)))
+    }
+    out
+}
+/// The straight line through a stretch of a track with 40 steps a second, as seconds for 60 dB.
+fn falls(track: Vec<f32>, from: f32, to: f32) -> f32 {
+    let (sx, sy, sxx, sxy, c): (f32, f32, f32, f32, f32) = (0.0, 0.0, 0.0, 0.0, 0.0)
+    for i in (from * 40.0).to_u64()..std.num.min((to * 40.0).to_u64(), track.len()) { if track[i] < track[0] - 55.0 { break }; let u = i.to_f32() * 0.025; sx += u; sy += track[i]; sxx += u * u; sxy += u * track[i]; c += 1.0 }
+    if c < 4.0 { return 0.0 }
+    let slope = (c * sxy - sx * sy) / (c * sxx - sx * sx)
+    if slope < -0.5 { -60.0 / slope } else { 99.0 }
+}
+fn say_tones(name: str, x: Vec<f32>, low: f32, high: f32, many: u64, early: f32, late: f32) -> str {
+    let t = tones_of(x, low, high, many, early, late)
+    let line = "${name}: ${tenth(t[0].0)} Hz"
+    let by = t.clone(); by.sort_by(|a, b| if a.0 < b.0 { std.Ordering.Less } else { std.Ordering.Greater })
+    for (f, l, a, b) in by { line = "${line} | x${(f / by[0].0 * 100.0).to_i32().to_f32() / 100.0} ${(l - t[0].1).to_i32()}dB ${tenth(a)}s ${tenth(b)}s" }
+    line
+}
+/// `orchestra struck timpani|piano`
+fn struck_(who: str) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
+    let dir = std.os.env("REAL") ?? "real"
+    let path = if who == "timpani" { "Percussion_Timpani_" } else { "Keys_Upright_Nr1_UR1" }
+    let names: Vec<str> = []
+    for e in std.sys.Fs.list(dir) catch { _ => { return } } { if e.name.starts_with(path) { names.push(e.name.clone()) } }
+    names.sort()
+    let none = ready(who, [])
+    let lines = std.tasks.par_map_dynamic(names.view_of(), 1, |n| {
+        let x = load("${dir}/${n}")
+        if who == "timpani" { return say_tones(n, x, 60.0, 900.0, 9, 0.5, 1.6) }
+        let m = named(n)
+        let line = say_tones(n, x, hz(m) * 0.7, hz(m) * 9.5, 8, 0.5, 2.5)
+        let y = ours_of(who, "hit", m, if n.contains("_pp_") { 0.2 } else if n.contains("_mf_") { 0.5 } else { 0.85 }, 4.0, 1, none, true)
+        "${line}\n   ours ${m} ${say_tones("", y, hz(m) * 0.7, hz(m) * 9.5, 8, 0.5, 2.5)}"
+    })
+    for l in lines { std.sys.Stdio.eprintln(l) }
+    if who == "timpani" { for m in [41.0f32, 45.0, 48.0, 52.0] { for v in [0.35f32, 0.85] { std.sys.Stdio.eprintln(say_tones("ours ${m} ${v}", ours_of(who, "hit", m, v, 3.0, 1, none, true), 60.0, 900.0, 9, 0.5, 1.6)) } } }
+}

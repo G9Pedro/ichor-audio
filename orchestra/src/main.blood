@@ -21,30 +21,64 @@ pub fn serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdi
         let (before, after) = place.listen(mut jobs, s.setting.together).compared()
         return say(before.against(after))
     }
+    if what == "partials" { partials(args.get_cloned(1) ?? "violin", args.get_cloned(2) ?? "long", (args.get_cloned(3) ?? "") == "room", args); return 0 }
+    if what == "echoes" { echoes(args.get_cloned(1) ?? "trumpet"); return 0 }
+    if what == "regime" { regime(args.get_cloned(1) ?? "violin", args); return 0 }
+    if what == "begins" { begins(args.get_cloned(1) ?? "cello", (args.get_cloned(2) ?? "") == "each", args); return 0 }
+    if what == "wood" { answers_of(args.get_cloned(1) ?? "cello", args); return 0 }
+    if what == "evenly" { evenly(args.get_cloned(1) ?? "cello", args); return 0 }
+    if what == "settles" { settles(args.get_cloned(1) ?? "clarinet"); return 0 }
+    if what == "speaks" { speaks(args.get_cloned(1) ?? "clarinet", num(args.get_cloned(2) ?? "0"), (args.get_cloned(3) ?? "") == "known"); return 0 }
+    if what == "hear" { hear(args.get_cloned(1) ?? "flute"); return 0 }
+    if what == "fair" { fair(args.get_cloned(1) ?? "flute"); return 0 }
+    if what == "fronts" { fronts(args.get_cloned(1) ?? "trombone"); return 0 }
+    if what == "trace" { trace(args.get_cloned(1) ?? "flute", num(args.get_cloned(2) ?? "60"), num(args.get_cloned(3) ?? "0.5"), num(args.get_cloned(4) ?? "0")); return 0 }
+    if what == "struck" { struck_(args.get_cloned(1) ?? "timpani"); return 0 }
+    if what == "dry" {
+        // the bare string or tube, before any body, each harmonic against 1/n
+        let who = args.get_cloned(1) ?? "violin"
+        let m = num(args.get_cloned(2) ?? "69")
+        let me = ready(who, [m])
+        for v in [0.2f32, 0.35, 0.5, 0.75, 0.9] {
+            let r = Row.new(2.0)
+            r.play(who, "long", [Note { at: 0.1, midi: m, long: 1.4, v, shake: 0.0 }], 1, me)
+            let y: Vec<f32> = []
+            for i in 0..r.a.len() { y.push(r.a[i] + r.b[i]) }
+            let c = comb_of(y, frame(0.6), frame(1.3), m)
+            let line = "v ${v}:"
+            for h in 0..16u64 { line = "${line} ${if c.level[h] < -900.0 { "-999" } else { tenth(c.level[h] - c.level[0] + 8.6858896 * std.f32.ln(h.to_f32() + 1.0)) }}" }
+            std.sys.Stdio.eprintln(line)
+        }
+        return 0
+    }
     if what == "tone" { return tone_text(std.sys.Fs.read_text(args.get_cloned(1) ?? "") catch { _ => { std.sys.Stdio.eprintln("orchestra tone SCORE.notes"); return 1 } }) }
     if what == "clap" { return hall_desk(["measure", args.get_cloned(1) ?? "HALL"]) }
     if what == "hall" { return hall_desk([args[i].clone() for i in 1..args.len()]) }
     if what == "weigh" {
         // how strong one player is at each loudness, against what a real one gives at forte
-        let all: Vec<(str, str, f32, f32)> = [("violin", "long", 74.0, 89.0), ("violin", "short", 74.0, 89.0), ("violin", "pluck", 69.0, 80.0), ("viola", "long", 64.0, 87.0), ("viola", "short", 64.0, 87.0), ("viola", "pluck", 60.0, 80.0), ("cello", "long", 53.0, 90.0), ("cello", "short", 53.0, 90.0), ("cello", "pluck", 48.0, 83.0), ("bass", "long", 40.0, 92.0), ("bass", "short", 40.0, 92.0), ("bass", "pluck", 36.0, 86.0), ("horn", "long", 60.0, 100.0), ("trumpet", "long", 70.0, 101.0), ("trombone", "long", 55.0, 101.0), ("tuba", "long", 41.0, 102.0), ("piano", "hit", 60.0, 95.0), ("piano", "felt", 60.0, 84.0), ("harp", "pluck", 62.0, 87.0), ("marimba", "hit", 62.0, 91.0), ("timpani", "hit", 45.0, 104.0), ("bassdrum", "hit", 36.0, 102.0), ("snare", "hit", 38.0, 99.0), ("cymbals", "hit", 49.0, 100.0), ("tambourine", "hit", 54.0, 92.0), ("woodblock", "hit", 76.0, 93.0)]
+        // (clarinet, oboe and bassoon stand 2 to 11 dB above life: the songs were balanced that way)
+        let all: Vec<(str, str, f32, f32)> = [("violin", "long", 74.0, 89.0), ("violin", "short", 74.0, 89.0), ("violin", "pluck", 69.0, 80.0), ("viola", "long", 64.0, 87.0), ("viola", "short", 64.0, 87.0), ("viola", "pluck", 60.0, 80.0), ("cello", "long", 53.0, 90.0), ("cello", "short", 53.0, 90.0), ("cello", "pluck", 48.0, 83.0), ("bass", "long", 40.0, 92.0), ("bass", "short", 40.0, 92.0), ("bass", "pluck", 36.0, 86.0), ("horn", "long", 60.0, 100.0), ("trumpet", "long", 70.0, 101.0), ("trombone", "long", 55.0, 101.0), ("tuba", "long", 41.0, 102.0), ("clarinet", "long", 60.0, 99.6), ("oboe", "long", 65.0, 102.5), ("bassoon", "long", 48.0, 95.5), ("flute", "long", 72.0, 90.6), ("piano", "hit", 60.0, 95.0), ("piano", "felt", 60.0, 84.0), ("harp", "pluck", 62.0, 87.0), ("marimba", "hit", 62.0, 91.0), ("timpani", "hit", 45.0, 104.0), ("bassdrum", "hit", 36.0, 102.0), ("snare", "hit", 38.0, 99.0), ("cymbals", "hit", 49.0, 100.0), ("tambourine", "hit", 54.0, 92.0), ("woodblock", "hit", 76.0, 93.0)]
         let known: Vec<(str, str, f32, f32, Player)> = []
         for (w, h, m, l) in all { known.push((w.clone(), h.clone(), m, l, ready(w, [m, m + 5.0]))) }
         let lines = std.tasks.par_map_dynamic(known.view_of(), 1, |x| {
             let (w, h, m, want, me) = x
             let levels: Vec<f32> = []
+            // a wooden box favours some notes, so bowed instruments are asked all the way up
+            let asked: Vec<f32> = [m, m + 5.0]
+            if is_fiddle(w) { asked = []; for i in 0..8u32 { asked.push(fiddle(w).low + 2.0 + 4.0 * i.to_f32()) } }
             for v in [0.15f32, 0.3, 0.5, 0.7, 0.9] {
                 let sum: f32 = 0.0
-                for up in [0.0f32, 5.0] {
+                for note in asked {
                     let r = Row.new(2.4)
                     let long: f32 = if h == "short" { 0.14 } else { 1.2 }
-                    r.play(w, h, [Note { at: 0.1, midi: m + up, long, v }], 1, me)
+                    r.play(w, h, [Note { at: 0.1, midi: note, long, v }], 1, me)
                     r.box(w)
                     let y: Vec<f32> = []
                     for i in 0..r.a.len() { y.push(r.a[i] + r.b[i]) }
                     let top: f32 = 0.0
                     // the strongest quarter of a second, which is what one hears as its loudness
                     for k in 0..40u64 { top = std.num.max(top, power(y, 2400 + k * 2400, if h == "long" { 12000 } else { 6000 })) }
-                    sum += 0.5 * db(top)
+                    sum += db(top) / asked.len().to_f32()
                 }
                 levels.push(sum)
             }
@@ -53,21 +87,6 @@ pub fn serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdi
             line
         })
         for l in lines { std.sys.Stdio.eprintln(l) }
-        return 0
-    }
-    if what == "trace" {
-        // one note, watched every fortieth of a second: pitch in cents, loudness in decibels
-        let who = args.get_cloned(1) ?? "horn"
-        let known = ready(who, [num(args.get_cloned(2) ?? "60")])
-        for v in [0.2f32, 0.5, 0.9] {
-            let r = Row.new(3.0)
-            r.play(who, "long", [Note { at: 0.1, midi: num(args.get_cloned(2) ?? "60"), long: 1.6, v }], 1, known)
-            let x: Vec<f32> = []
-            for i in 0..r.a.len() { x.push(r.a[i] + r.b[i]) }
-            let line = "v ${v}:"
-            for k in 0..68u64 { let f = hz(num(args.get_cloned(2) ?? "60")); let (l2, g2) = wave(x, 4800 + k * 1200, f); line = "${line} ${if g2 > 0.3 { (1731.234 * std.f32.ln(RATE / l2 / f)).to_i32() } else { 999 }}/${db(power(x, 4800 + k * 1200, 1200)).to_i32()}" }
-            std.sys.Stdio.eprintln(line)
-        }
         return 0
     }
     if what == "scan" {

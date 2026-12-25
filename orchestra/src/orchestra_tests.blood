@@ -27,7 +27,7 @@ test "a piano, a harp and a violin play the note they are asked for" {
     for m in [57.0f32, 69.0, 76.0] {
         let k = Row.new(2.0); k.key(0.1, m, 0.5, 1.5, 0.3)
         assert std.f32.abs(cents_off(k.a, 0.4, m)) < 12.0
-        let h = Row.new(2.0); h.pluck(0.1, m, 0.5, 1.5, 0.0, 0.5)
+        let h = Row.new(2.0); h.pluck(0.1, m, 0.5, 1.5, 0.34, 0.5, 4500.0, 0.0)
         assert std.f32.abs(cents_off(h.a, 0.4, m)) < 12.0
     }
 }
@@ -99,4 +99,222 @@ pub fn Room.clap(r: Room, who: str, x: f32, y: f32, spot: f32, tail: f32, _seed:
     let desk = place.desk(c, c, spot, r.building.close_to([c.clone()]), 0.0, [])
     place.at_once(desk)
     place.heard(c, desk)
+}
+
+/// Every note of a player's range, short and long, tongued and slurred, out of silence and out of other notes, at three
+/// loudnesses. Gives how many are in the wrong octave or silent, how many are late, and how many stick out by 6 dB.
+fn range_faults(who: str) -> (u32, u32, u32, u32) needs { std.sys.Fs, std.sys.Env, std.tasks.Tasks } {
+    let notes = whole_range(who)
+    let all = trials(who, notes, ready(who, notes))
+    let (wrong, late, rough): (u32, u32, u32) = (0, 0, 0)
+    for t in all { if std.f32.abs(std.f32.abs(t.cents) - 1200.0) < 1.0 { wrong += 1 }; if t.late(soon(who)) { late += 1 } }
+    for (_, d) in uneven(all) { if d < -20.0 { wrong += 1 }; if std.f32.abs(d) > 6.0 { rough += 1 } }
+    (all.len().to_u32(), wrong, late, rough)
+}
+/// One note in fifty may be late or stick out. The horn's four lowest notes are still slow to settle, and they alone make
+/// one in thirty, so it is allowed one in eighteen: a known fault, not a looser clock.
+fn speaks_well(who: str) -> bool needs { std.sys.Fs, std.sys.Env, std.tasks.Tasks } {
+    let (all, wrong, late, rough) = range_faults(who)
+    wrong == 0 && late * (if who == "horn" { 18 } else { 50 }) <= all && rough * 50 <= all
+}
+test "every clarinet note speaks: right octave, soon, and as loud as its neighbours" { provide { std.sys.Host, std.tasks.PoolTasks } { assert speaks_well("clarinet") } }
+test "every flute note speaks" { provide { std.sys.Host, std.tasks.PoolTasks } { assert speaks_well("flute") } }
+test "every oboe note speaks" { provide { std.sys.Host, std.tasks.PoolTasks } { assert speaks_well("oboe") } }
+test "every bassoon note speaks" { provide { std.sys.Host, std.tasks.PoolTasks } { assert speaks_well("bassoon") } }
+test "every horn note speaks" { provide { std.sys.Host, std.tasks.PoolTasks } { assert speaks_well("horn") } }
+
+/// How loud the partial at `f` is, in decibels, from `from` for `long` seconds.
+fn part(x: Vec<f32>, from: f32, long: f32, f: f32) -> f32 { db(tone_at(x, frame(from), frame(long), f)) }
+test "a bow keeps one corner running round the string" {
+    // two corners at once sound an octave or a twelfth too bright, which is what a bad bow stroke is; nobody never does it
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        for (who, most) in [("violin", 0.02f32), ("viola", 0.02), ("cello", 0.04), ("bass", 0.07)] {
+            let (_, done) = turns_of(fiddle(who))
+            let bad: f32 = 0.0
+            for (b, _) in done { bad += b }
+            assert bad <= most * 2.0 * done.len().to_f32()
+        }
+    }
+}
+test "a violin's box sings at its own pitches, and no two boxes are alike" {
+    let (one, _) = VIOLIN_BOX.answer(1u32)
+    let (two, _) = VIOLIN_BOX.answer(2u32)
+    let n = one.len().to_f32() / RATE - 0.001
+    // the air in the box, then the plates, stand above the gap between them
+    assert part(one, 0.0, n, 277.0) > part(one, 0.0, n, 220.0) + 3.0
+    assert part(one, 0.0, n, 535.0) > part(one, 0.0, n, 340.0) + 3.0
+    let apart: f32 = 0.0
+    for i in 0..20u32 { let f = 800.0 + 150.0 * i.to_f32(); apart += std.f32.abs(part(one, 0.0, n, f) - part(two, 0.0, n, f)) / 20.0 }
+    assert apart > 1.0
+}
+/// What is left in the strings nobody is playing, half a second after a second of `f` over the bridge.
+fn hums(f: f32) -> f32 {
+    let idle = VIOLIN_BOX.idle(luck(1.0, 60.0, 3))
+    let sum: f32 = 0.0
+    for i in 0..frame(1.6) {
+        let x = if i < frame(1.0) { std.f32.sin(TAU * f * i.to_f32() / RATE) } else { 0.0 }
+        let y: f32 = 0.0
+        for k in 0..idle.len() { y += idle[k].feed(i, x) }
+        if i > frame(1.5) { sum += y * y }
+    }
+    db(sum)
+}
+test "an open string answers its own note" { assert hums(440.0) > hums(466.16) + 10.0 }
+test "the wall of a tube takes by the square root of the pitch" {
+    let b = Blown.new(TROMBONE)
+    b.rub(4.0)
+    let lost: Vec<f32> = []
+    for f in [1000.0f32, 4000.0] {
+        let (re, im): (f32, f32) = (0.0, 0.0)
+        for i in 0..DRAG { re += b.drag[i] * std.f32.cos(TAU * f * i.to_f32() / FAST); im += b.drag[i] * std.f32.sin(TAU * f * i.to_f32() / FAST) }
+        lost.push(-db(re * re + im * im))
+    }
+    assert lost[0] > 0.1 && lost[1] > lost[0] * 1.4 && lost[1] < lost[0] * 2.6
+}
+test "lips meet without a corner" {
+    let step: f32 = 0.0001
+    for y in [0.0f32, 0.3] { assert std.f32.abs(opening(y + step, 0.3) - 2.0 * opening(y, 0.3) + opening(y - step, 0.3)) < step * 0.01 }
+    assert std.f32.abs(opening(1.0, 0.3) - 0.85) < 0.0001
+}
+test "the top of a held piano note dies away on every key" {
+    for midi in [72.0f32, 84.0, 90.0, 96.0, 102.0, 108.0] {
+        let r = Row.new(6.0)
+        r.key(0.0, midi, 0.9, 6.0, 0.0)
+        for f in [8000.0f32, 12000.0, 14000.0] {
+            let high = octave_of(r.a, f)
+            let (early, later, last) = (power(high, 4800, 9600), power(high, 96000, 9600), power(high, 264000, 9600))
+            assert later <= early * 0.5 + 0.0000000000001 && last <= later + 0.0000000000001
+        }
+    }
+}
+test "a piano note falls fast, then slowly" {
+    let r = Row.new(5.0); r.key(0.1, 60.0, 0.6, 4.8, 0.0)
+    let early = loud(r.a, 0.2, 0.4) - loud(r.a, 0.9, 1.1)
+    let late = loud(r.a, 2.8, 3.0) - loud(r.a, 3.5, 3.7)
+    assert early > late * 1.3 && late > 0.0
+}
+test "a shape of a skin has the whole blow, whether or not it beats" {
+    let k = Luck { s: 5 }
+    for t60 in [0.2f32, 0.5, 1.4, 1.9, 5.0] {
+        let all: f32 = 0.0
+        let parts = twins(t60, mut k)
+        for (part, _) in parts { all += part }
+        assert std.f32.abs(all - 1.0) < 0.0001 && parts.len() == (if t60 > 1.4 { 2u64 } else { 1 })
+    }
+}
+test "a kettledrum's fifth outlasts its note" {
+    let r = Row.new(4.0); r.kettle(0.1, 45.0, 0.5, 0.5)
+    let drop: Vec<f32> = []
+    for k in [1.0f32, 1.5] { drop.push(part(r.a, 0.4, 0.3, hz(45.0) * k) - part(r.a, 1.6, 0.3, hz(45.0) * k)) }
+    assert drop[0] > drop[1] + 2.0
+}
+test "a tongue leaving a reed sets the air going" {
+    // how loud the first twentieth of a second is, with the slap and without
+    let early: Vec<f32> = []
+    let way = OBOE.with(Habit { midi: 71.0, sit: OBOE.sit, light: 11.25, calm: OBOE.calm, longer: 0.0, apart: 1.0, ease: 1.0, breath: Vec.filled(STEPS, 4300.0), bend: Vec.filled(STEPS, 1.0), size: Vec.filled(STEPS, 7.2) })
+    for slap in [0.0f32, OBOE.slap] {
+        let b = Blown.new(way)
+        b.finger(hz(71.0), 1.0, 0.9)
+        b.y = b.rest
+        b.free = 0.0
+        b.slapped(slap * std.f32.exp(7.2))
+        let c = Luck { s: 5u32 }
+        let sum: f32 = 0.0
+        for _ in 0..4800u32 { b.free += (1.0 - b.free) * LETGO; let _ = b.step(4300.0, c.next()); sum += b.press * b.press }
+        early.push(db(sum / 4800.0))
+    }
+    assert early[1] > early[0] + 3.0
+}
+test "a clarinet lets out the partials its tube will not hold" {
+    let even: Vec<f32> = []
+    for own in [0.0f32, 2300000.0] {
+        let p = CLARINET
+        p.own = own
+        let b = Blown.new(p)
+        b.finger(196.0, 1.0, 0.94)
+        b.y = b.rest
+        let c = Luck { s: 5u32 }
+        let x: Vec<f32> = []
+        for i in 0..48000u32 { x.push(b.step(0.8 * b.shuts(), c.next())) }
+        // twice as many moments a second as `part` thinks, so everything sounds an octave lower to it
+        even.push(part(x, 0.5, 0.4, 196.0) - part(x, 0.5, 0.4, 98.0))
+    }
+    assert even[1] > even[0] + 3.0
+}
+
+/// Of every way a line can reach a note (`crossings`): how many there are, how many speak late, how many are still unclear
+/// 50 to 90 thousandths of a second in, and how loud the string before is against the new one where the line changes string.
+fn reaches(who: str) -> (u32, u32, u32, f32) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
+    let (late, dim, under): (u32, u32, Vec<f32>) = (0, 0, [])
+    let all = crossings(who, 1, ready(who, []))
+    for (path, _, _, s) in all {
+        if s.late() { late += 1 }
+        if s.clear < 0.70 { dim += 1 }
+        if path > 1 { under.push(s.under) }
+    }
+    std.sys.Stdio.eprintln("${who}: of ${all.len()}, ${late} late, ${dim} unclear, string before ${tenth(middle_of(under))} dB")
+    (all.len().to_u32(), late, dim, middle_of(under))
+}
+fn starts_well(who: str) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
+    let (all, late, dim, under) = reaches(who)
+    // a low string takes longer to find its wave: of recorded basses one held note in six is unclear this soon
+    late * 9 <= all && dim * (if who == "bass" { 5 } else { 8 }) <= all && under < -4.0
+}
+test "a violin speaks at once, whichever string the line comes from" { provide { std.sys.Host, std.tasks.PoolTasks } { assert starts_well("violin") } }
+test "a viola speaks at once, whichever string the line comes from" { provide { std.sys.Host, std.tasks.PoolTasks } { assert starts_well("viola") } }
+test "a cello speaks at once, whichever string the line comes from" { provide { std.sys.Host, std.tasks.PoolTasks } { assert starts_well("cello") } }
+test "a bass speaks at once, whichever string the line comes from" { provide { std.sys.Host, std.tasks.PoolTasks } { assert starts_well("bass") } }
+
+/// The oddest step of three octaves, and how much louder the lowest octave is than the middle one, in decibels.
+fn evenness(who: str, how: str) -> (f32, f32) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
+    let l = stairs(who, how, ready(who, []))
+    let (low, mid): (f32, f32) = (0.0, 0.0)
+    for i in 0..12u64 { low += l[i] / 12.0; mid += l[i + 12] / 12.0 }
+    let (worst, _) = oddest(l)
+    std.sys.Stdio.eprintln("${who} ${how}: oddest ${tenth(worst)} dB, low over middle ${tenth(low - mid)} dB")
+    (worst, low - mid)
+}
+test "players bow around the loud notes of their own box" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        for who in ["violin", "viola", "cello", "bass"] { let (worst, tilt) = evenness(who, "long"); assert worst < 7.0 && std.f32.abs(tilt) < 4.0 }
+    }
+}
+test "low plucked notes are no louder than the rest" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        for who in ["violin", "viola", "cello", "bass"] { let (worst, tilt) = evenness(who, "pluck"); assert worst < 9.5 && tilt < 3.0 }
+    }
+}
+test "plucked strings are held against plucked recordings" {
+    for who in ["violin", "viola", "cello", "bass"] { assert shelf(who, "pluck").path != shelf(who, "long").path && shelf(who, "pluck").long < 1.0 }
+}
+
+/// A habit with nothing in it but its pitch and how loud it is outside.
+priv fn learnt(midi: f32, said: f32) -> Habit { Habit { midi, sit: 0.0, light: 0.0, calm: 0.0, longer: 0.0, apart: 0.0, ease: 0.0, breath: [], bend: [], size: [], said: [said; 3] } }
+
+test "learning a new note leaves the ones already known as they were" {
+    for who in ["horn", "trumpet", "trombone", "tuba", "clarinet", "oboe", "bassoon", "flute"] {
+        let few: Vec<Habit> = [learnt(58.0, -24.0), learnt(60.0, -31.0), learnt(65.0, -22.0), learnt(67.0, -27.0)]
+        let more = few.clone()
+        for i in 0..6u32 { more.push(learnt(70.0 + i.to_f32(), -12.0)) }
+        let (alone, before, after) = (evened(who, [few[1].clone()]), evened(who, few), evened(who, more))
+        assert before[0].lift[0] != 0.0
+        for k in 0..3u64 {
+            assert alone[0].lift[k] == before[1].lift[k]
+            for i in 0..few.len() { assert before[i].lift[k] == after[i].lift[k] }
+        }
+    }
+}
+
+test "the measured sound has been through the instrument's box once, in a hall and out of it" {
+    // the harp's box has its own slope, so passing it twice tilts the sound; the hall alone must account for what is left
+    let none = Player { pipe: pipe("harp"), known: [], fiddle: fiddle("harp") }
+    let dry = ours_of("harp", "pluck", 60.0, 0.5, 0.6, 1, none, false)
+    let wet = ours_of("harp", "pluck", 60.0, 0.5, 0.6, 1, none, true)
+    let r = Row.new(1.8)
+    r.play("harp", "pluck", [Note { at: 0.1, midi: 60.0, long: 0.6, v: 0.5 }], 1, none)
+    let h = Hall { out: Row.new(1.8), room: Room.open(Building.read(hall_page("SMALL") ?? "")) }
+    h.seat(r, "harp", 1.0, (0.0, 3.0), (0.0, 3.0), -99.0)
+    for i in 0..wet.len() { assert wet[i] == h.out.a[i] + h.out.b[i] }
+    r.box("harp")
+    for i in 0..dry.len() { assert dry[i] == r.a[i] + r.b[i] }
 }

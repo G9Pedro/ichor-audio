@@ -6,3 +6,10 @@ mix violas 1
 ride 0 0
 ride 123.5 0
 ride 128.2 -26
+mix tuba.tuba 2.5
+mix side.snare 2.5
+mix basses.bass -4.5
+mix cellos.cello -4
+mix trump.trumpet -2.5
+mix kettle.timpani.roll -2
+mix basses.bass.pluck 4.5

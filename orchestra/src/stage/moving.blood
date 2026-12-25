@@ -39,7 +39,7 @@ pub fn Room.loosened(mut r: Room, jobs: Vec<Job>, much: f32) -> Vec<Sway> needs 
     if much <= 0.0 || r.part == .Tail { return out }
     let some: Vec<(u64, u64, u64)> = []
     for j in jobs {
-        let (turn, lift) = range_of(j.who)
+        let (turn, lift) = looseness(j.who)
         if j.seats > FEW || lift == 0.0 || (for w in out { if w.desk == j.desk { break true } } else { false }) { continue }
         // as many steps to each side as the way is long
         let far = ARM * std.f32.sqrt(turn * turn + lift * lift) * much * PI / 180.0
@@ -56,14 +56,14 @@ pub fn Room.loosened(mut r: Room, jobs: Vec<Job>, much: f32) -> Vec<Sway> needs 
     out
 }
 /// How far somebody turns and lifts.
-priv fn range_of(who: str) -> (f32, f32) { for (w, turn, lift) in LOOSE { if w == who { return (turn, lift) } }; (0.0, 0.0) }
+priv fn looseness(who: str) -> (f32, f32) { for (w, turn, lift) in LOOSE { if w == who { return (turn, lift) } }; (0.0, 0.0) }
 
 /// What the answer to a desk has more, or less, when both players have moved `far` of the way.
 priv fn Room.change(r: Room, d: Desk, far: f32) -> (Vec<f32>, Vec<f32>, u64) {
     let sides: Vec<(Vec<f32>, Vec<f32>)> = []
     for side in 0..2u64 {
         let still = if side == 0 { d.one.source() } else { d.two.source() }
-        let (turn, lift) = range_of(d.one.who)
+        let (turn, lift) = looseness(d.one.who)
         let ((left, right), (a, b)) = (r.nearly(still.swayed(turn * far, lift * far), d), r.nearly(still, d))
         for i in 0..std.num.min(left.len(), a.len()) { left[i] -= a[i]; right[i] -= b[i] }
         sides.push(folded(r.voice(d, side), left, right))
