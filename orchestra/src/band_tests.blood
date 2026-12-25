@@ -118,3 +118,12 @@ test "a long part sounds the same as its pieces" {
         assert strong(all, 7.0, 7.9) > -90.0 && strong(all, 1.0, 1.9) - strong(all, 7.0, 7.9) < 1.5 && strong(all, 7.0, 7.9) - strong(all, 1.0, 1.9) < 1.5
     }
 }
+
+test "a crowd that claps stands on both sides, however many it is" {
+    for count in 2..16u32 {
+        let r = Row.new(0.5)
+        r.claps(0.1, 0.8, count, 0.011, CLAP)
+        let (left, right) = (power(r.a, 0, r.a.len()), power(r.b, 0, r.b.len()))
+        assert std.f32.abs(tens(left / right)) < 5.0
+    }
+}

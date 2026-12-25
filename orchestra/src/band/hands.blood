@@ -43,7 +43,7 @@ pub fn Row.claps(mut t: Row, at: f32, v: f32, count: u32, loose: f32, p: Palms) 
     let k = luck(at, count.to_f32(), 68)
     for i in 0..count {
         let late = loose * 0.6 * (k.next() + k.next())
-        let side = if count < 2 { 0.5 } else { 0.08 + 0.84 * ((i * 7) % count).to_f32() / (count - 1).to_f32() }
+        let side = if count < 2 { 0.5 } else { 0.08 + 0.84 * i.to_f32() / (count - 1).to_f32() }
         t.palms(std.num.max(at + late, 0.0), v * (0.75 + 0.25 * k.next()) / std.f32.sqrt(count.to_f32()) * 1.4, p, 3u32 + i, side)
     }
 }
