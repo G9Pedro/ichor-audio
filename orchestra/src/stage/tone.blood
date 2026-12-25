@@ -18,7 +18,7 @@ namespace orchestra
 /// What `tone` can move, for one part. `microphone` 0 is where it usually hangs; `near` is how far
 /// its fader goes up: 1 is as loud as the main ones, 2 is louder.
 @derive(Copy)
-priv struct Causes { face: f32, back: f32, microphone: f32, near: f32, presence: f32, bow: f32 }
+priv struct Causes { priv face: f32, priv back: f32, priv microphone: f32, priv near: f32, priv presence: f32, priv bow: f32 }
 
 /// The five causes by name, with what is possible for each.
 priv const CAUSES: [(str, f32, f32, str); 5] = [
@@ -166,11 +166,14 @@ pub fn Setting.untrue(s: Setting, b: Building, hears: Listen, parts: Vec<Part>) 
     for i in 0..parts.len() {
         for c in all[i].chairs {
             if !b.is_air(c.at) {
-                out.push("${parts[i].id} would stand in a wall or over the ceiling at ${tenth(c.at.x)} ${tenth(c.at.y)}, ${tenth(c.at.z)} high; move it or the wall"); break
+                out.push("${parts[i].id} would stand in a wall or over the ceiling at ${tenth(c.at.x)} ${tenth(c.at.y)}, ${tenth(c.at.z)} high; move it or the wall")
+                break
             }
         }
         // the walls alone are heard without a close microphone, see `Room.close`
-        if hears != .Reflections && hears != .Tail && !b.is_air(all[i].close) { out.push("the close microphone of ${parts[i].id} would hang in a wall or over the ceiling; put it nearer") }
+        if hears != .Reflections && hears != .Tail && !b.is_air(all[i].close) {
+            out.push("the close microphone of ${parts[i].id} would hang in a wall or over the ceiling; put it nearer")
+        }
     }
     out
 }

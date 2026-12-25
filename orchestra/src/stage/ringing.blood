@@ -13,7 +13,7 @@ namespace orchestra
 
 /// One shape of one string or skin: its pitch, how loud it answers a steady tone of that pitch, and how long it rings.
 @derive(Copy)
-priv struct Free { f: f32, gain: f32, long: f32 }
+priv struct Free { priv f: f32, priv gain: f32, priv long: f32 }
 
 /// The share of what a thing loses that goes into the air. Estimated from how fast it dies and how large its box is.
 priv const SENDS: [(str, f32); 8] = [
@@ -111,7 +111,9 @@ pub fn players_of(who: str, parts: Vec<Part>, cast: Vec<Cast>) -> u32 {
     for i in 0..parts.len() {
         if parts[i].who != who { continue }
         for c in cast[i].chairs {
-            if !(for (w, n) in seen { if w == c.who && n == c.number { break true } } else { false }) { seen.push((c.who.clone(), c.number)) }
+            if !(for (w, n) in seen { if w == c.who && n == c.number { break true } } else { false }) {
+                seen.push((c.who.clone(), c.number))
+            }
         }
     }
     seen.len().to_u32()

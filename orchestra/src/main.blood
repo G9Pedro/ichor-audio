@@ -3,13 +3,20 @@ namespace orchestra
 /// Does what the arguments ask and gives back the exit code.
 pub fn serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
     let what = args.get_cloned(0) ?? ""
-    if what == "match" { match_(args.get_cloned(1) ?? "horn", args.get_cloned(2) ?? "long", (args.get_cloned(3) ?? "") == "fit", args); return 0 }
+    if what == "match" {
+        match_(args.get_cloned(1) ?? "horn", args.get_cloned(2) ?? "long", (args.get_cloned(3) ?? "") == "fit", args)
+        return 0
+    }
     if what == "play" {
-        let text = std.sys.Fs.read_text(args.get_cloned(1) ?? "") catch { _ => { std.sys.Stdio.eprintln("orchestra play SCORE.notes OUT.wav"); return 1 } }
+        let text = std.sys.Fs.read_text(args.get_cloned(1) ?? "") catch {
+            _ => { std.sys.Stdio.eprintln("orchestra play SCORE.notes OUT.wav"); return 1 }
+        }
         return play_text(text, args.get_cloned(2) ?? "out.wav")
     }
     if what == "faults" {
-        let text = std.sys.Fs.read_text(args.get_cloned(1) ?? "") catch { _ => { std.sys.Stdio.eprintln("orchestra faults SCORE.notes"); return 1 } }
+        let text = std.sys.Fs.read_text(args.get_cloned(1) ?? "") catch {
+            _ => { std.sys.Stdio.eprintln("orchestra faults SCORE.notes"); return 1 }
+        }
         faults(read_score(text))
         return 0
     }
@@ -23,8 +30,14 @@ pub fn serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdi
     }
     if what == "band" { band_desk(args.get_cloned(1) ?? "kick", num(args.get_cloned(2) ?? "0").to_u32()); return 0 }
     if what == "trims" { trims_desk(); return 0 }
-    if what == "alloy" { alloy_desk(args.get_cloned(1) ?? "HAT", args.get_cloned(2) ?? "", args.get_cloned(3) ?? "", num(args.get_cloned(4) ?? "0.05")); return 0 }
-    if what == "partials" { partials(args.get_cloned(1) ?? "violin", args.get_cloned(2) ?? "long", (args.get_cloned(3) ?? "") == "room", args); return 0 }
+    if what == "alloy" {
+        alloy_desk(args.get_cloned(1) ?? "HAT", args.get_cloned(2) ?? "", args.get_cloned(3) ?? "", num(args.get_cloned(4) ?? "0.05"))
+        return 0
+    }
+    if what == "partials" {
+        partials(args.get_cloned(1) ?? "violin", args.get_cloned(2) ?? "long", (args.get_cloned(3) ?? "") == "room", args)
+        return 0
+    }
     if what == "sound" { return sound_desk([args[i].clone() for i in 1..args.len()]) }
     if what == "echoes" { echoes(args.get_cloned(1) ?? "trumpet"); return 0 }
     if what == "regime" { regime(args.get_cloned(1) ?? "violin", args); return 0 }
@@ -32,11 +45,19 @@ pub fn serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdi
     if what == "wood" { answers_of(args.get_cloned(1) ?? "cello", args); return 0 }
     if what == "evenly" { evenly(args.get_cloned(1) ?? "cello", args); return 0 }
     if what == "settles" { settles(args.get_cloned(1) ?? "clarinet"); return 0 }
-    if what == "speaks" { speaks(args.get_cloned(1) ?? "clarinet", num(args.get_cloned(2) ?? "0"), (args.get_cloned(3) ?? "") == "known"); return 0 }
+    if what == "speaks" {
+        speaks(args.get_cloned(1) ?? "clarinet", num(args.get_cloned(2) ?? "0"), (args.get_cloned(3) ?? "") == "known")
+        return 0
+    }
     if what == "hear" { hear(args.get_cloned(1) ?? "flute"); return 0 }
     if what == "fair" { fair(args.get_cloned(1) ?? "flute"); return 0 }
     if what == "fronts" { fronts(args.get_cloned(1) ?? "trombone"); return 0 }
-    if what == "trace" { trace(args.get_cloned(1) ?? "flute", num(args.get_cloned(2) ?? "60"), num(args.get_cloned(3) ?? "0.5"), num(args.get_cloned(4) ?? "0")); return 0 }
+    if what == "trace" {
+        trace(
+            args.get_cloned(1) ?? "flute", num(args.get_cloned(2) ?? "60"), num(args.get_cloned(3) ?? "0.5"), num(args.get_cloned(4) ?? "0")
+        )
+        return 0
+    }
     if what == "struck" { struck_(args.get_cloned(1) ?? "timpani"); return 0 }
     if what == "dry" {
         // the bare string or tube, before any body, each harmonic against 1/n
@@ -50,18 +71,32 @@ pub fn serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdi
             for i in 0..r.a.len() { y.push(r.a[i] + r.b[i]) }
             let c = comb_of(y, frame(0.6), frame(1.3), m)
             let line = "v ${v}:"
-            for h in 0..16u64 { line = "${line} ${if c.level[h] < -900.0 { "-999" } else { tenth(c.level[h] - c.level[0] + 8.6858896 * std.f32.ln(h.to_f32() + 1.0)) }}" }
+            for h in 0..16u64 {
+                line = "${line} ${if c.level[h] < -900.0 { "-999" } else { tenth(c.level[h] - c.level[0] + 8.6858896 * std.f32.ln(h.to_f32() + 1.0)) }}"
+            }
             std.sys.Stdio.eprintln(line)
         }
         return 0
     }
-    if what == "tone" { return tone_text(std.sys.Fs.read_text(args.get_cloned(1) ?? "") catch { _ => { std.sys.Stdio.eprintln("orchestra tone SCORE.notes"); return 1 } }) }
+    if what == "tone" {
+        return tone_text(std.sys.Fs.read_text(args.get_cloned(1) ?? "") catch { _ => { std.sys.Stdio.eprintln("orchestra tone SCORE.notes"); return 1 } })
+    }
     if what == "clap" { return hall_desk(["measure", args.get_cloned(1) ?? "HALL"]) }
     if what == "hall" { return hall_desk([args[i].clone() for i in 1..args.len()]) }
     if what == "weigh" {
         // how strong one player is at each loudness, against what a real one gives at forte
         // (clarinet, oboe and bassoon stand 2 to 11 dB above life: the songs were balanced that way)
-        let all: Vec<(str, str, f32, f32)> = [("violin", "long", 74.0, 89.0), ("violin", "short", 74.0, 89.0), ("violin", "pluck", 69.0, 80.0), ("viola", "long", 64.0, 87.0), ("viola", "short", 64.0, 87.0), ("viola", "pluck", 60.0, 80.0), ("cello", "long", 53.0, 90.0), ("cello", "short", 53.0, 90.0), ("cello", "pluck", 48.0, 83.0), ("bass", "long", 40.0, 92.0), ("bass", "short", 40.0, 92.0), ("bass", "pluck", 36.0, 86.0), ("horn", "long", 60.0, 100.0), ("trumpet", "long", 70.0, 101.0), ("trombone", "long", 55.0, 101.0), ("tuba", "long", 41.0, 102.0), ("clarinet", "long", 60.0, 99.6), ("oboe", "long", 65.0, 102.5), ("bassoon", "long", 48.0, 95.5), ("flute", "long", 72.0, 90.6), ("piano", "hit", 60.0, 95.0), ("piano", "felt", 60.0, 84.0), ("harp", "pluck", 62.0, 87.0), ("marimba", "hit", 62.0, 91.0), ("glock", "hit", 84.0, 84.0), ("timpani", "hit", 45.0, 104.0), ("bassdrum", "hit", 36.0, 102.0), ("snare", "hit", 38.0, 99.0), ("cymbals", "hit", 49.0, 100.0), ("tambourine", "hit", 54.0, 92.0), ("woodblock", "hit", 76.0, 93.0), ("sleigh", "hit", 83.0, 82.0)]
+        let all: Vec<(str, str, f32, f32)> = [
+            ("violin", "long", 74.0, 89.0), ("violin", "short", 74.0, 89.0), ("violin", "pluck", 69.0, 80.0), ("viola", "long", 64.0, 87.0),
+            ("viola", "short", 64.0, 87.0), ("viola", "pluck", 60.0, 80.0), ("cello", "long", 53.0, 90.0), ("cello", "short", 53.0, 90.0),
+            ("cello", "pluck", 48.0, 83.0), ("bass", "long", 40.0, 92.0), ("bass", "short", 40.0, 92.0), ("bass", "pluck", 36.0, 86.0),
+            ("horn", "long", 60.0, 100.0), ("trumpet", "long", 70.0, 101.0), ("trombone", "long", 55.0, 101.0),
+            ("tuba", "long", 41.0, 102.0), ("clarinet", "long", 60.0, 99.6), ("oboe", "long", 65.0, 102.5), ("bassoon", "long", 48.0, 95.5),
+            ("flute", "long", 72.0, 90.6), ("piano", "hit", 60.0, 95.0), ("piano", "felt", 60.0, 84.0), ("harp", "pluck", 62.0, 87.0),
+            ("marimba", "hit", 62.0, 91.0), ("glock", "hit", 84.0, 84.0), ("timpani", "hit", 45.0, 104.0), ("bassdrum", "hit", 36.0, 102.0),
+            ("snare", "hit", 38.0, 99.0), ("cymbals", "hit", 49.0, 100.0), ("tambourine", "hit", 54.0, 92.0),
+            ("woodblock", "hit", 76.0, 93.0), ("sleigh", "hit", 83.0, 82.0)
+        ]
         let known: Vec<(str, str, f32, f32, Player)> = []
         for (w, h, m, l) in all { known.push((w.clone(), h.clone(), m, l, ready(w, [m, m + 5.0]))) }
         let lines = std.tasks.par_map_dynamic(known.view_of(), 1, |x| {
@@ -97,7 +132,13 @@ pub fn serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdi
         // which lips let every note speak in tune from soft to loud?
         let who = args.get_cloned(1) ?? "horn"
         let p = pipe(who)
-        let lows: [f32; 7] = if who == "trumpet" { [55.0, 60.0, 65.0, 70.0, 75.0, 79.0, 82.0] } else if who == "tuba" { [29.0, 34.0, 38.0, 41.0, 45.0, 50.0, 55.0] } else { [38.0, 43.0, 48.0, 55.0, 60.0, 67.0, 74.0] }
+        let lows: [f32; 7] = if who == "trumpet" {
+            [55.0, 60.0, 65.0, 70.0, 75.0, 79.0, 82.0]
+        } else if who == "tuba" {
+            [29.0, 34.0, 38.0, 41.0, 45.0, 50.0, 55.0]
+        } else {
+            [38.0, 43.0, 48.0, 55.0, 60.0, 67.0, 74.0]
+        }
         for light in [0.25f32, 0.5, 1.0, 1.6] { for sit in [0.76f32, 0.81, 0.86] { for calm in [5.0f32, 8.0] {
             let line = "light x${light} sit ${sit} calm ${calm}: "
             for m in lows {
@@ -120,7 +161,19 @@ pub fn serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdi
     if what == "hum" {
         let who = args.get_cloned(1) ?? "horn"
         let p = pipe(who)
-        let lows: [f32; 6] = if who == "trumpet" { [55.0, 60.0, 65.0, 70.0, 75.0, 82.0] } else if who == "tuba" { [29.0, 34.0, 39.0, 43.0, 48.0, 55.0] } else if who == "flute" { [62.0, 67.0, 72.0, 77.0, 84.0, 89.0] } else if who == "oboe" { [60.0, 65.0, 70.0, 74.0, 79.0, 84.0] } else if who == "clarinet" { [52.0, 58.0, 64.0, 70.0, 76.0, 84.0] } else { [41.0, 46.0, 53.0, 60.0, 65.0, 74.0] }
+        let lows: [f32; 6] = if who == "trumpet" {
+            [55.0, 60.0, 65.0, 70.0, 75.0, 82.0]
+        } else if who == "tuba" {
+            [29.0, 34.0, 39.0, 43.0, 48.0, 55.0]
+        } else if who == "flute" {
+            [62.0, 67.0, 72.0, 77.0, 84.0, 89.0]
+        } else if who == "oboe" {
+            [60.0, 65.0, 70.0, 74.0, 79.0, 84.0]
+        } else if who == "clarinet" {
+            [52.0, 58.0, 64.0, 70.0, 76.0, 84.0]
+        } else {
+            [41.0, 46.0, 53.0, 60.0, 65.0, 74.0]
+        }
         let notes: Vec<f32> = []
         for m in lows { notes.push(m) }
         for h in p.recall(who, notes) {

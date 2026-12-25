@@ -11,17 +11,36 @@
 namespace orchestra
 
 /// One line of the score.
-struct Part { id: str, who: str, how: str, seats: u32, notes: Vec<Note>, spot: f32, gain: f32, wet: f32, at: Vec<f32> }
-pub struct Score { hall: str, length: f32, parts: Vec<Part>, ride: Vec<(f32, f32)>, tail: f32, loud: f32, shine: f32, steady: f32, early: f32, mix: Vec<(str, f32, f32)>, room_tone: Vec<(str, f32, f32, f32)>, sounds: Vec<Sound>, setting: Setting, desk: Desk_, wrong: Vec<str> }
+pub struct Part {
+    priv id: str, priv who: str, priv how: str, priv seats: u32, priv notes: Vec<Note>, priv spot: f32, priv gain: f32, priv wet: f32
+    priv at: Vec<f32>
+}
+/// A whole page: the hall, everybody who plays, and what the desk is told.
+pub struct Score {
+    priv hall: str, priv length: f32, priv parts: Vec<Part>, priv ride: Vec<(f32, f32)>, priv tail: f32, priv loud: f32, priv shine: f32
+    priv steady: f32, priv early: f32
+    priv mix: Vec<(str, f32, f32)>, priv room_tone: Vec<(str, f32, f32, f32)>, priv sounds: Vec<Sound>, priv setting: Setting
+    priv desk: Desk_, priv wrong: Vec<str>
+}
 
-fn words(line: str) -> Vec<str> { let out: Vec<str> = []; for w in line.split(" ") { let x = w.trim(); if x.len() > 0 { out.push(x.clone()) } }; out }
-fn knows(who: str) -> bool { is_wind(who) || is_fiddle(who) || is_struck(who) || is_band(who) }
-fn is_fiddle(who: str) -> bool { who == "violin" || who == "violin2" || who == "viola" || who == "cello" || who == "bass" }
-fn is_struck(who: str) -> bool { who == "piano" || who == "harp" || who == "marimba" || who == "timpani" || who == "bassdrum" || who == "snare" || who == "cymbals" || who == "tambourine" || who == "woodblock" || who == "glock" || who == "sleigh" }
+priv fn words(line: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for w in line.split(" ") { let x = w.trim(); if x.len() > 0 { out.push(x.clone()) } }
+    out
+}
+priv fn knows(who: str) -> bool { is_wind(who) || is_fiddle(who) || is_struck(who) || is_band(who) }
+priv fn is_fiddle(who: str) -> bool { who == "violin" || who == "violin2" || who == "viola" || who == "cello" || who == "bass" }
+priv fn is_struck(who: str) -> bool {
+    who == "piano" || who == "harp" || who == "marimba" || who == "timpani" || who == "bassdrum" || who == "snare" || who == "cymbals" ||
+    who == "tambourine" || who == "woodblock" || who == "glock" || who == "sleigh"
+}
 
 /// Reads a score. Anything it cannot read is said out loud in `wrong`, with the number of the line.
 pub fn read_score(text: str) -> Score {
-    let s = Score { hall: "HALL", length: 0.0, parts: [], ride: [], tail: 1.0, loud: -14.5, shine: 0.0, steady: 0.0, early: 0.0, mix: [], room_tone: [], sounds: [], setting: Setting.usual(), desk: Desk_.usual(), wrong: [] }
+    let s = Score {
+        hall: "HALL", length: 0.0, parts: [], ride: [], tail: 1.0, loud: -14.5, shine: 0.0, steady: 0.0, early: 0.0, mix: [], room_tone: [],
+        sounds: [], setting: Setting.usual(), desk: Desk_.usual(), wrong: []
+    }
     let i: u32 = 0
     for l in text.lines() {
         i += 1
@@ -54,21 +73,39 @@ pub fn read_score(text: str) -> Score {
 }
 
 /// A stretch of playing without a long rest, for one line of one part.
-struct Job { who: str, how: str, seats: u32, from: u32, to: u32, off: f32, line: Vec<Note>, desk: u64, gain: f32, part: u64 }
+pub struct Job {
+    priv who: str, priv how: str, priv seats: u32, priv from: u32, priv to: u32, priv off: f32, priv line: Vec<Note>, priv desk: u64
+    priv gain: f32, priv part: u64
+}
 
 /// How loud one player is, as a multiplier, so that a loud note of each has the strength it has in life.
 /// Sound power of one player at forte, after Meyer: strings 87 to 92 dB, woodwinds 91 to 93, horn 102, trumpet and trombone 101,
 /// tuba 104.
-fn strength(who: str, how: str) -> f32 {
+priv fn strength(who: str, how: str) -> f32 {
     for (w, h, g) in STRENGTH { if w == who && h == how { return g } }
     for (w, _, g) in STRENGTH { if w == who { return g } }
     1.0
 }
 
-fn by_start(notes: Vec<Note>) -> Vec<Note> { let x = notes.clone(); x.sort_by(|a, b| if a.at < b.at { std.Ordering.Less } else if a.at > b.at { std.Ordering.Greater } else if a.midi < b.midi { std.Ordering.Greater } else { std.Ordering.Less }); x }
+priv fn by_start(notes: Vec<Note>) -> Vec<Note> {
+    let x = notes.clone()
+    x.sort_by(
+        |a,
+        b| if a.at < b.at {
+            std.Ordering.Less
+        } else if a.at > b.at {
+            std.Ordering.Greater
+        } else if a.midi < b.midi {
+            std.Ordering.Greater
+        } else {
+            std.Ordering.Less
+        }
+    )
+    x
+}
 
 /// Splits notes that sound together between hands that can only hold one.
-fn lines_of(notes: Vec<Note>) -> Vec<Vec<Note>> {
+priv fn lines_of(notes: Vec<Note>) -> Vec<Vec<Note>> {
     let out: Vec<Vec<Note>> = []
     for n in by_start(notes) {
         let (best, near): (u64, f32) = (9999, 999.0)
@@ -84,7 +121,7 @@ fn lines_of(notes: Vec<Note>) -> Vec<Vec<Note>> {
 }
 
 /// Cuts a line where it rests for a while.
-fn breaths_of(line: Vec<Note>, rest: f32) -> Vec<Vec<Note>> {
+priv fn breaths_of(line: Vec<Note>, rest: f32) -> Vec<Vec<Note>> {
     let (out, now): (Vec<Vec<Note>>, Vec<Note>) = ([], [])
     for n in line {
         if now.len() > 0 && n.at - now[now.len() - 1].at - now[now.len() - 1].long > rest { out.push(now); now = [] }
@@ -94,10 +131,25 @@ fn breaths_of(line: Vec<Note>, rest: f32) -> Vec<Vec<Note>> {
     out
 }
 
-fn Job.sound(j: Job, me: Player) -> Row {
+/// Plays one stretch of one part, dry.
+pub fn Job.sound(j: Job, me: Player) -> Row {
     let end: f32 = 0.0
     for n in j.line { end = std.num.max(end, n.at + n.long) }
-    let ring: f32 = if j.who == "piano" { 1.4 } else if j.who == "harp" { 4.5 } else if j.who == "marimba" || j.who == "glock" { 2.6 } else if j.who == "timpani" { 5.0 } else if j.who == "cymbals" { 6.0 } else if is_fiddle(j.who) && j.how == "pluck" { 3.0 } else { 1.4 }
+    let ring: f32 = if j.who == "piano" {
+        1.4
+    } else if j.who == "harp" {
+        4.5
+    } else if j.who == "marimba" || j.who == "glock" {
+        2.6
+    } else if j.who == "timpani" {
+        5.0
+    } else if j.who == "cymbals" {
+        6.0
+    } else if is_fiddle(j.who) && j.how == "pluck" {
+        3.0
+    } else {
+        1.4
+    }
     let r = Row.new(end - j.off + ring)
     let line: Vec<Note> = []
     for n in j.line { let m = n; m.at = n.at - j.off; line.push(m) }
@@ -107,7 +159,7 @@ fn Job.sound(j: Job, me: Player) -> Row {
 }
 
 /// Gives everybody a chair and something to do: the place, who plays, and every line of every desk, in order.
-fn Score.seated(s: Score) -> (Room, Vec<Player>, Vec<Job>) needs { std.sys.Fs, std.sys.Env, std.tasks.Tasks } {
+pub fn Score.seated(s: Score) -> (Room, Vec<Player>, Vec<Job>) needs { std.sys.Fs, std.sys.Env, std.tasks.Tasks } {
     let (place, _) = find_place(s.hall)
     place.tail = s.tail
     let cast = s.setting.cast(place.building, s.parts)
@@ -120,11 +172,27 @@ fn Score.seated(s: Score) -> (Room, Vec<Player>, Vec<Job>) needs { std.sys.Fs, s
         let notes: Vec<f32> = []
         for n in p.notes { notes.push(n.midi) }
         people.push(ready(p.who, notes).bowed(cast[i].bow))
-        if p.notes.len() == 0 || is_band(p.who) || (only.len() > 0 && !p.id.starts_with(only) && p.who != only) || (but.len() > 0 && p.id.starts_with(but)) { continue }
-        let spot = if p.spot > -90.0 { p.spot } else if p.seats == 1 && !is_struck(p.who) { -7.0f32 } else if p.who == "piano" || p.who == "harp" || p.who == "marimba" || p.who == "glock" { -7.0 } else if is_fiddle(p.who) { -11.0 } else { -16.0 }
+        if p.notes.len() == 0 || is_band(p.who) || (only.len() > 0 && !p.id.starts_with(only) && p.who != only) || (but.len() > 0 && p.id.starts_with(but)) {
+            continue
+        }
+        let spot = if p.spot > -90.0 {
+            p.spot
+        } else if p.seats == 1 && !is_struck(p.who) {
+            -7.0f32
+        } else if p.who == "piano" || p.who == "harp" || p.who == "marimba" || p.who == "glock" {
+            -7.0
+        } else if is_fiddle(p.who) {
+            -11.0
+        } else {
+            -16.0
+        }
         spot = cast[i].spot(spot)
         // several notes at once: a bowed section divides itself between them
-        let voices: Vec<Vec<Note>> = if is_struck(p.who) || (is_fiddle(p.who) && p.how == "pluck") { [by_start(p.notes)] } else { lines_of(p.notes) }
+        let voices: Vec<Vec<Note>> = if is_struck(p.who) || (is_fiddle(p.who) && p.how == "pluck") {
+            [by_start(p.notes)]
+        } else {
+            lines_of(p.notes)
+        }
         let seats = if voices.len() > 1 { std.num.max(p.seats / voices.len().to_u32(), 1) } else { p.seats }
         let g = strength(p.who, p.how) * std.f32.exp(p.gain * 0.11512925) * cast[i].keeps()
         for h in 0..voices.len() { for line in breaths_of(voices[h], if is_struck(p.who) { 6.0 } else { 1.6 }) {
@@ -136,7 +204,9 @@ fn Score.seated(s: Score) -> (Room, Vec<Player>, Vec<Job>) needs { std.sys.Fs, s
             let beside: u32 = if chairs.len() > 1 && (seats > 1 || is_struck(p.who)) { 1 } else { 0 }
             for d in 0..(if is_struck(p.who) { 1 } else { (seats + 1) / 2 }) {
                 let (from, to) = (d * 2, if is_struck(p.who) { seats } else { std.num.min(d * 2 + 2, seats) })
-                let (one, two) = (chairs[(ahead + from).to_u64() % chairs.len()].clone(), chairs[(ahead + from + beside).to_u64() % chairs.len()].clone())
+                let (one, two) = (
+                    chairs[(ahead + from).to_u64() % chairs.len()].clone(), chairs[(ahead + from + beside).to_u64() % chairs.len()].clone()
+                )
                 let desk = place.desk(one, two, spot, cast[i].close, cast[i].presence, cast[i].bells)
                 jobs.push(Job { who: p.who.clone(), how: p.how.clone(), seats, from, to, off, line: line.clone(), desk, gain: g, part: i })
             }
@@ -154,7 +224,16 @@ pub fn Score.play(s: Score) -> Hall needs { std.sys.Fs, std.sys.Env, std.sys.Std
     let sways = place.loosened(jobs, s.setting.moving)
     let h = Hall { out: Row.new(s.length + place.building.dies_in() + (if free.len() > 0 { 1.6 } else { 0.6 })), room: place.emptied() }
     // the longest first, so nobody waits for one slow player at the end
-    jobs.sort_by(|a, b| { let (x, y) = ((a.line[a.line.len() - 1].at - a.off) * (a.to - a.from).to_f32(), (b.line[b.line.len() - 1].at - b.off) * (b.to - b.from).to_f32()); if x > y { std.Ordering.Less } else if x < y { std.Ordering.Greater } else { std.Ordering.Equal } })
+    jobs.sort_by(
+        |a,
+        b| {
+            let (x, y) = (
+                (a.line[a.line.len() - 1].at - a.off) * (a.to - a.from).to_f32(),
+                (b.line[b.line.len() - 1].at - b.off) * (b.to - b.from).to_f32()
+            )
+            if x > y { std.Ordering.Less } else if x < y { std.Ordering.Greater } else { std.Ordering.Equal }
+        }
+    )
     let stems = std.os.env("STEMS") ?? ""
     let solo: Vec<Row> = []
     if stems.len() > 0 { for _ in s.parts { solo.push(Row.new(h.out.a.len().to_f32() / RATE)) } }
@@ -170,8 +249,19 @@ pub fn Score.play(s: Score) -> Hall needs { std.sys.Fs, std.sys.Env, std.sys.Std
         })
         for i in 0..some.len() {
             let start = frame(some[i].off)
-            for k in 0..done[i].a.len() { if start + k >= h.out.a.len() { break }; h.out.a[start + k] += done[i].a[k]; h.out.b[start + k] += done[i].b[k] }
-            if stems.len() > 0 { let p = some[i].part; for k in 0..done[i].a.len() { if start + k >= h.out.a.len() { break }; solo[p].a[start + k] += done[i].a[k]; solo[p].b[start + k] += done[i].b[k] } }
+            for k in 0..done[i].a.len() {
+                if start + k >= h.out.a.len() { break }
+                h.out.a[start + k] += done[i].a[k]
+                h.out.b[start + k] += done[i].b[k]
+            }
+            if stems.len() > 0 {
+                let p = some[i].part
+                for k in 0..done[i].a.len() {
+                    if start + k >= h.out.a.len() { break }
+                    solo[p].a[start + k] += done[i].a[k]
+                    solo[p].b[start + k] += done[i].b[k]
+                }
+            }
         }
     }
     let names: Vec<str> = [p.id.clone() for p in s.parts]
@@ -190,7 +280,13 @@ pub fn Score.play(s: Score) -> Hall needs { std.sys.Fs, std.sys.Env, std.sys.Std
     if stems.len() > 0 { for x in happened { solo.push(x.heard.clone()); names.push("sound.${x.what}") } }
     if !kept_apart(stems, names, mut solo) { std.sys.Stdio.eprintln("could not write into ${stems}") }
     // sound takes time to speak and to cross the room; for a picture, players sit a touch ahead of the beat
-    if s.early > 0.0 { let d = frame(s.early); for k in 0..h.out.a.len() { h.out.a[k] = if k + d < h.out.a.len() { h.out.a[k + d] } else { 0.0 }; h.out.b[k] = if k + d < h.out.b.len() { h.out.b[k + d] } else { 0.0 } } }
+    if s.early > 0.0 {
+        let d = frame(s.early)
+        for k in 0..h.out.a.len() {
+            h.out.a[k] = if k + d < h.out.a.len() { h.out.a[k + d] } else { 0.0 }
+            h.out.b[k] = if k + d < h.out.b.len() { h.out.b[k + d] } else { 0.0 }
+        }
+    }
     if s.steady > 0.0 { h.steady(s.steady) }
     if s.ride.len() > 0 { h.ride(s.ride) }
     // sounds that belong to the picture sit close, on their exact second, and no fader moves them

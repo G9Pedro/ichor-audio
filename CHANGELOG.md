@@ -81,4 +81,4 @@ What changed in Ichor, newest first.
 
 #### Improvements
 
-- The composer, the ear and the command follow Blood's style guide: long files are split by subject, everything is marked `pub` or `priv`, and the linter finds nothing. What they write and what they report stay the same.
+- All parts follow Blood's style guide: everything is marked `pub` or `priv`, every public item says what it is, and the linter finds nothing. What they write, play and report stays the same.

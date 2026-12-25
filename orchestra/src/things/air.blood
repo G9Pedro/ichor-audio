@@ -56,11 +56,17 @@ pub fn Row.passes(mut t: Row, at: f32, p: Pass, way: f32, loud: f32) {
 }
 /// The share of its top speed something has, `u` seconds from the moment it is nearest.
 priv fn pace(u: f32, p: Pass) -> f32 {
-    if u < 0.0 { let x = std.num.clamp(1.0 + u / p.before, 0.0, 1.0); x * x * (3.0 - 2.0 * x) } else { let x = std.num.clamp(1.0 - u / p.after, 0.0, 1.0); std.f32.sqrt(x) * x }
+    if u < 0.0 {
+        let x = std.num.clamp(1.0 + u / p.before, 0.0, 1.0)
+        x * x * (3.0 - 2.0 * x)
+    } else {
+        let x = std.num.clamp(1.0 - u / p.after, 0.0, 1.0)
+        std.f32.sqrt(x) * x
+    }
 }
 /// Adds a sample `after` samples from `start`, at a moment between two of them. Nothing is added before the beginning.
 @inline
-fn Row.late(mut t: Row, start: i64, after: f32, x: f32, side: f32) {
+pub fn Row.late(mut t: Row, start: i64, after: f32, x: f32, side: f32) {
     let whole = after.to_u64()
     let w = after - whole.to_f32()
     let place = start + whole.to_i64()

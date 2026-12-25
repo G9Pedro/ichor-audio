@@ -2,12 +2,20 @@
 namespace orchestra
 
 /// One shape of a struck thing, ringing down on its own.
-fn Row.mode(mut t: Row, start: u64, f: f32, a: f32, t60: f32, rise: f32, side: f32) {
+pub fn Row.mode(mut t: Row, start: u64, f: f32, a: f32, t60: f32, rise: f32, side: f32) {
     if f > 18000.0 || a < 0.000001 { return }
     let c = TAU * f / RATE
-    let (cs, sn, fade, up) = (std.f32.cos(c), std.f32.sin(c), std.f32.exp(-6.9 / (RATE * t60)), 1.0 - std.f32.exp(-1.0 / (RATE * std.num.max(rise, 0.00002))))
+    let (cs, sn, fade, up) = (
+        std.f32.cos(c), std.f32.sin(c), std.f32.exp(-6.9 / (RATE * t60)), 1.0 - std.f32.exp(-1.0 / (RATE * std.num.max(rise, 0.00002)))
+    )
     let (x, z, g): (f32, f32, f32) = (0.0, a, 0.0)
-    for i in 0..frame(t60 * 1.1) { let nx = (x * cs + z * sn) * fade; z = (z * cs - x * sn) * fade; x = nx; g += (1.0 - g) * up; t.add(start + i, x * g, side) }
+    for i in 0..frame(t60 * 1.1) {
+        let nx = (x * cs + z * sn) * fade
+        z = (z * cs - x * sn) * fade
+        x = nx
+        g += (1.0 - g) * up
+        t.add(start + i, x * g, side)
+    }
 }
 
 /// A marimba bar over its pipe. The underside is carved until the second shape lies two octaves above the first and the
@@ -20,7 +28,9 @@ pub fn Row.bar(mut t: Row, at: f32, midi: f32, v: f32, side: f32) {
     let life = 1.9 * std.f32.exp((57.0 - midi) * 0.036)
     for (r, g, l) in [(1.0f32, 1.0f32, 1.0f32), (3.98, 0.42, 0.28), (9.7, 0.22, 0.10), (17.2, 0.10, 0.05), (26.0, 0.05, 0.03)] {
         let x = f0 * r * touch
-        let push = std.num.min(std.num.max(std.f32.abs(std.f32.cos(PI * x) / (1.0 - 4.0 * x * x + 0.0001)), 0.10 / (1.0 + 4.0 * x * x)), 1.0)
+        let push = std.num.min(
+            std.num.max(std.f32.abs(std.f32.cos(PI * x) / (1.0 - 4.0 * x * x + 0.0001)), 0.10 / (1.0 + 4.0 * x * x)), 1.0
+        )
         t.mode(start, f0 * r * (1.0 + 0.001 * k.next()), 0.42 * v * g * push * (1.0 + 0.15 * k.next()), life * l, 0.0004, side)
     }
     let tap_ = filter(500.0 + 900.0 * v, 0.8)
@@ -37,7 +47,10 @@ pub fn Row.plate(mut t: Row, at: f32, v: f32, life: f32, side: f32) {
         let up = f / 1000.0
         // soft blows never reach the top
         let a = 0.050 * v * std.f32.exp(-up * (0.07 + 0.55 * (1.0 - v) * (1.0 - v))) * (0.5 + 0.5 * std.f32.abs(k.next())) * (if up < 0.7 { up / 0.7 } else { 1.0 })
-        t.mode(start, f, a, life / (0.7 + 0.22 * up), 0.004 + 0.006 * std.f32.sqrt(up) * (1.6 - v), std.num.clamp(side + 0.4 * k.next(), 0.0, 1.0))
+        t.mode(
+            start, f, a, life / (0.7 + 0.22 * up), 0.004 + 0.006 * std.f32.sqrt(up) * (1.6 - v),
+            std.num.clamp(side + 0.4 * k.next(), 0.0, 1.0)
+        )
         f += 14.0 + f * 0.0075 * (1.0 + 0.6 * k.next())
     }
 }
@@ -46,7 +59,9 @@ pub fn Row.plate(mut t: Row, at: f32, v: f32, life: f32, side: f32) {
 pub fn Row.block(mut t: Row, at: f32, v: f32, f: f32, side: f32) {
     let k = luck(at, f / 10.0, 33)
     let start = frame(at + 0.002 * k.next())
-    for (r, g, l) in [(1.0f32, 1.0f32, 0.11f32), (1.47, 0.35, 0.07), (2.63, 0.40, 0.04), (3.9, 0.16, 0.03)] { t.mode(start, f * r * (1.0 + 0.004 * k.next()), 0.5 * v * g, l, 0.0002, side) }
+    for (r, g, l) in [(1.0f32, 1.0f32, 0.11f32), (1.47, 0.35, 0.07), (2.63, 0.40, 0.04), (3.9, 0.16, 0.03)] {
+        t.mode(start, f * r * (1.0 + 0.004 * k.next()), 0.5 * v * g, l, 0.0002, side)
+    }
 }
 
 /// A hand on a small skin, and the pairs of little plates around it.
@@ -56,6 +71,9 @@ pub fn Row.jingle(mut t: Row, at: f32, v: f32, side: f32) {
     t.skin(at, 310.0, v * 0.25, 0.16, side)
     for _ in 0..26u32 {
         let f = 3800.0 + 6200.0 * std.f32.abs(k.next())
-        t.mode(start + (400.0 * std.f32.abs(k.next())).to_u64(), f, 0.030 * v * (0.6 + 0.4 * k.next()), 0.10 + 0.14 * std.f32.abs(k.next()), 0.0005, side)
+        t.mode(
+            start + (400.0 * std.f32.abs(k.next())).to_u64(), f, 0.030 * v * (0.6 + 0.4 * k.next()), 0.10 + 0.14 * std.f32.abs(k.next()),
+            0.0005, side
+        )
     }
 }

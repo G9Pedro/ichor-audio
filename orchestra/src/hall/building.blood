@@ -8,6 +8,7 @@ namespace orchestra
 /// A place, or a way to go.
 @derive(Copy)
 pub struct Place { pub x: f32, pub y: f32, pub z: f32 }
+/// Two arrows, one after the other.
 @inline pub fn Place.plus(a: Place, b: Place) -> Place { Place { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z } }
 @inline pub fn Place.minus(a: Place, b: Place) -> Place { Place { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z } }
 @inline pub fn Place.times(a: Place, k: f32) -> Place { Place { x: a.x * k, y: a.y * k, z: a.z * k } }
@@ -15,6 +16,7 @@ pub struct Place { pub x: f32, pub y: f32, pub z: f32 }
 @inline pub fn Place.length(a: Place) -> f32 { std.f32.sqrt(a.dot(a)) }
 /// The same way, one metre long.
 pub fn Place.unit(a: Place) -> Place { a.times(1.0 / std.num.max(a.length(), 0.000001)) }
+/// The arrow that stands upright on both.
 pub fn Place.cross(a: Place, b: Place) -> Place {
     Place { x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x }
 }
@@ -147,7 +149,9 @@ priv fn eighth(x: [f32; 7]) -> [f32; 8] { [x[0], x[1], x[2], x[3], x[4], x[5], x
 
 /// A line of a page taken apart: its words, the names of its numbers and the numbers, which word the first number is, and what
 /// it is made of.
-priv struct Entry { line: u32, words: Vec<str>, fields: Vec<str>, from: u64, numbers: Vec<f32>, material: u64 }
+priv struct Entry {
+    priv line: u32, priv words: Vec<str>, priv fields: Vec<str>, priv from: u64, priv numbers: Vec<f32>, priv material: u64
+}
 
 /// Takes a page line by line. What cannot be done is said in `wrong`, and the next line is read.
 priv fn Building.take(mut b: Building, page: str) {

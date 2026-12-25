@@ -18,7 +18,7 @@ The composer, the orchestra and the ear meet only in files: songs, notes, WAV. K
 ```sh
 blood pkg fetch                    # once, on a new computer
 blood check
-blood lint composer ear eye command    # must be 0; do not add findings in orchestra
+blood lint composer orchestra ear eye command    # must be 0
 blood test --release --timeout 120 # pass a separate --db DIR when runs overlap
 blood build ichor.main --release -o ichor
 sh .github/scripts/hygiene.sh      # looks at tracked files only

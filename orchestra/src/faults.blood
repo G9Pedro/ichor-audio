@@ -3,13 +3,20 @@ namespace orchestra
 
 /// When a note may fairly be asked for its pitch. Recorded woodwinds, violins and violas are home within 50 ms, 95 notes in
 /// a hundred; recorded brass, and held notes of the cello and the bass, take 100 (`fair`).
-fn caught(who: str, how: str) -> f32 { if is_wind(who) && pipe(who).lips || is_fiddle(who) && fiddle(who).low < 40.0 && how == "long" { 0.10 } else { 0.05 } }
+priv fn caught(who: str, how: str) -> f32 {
+    if is_wind(who) && pipe(who).lips || is_fiddle(who) && fiddle(who).low < 40.0 && how == "long" { 0.10 } else { 0.05 }
+}
 
 /// `orchestra faults SCORE`: every part alone and dry. For each: snaps that are nobody's note, how much noise is left in
 /// a note that ought to have ended, how much each stroke differs from the one before, and how often a stroke misses its pitch.
-fn faults(s: Score) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
+priv fn faults(s: Score) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
     let work: Vec<(Part, Player)> = []
-    for p in s.parts { if p.notes.len() == 0 { continue }; let m: Vec<f32> = []; for n in p.notes { m.push(n.midi) }; work.push((p.clone(), ready(p.who, m))) }
+    for p in s.parts {
+        if p.notes.len() == 0 { continue }
+        let m: Vec<f32> = []
+        for n in p.notes { m.push(n.midi) }
+        work.push((p.clone(), ready(p.who, m)))
+    }
     let said = std.tasks.par_map_dynamic(work.view_of(), 1, |w| {
         let (p, me) = w
         let notes = by_start(p.notes)
@@ -64,11 +71,18 @@ fn faults(s: Score) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Ta
             // a note an octave out repeats at the right length too
             let far = is_wind(p.who) && std.f32.abs(std.f32.abs(pitch_at(alone[v], from, n.midi)) - 1200.0) < 1.0
             if far { octaves += 1; if octaves < 6 { where_ = "${where_} ${tenth(n.at)}s:${n.midi}" } }
-            if good < 0.6 || std.f32.abs(cents) > 40.0 || far { missed += 1; if missed < 7 { astray = "${astray} ${tenth(n.at)}s:${n.midi}" } }
+            if good < 0.6 || std.f32.abs(cents) > 40.0 || far {
+                missed += 1
+                if missed < 7 { astray = "${astray} ${tenth(n.at)}s:${n.midi}" }
+            }
             offs.push(std.f32.abs(cents))
             // a held stroke has to speak at once, and the string before it has to be quiet
             if is_fiddle(p.who) && p.how == "long" && n.long >= 0.3 {
-                let before = if i > 0 && n.at - voices[v][i - 1].at - voices[v][i - 1].long < 0.15 && std.f32.abs(voices[v][i - 1].midi - n.midi) > 0.5 { voices[v][i - 1].midi } else { 0.0 }
+                let before = if i > 0 && n.at - voices[v][i - 1].at - voices[v][i - 1].long < 0.15 && std.f32.abs(voices[v][i - 1].midi - n.midi) > 0.5 {
+                    voices[v][i - 1].midi
+                } else {
+                    0.0
+                }
                 let start = start_of(alone[v], n.at, n.long, n.midi, before)
                 held += 1; clear.push(start.clear * 100.0); early.push(start.early)
                 if before > 0.0 { under.push(start.under) }

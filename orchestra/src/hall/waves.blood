@@ -23,7 +23,9 @@ pub fn give_of(absorb: f32) -> f32 {
 }
 
 /// The air of a building cut into cells, with a rim of solid ones around it.
-priv struct Cells { across: u64, deep: u64, high: u64, size: f32, now: Vec<f32>, near: Vec<f32>, before: Vec<f32> }
+priv struct Cells {
+    priv across: u64, priv deep: u64, priv high: u64, priv size: f32, priv now: Vec<f32>, priv near: Vec<f32>, priv before: Vec<f32>
+}
 
 priv fn Cells.new(b: Building) -> Cells {
     let step = STRIDE.to_f32() / RATE

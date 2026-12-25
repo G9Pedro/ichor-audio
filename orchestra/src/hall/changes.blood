@@ -40,12 +40,13 @@ priv fn span_of(what: str) -> (f32, f32) {
 
 /// What a `hall` line asks for after the name. 0 and an empty word are for what it does not say.
 priv struct Wish {
-    first: str, size: f32, ring: f32, warmth: f32, away: f32, audience: str, seat: u32, part: Listen, warm: f32, damp: f32,
+    priv first: str, priv size: f32, priv ring: f32, priv warmth: f32, priv away: f32, priv audience: str, priv seat: u32
+    priv part: Listen, priv warm: f32, priv damp: f32
     /// The words it had, each with its value.
-    seen: Vec<(str, str)>, wrong: Vec<str>
+    priv seen: Vec<(str, str)>, priv wrong: Vec<str>
 }
 /// Reads everything after the name.
-fn Building.wishes(b: Building, w: Vec<str>) -> Wish {
+pub fn Building.wishes(b: Building, w: Vec<str>) -> Wish {
     let out = Wish {
         first: w.get_cloned(0) ?? "", size: 1.0, ring: 0.0, warmth: 0.0, away: 0.0, audience: "", seat: 0, part: .All, warm: b.warm,
         damp: b.damp, seen: [], wrong: []
@@ -134,7 +135,7 @@ priv fn Box.granted(plain: Box, name: str, w: Wish) -> (Building, Vec<str>) {
     (box.building(name), wrong)
 }
 /// A building with everything done to it, in an order that lets `ring` have the last word.
-fn Building.granted(plain: Building, w: Wish) -> (Building, Vec<str>) {
+pub fn Building.granted(plain: Building, w: Wish) -> (Building, Vec<str>) {
     let (b, wrong): (Building, Vec<str>) = (plain.clone(), [])
     if w.audience != "" && w.audience != "full" && !b.fill(w.audience) {
         wrong.push("hall: ${w.first} has no audience to send home; add a line like audience stalls -8 8 -30 -3 -1 0")
@@ -308,4 +309,5 @@ pub fn Trips.dies(t: Trips, b: Building, o: u64, k: f32) -> f32 {
 }
 /// The two middle octaves, and the two under them.
 pub fn Trips.middle(t: Trips, b: Building, k: f32) -> f32 { 0.5 * (t.dies(b, 2, k) + t.dies(b, 3, k)) }
+/// How long the two lowest octaves ring, on average, in seconds.
 pub fn Trips.bass(t: Trips, b: Building, k: f32) -> f32 { 0.5 * (t.dies(b, 0, k) + t.dies(b, 1, k)) }

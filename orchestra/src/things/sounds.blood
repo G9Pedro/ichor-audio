@@ -19,7 +19,10 @@ pub const SOUNDS: [(str, str, [(str, f32); 5]); 11] = [
     ("crate", "a wooden crate put down", [("wide", 0.45), ("", 0.0), ("", 0.0), ("", 0.0), ("", 0.0)])
     ("stone", "a stone block put down", [("wide", 0.35), ("", 0.0), ("", 0.0), ("", 0.0), ("", 0.0)])
     ("creak", "a heavy door on a dry hinge", [("long", 1.8), ("", 0.0), ("", 0.0), ("", 0.0), ("", 0.0)])
-    ("swell", "a hanging cymbal rolled louder and louder; its height is the moment", [("long", 3.0), ("ring", 3.0), ("", 0.0), ("", 0.0), ("", 0.0)])
+    (
+        "swell", "a hanging cymbal rolled louder and louder; its height is the moment",
+        [("long", 3.0), ("ring", 3.0), ("", 0.0), ("", 0.0), ("", 0.0)]
+    )
     ("sing", "a cymbal under a bow; ends on the moment", [("long", 3.0), ("", 0.0), ("", 0.0), ("", 0.0), ("", 0.0)])
 ]
 
@@ -89,7 +92,9 @@ pub fn Sound.over(s: Sound) -> f32 {
 pub fn Row.sounds(mut t: Row, s: Sound) {
     let w = s.words
     if s.what == "drum" { t.drums(s.at, s.v, w[1], std.num.clamp(w[0], 1.0, 24.0).to_u32()) }
-    else if s.what == "pass" { t.passes(s.at, Pass { thick: w[0], long: 1.2, fast: w[1], near: w[2], before: w[3], after: w[4] }, s.way, s.v) }
+    else if s.what == "pass" {
+        t.passes(s.at, Pass { thick: w[0], long: 1.2, fast: w[1], near: w[2], before: w[3], after: w[4] }, s.way, s.v)
+    }
     else if s.what == "glass" { t.shattered(s.at, s.v, w[0], w[1], std.num.clamp(w[2], 1.0, 600.0).to_u32()) }
     else if s.what == "wind" { t.wound(std.num.max(s.at - w[0], 0.0), std.num.min(w[0], s.at), s.v, w[1], w[2], s.side) }
     else if s.what == "spin" { t.spun(std.num.max(s.at - w[0], 0.0), std.num.min(w[0], s.at), s.v, s.side) }
@@ -131,7 +136,7 @@ pub fn Room.happen(r: Room, all: Vec<Sound>, mix: Vec<(str, f32, f32)>, seconds:
 }
 
 /// `ichor orchestra sound OUT.wav LONG WHAT AT ...`: one sound with no hall around it, to look at.
-fn sound_desk(w: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+priv fn sound_desk(w: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     if w.len() < 4 {
         std.sys.Stdio.eprintln("orchestra sound OUT.wav SECONDS WHAT AT HOW-HARD ...")
         for (name, says, takes) in SOUNDS {
