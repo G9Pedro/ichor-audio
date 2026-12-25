@@ -164,6 +164,7 @@ fn shelf(who: str, how: str) -> Shelf {
     if who == "bassoon" { return on("Woodwinds_Bassoon_sus_", ["_v1", "_v2", "_v3"], [0.35, 0.62, 0.90], 1.2) }
     if who == "clarinet" { return on("Woodwinds_Clarinet_susLong_", ["_v1", "_v2", "_v3"], [0.35, 0.62, 0.90], 1.2) }
     if who == "flute" { return on("Woodwinds_Flute_susvib_", ["_v1", "_v2", "_v3"], [0.35, 0.62, 0.90], 1.2) }
+    if is_fiddle(who) && how == "pluck" { let s = if who == "bass" { on("Strings_Solo_Contrabass_Pizz_", ["_v1_rr1", "_v3_rr1"], [0.40, 0.80], 0.5) } else if who == "violin" { with_seats(on("Strings_Violin_Section_Pizz_", ["_v1_", "_v2_"], [0.40, 0.80], 0.5), 12) } else if who == "viola" { with_seats(on("Strings_Viola_Section_pizz_", ["_v1_", "_v2_"], [0.40, 0.80], 0.5), 8) } else { with_seats(on("Strings_Cello_Section_pizzT_", ["_v1_", "_v2_"], [0.40, 0.80], 0.5), 8) }; return s }
     if who == "violin" && how == "short" { return with_seats(on("Strings_Violin_Section_Spic_", ["_v1_rr1", "_v2_rr1"], [0.40, 0.80], 0.125), 12) }
     if who == "viola" && how == "short" { return with_seats(on("Strings_Viola_Section_spic_", ["_v1_rr1", "_v2_rr1"], [0.40, 0.80], 0.125), 8) }
     if who == "cello" && how == "short" { return with_seats(on("Strings_Cello_Section_spic_", ["_v1_RR1", "_v2_RR1"], [0.40, 0.80], 0.125), 8) }
@@ -172,6 +173,8 @@ fn shelf(who: str, how: str) -> Shelf {
     if who == "viola" { return with_seats(on("Strings_Viola_Section_susvib_", ["_v1", "_v2", "_v3"], [0.35, 0.75, 0.90], 1.2), 8) }
     if who == "cello" { return with_seats(on("Strings_Cello_Section_susvib_", ["_v1", "_v2", "_v3"], [0.35, 0.75, 0.90], 1.2), 8) }
     if who == "bass" { return on("Strings_Solo_Contrabass_SusVib_", ["_v1", "_v2", "_v3"], [0.35, 0.75, 0.90], 1.2) }
+    if who == "piano" { let s = on("Keys_Upright_Nr1_UR1_", ["_pp_", "_mf_", "_f_"], [0.20, 0.50, 0.85], 1.2); s.up = 0.0; return s }
+    if who == "harp" { let s = on("Strings_Harp_KSHarp_", ["_mf", "_f"], [0.45, 0.80], 1.2); s.up = 0.0; return s }
     on("nothing", [], [], 1.0)
 }
 
@@ -212,16 +215,14 @@ fn match_(who: str, how: str, fit: bool, ways: Vec<str>) needs { std.sys.Fs, std
     let known = ready(who, notes)
     for w in ways {
         let x = num(w.split("=").get_cloned(1) ?? "")
-        if w.starts_with("steep=") { known.pipe.steep = x } else if w.starts_with("rush=") { known.pipe.rush = x } else if w.starts_with("flare=") { known.pipe.flare = x } else if w.starts_with("cut=") { known.pipe.cut = x } else if w.starts_with("nerve=") { known.pipe.nerve = x } else if w.starts_with("tongue=") { known.pipe.tongue = x }
+        if w.starts_with("steep=") { known.pipe.steep = x } else if w.starts_with("rush=") { known.pipe.rush = x } else if w.starts_with("flare=") { known.pipe.flare = x } else if w.starts_with("cut=") { known.pipe.cut = x } else if w.starts_with("nerve=") { known.pipe.nerve = x } else if w.starts_with("tongue=") { known.pipe.tongue = x } else if w.starts_with("rasp=") { known.fiddle.rasp = x } else if w.starts_with("lean=") { known.fiddle.lean = x } else if w.starts_with("dull=") { known.fiddle.dull = x } else if w.starts_with("bloom=") { known.fiddle.bloom = x } else if w.starts_with("burst=") { known.fiddle.burst = x } else if w.starts_with("ease=") { known.fiddle.ease_ = x }
     }
+    let wet = false
+    for w in ways { if w == "room" { wet = true } }
     let pairs = std.tasks.par_map_dynamic(files.view_of(), 1, |f| {
         let (bytes, l, m) = f
         let x = heard_as(bytes)
-        let r = Row.new(sh.long + 1.2)
-        r.play(who, how, [Note { at: 0.1, midi: m, long: sh.long, v: sh.weights[l] }], sh.seats, known)
-        r.box(who)
-        let y: Vec<f32> = []
-        for i in 0..r.a.len() { y.push(r.a[i] + r.b[i]) }
+        let y = ours_of(who, how, m, sh.weights[l], sh.long, sh.seats, known, wet)
         let (p, q) = (listen(x, 0, x.len(), m, sh.long), listen(y, 0, y.len(), m, sh.long))
         let (from, to) = if sh.long < 0.3 { (0.0f32, 0.16f32) } else { (0.10f32, sh.long * 0.9) }
         Pair { midi: m, layer: l, real: p, ours: q, a: thirds(x, frame(p.start + from), frame(p.start + to)), b: thirds(y, frame(q.start + from), frame(q.start + to)) }
@@ -297,7 +298,7 @@ fn tune_(who: str, rounds: u32) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, 
             let w = best.way
             w.grip *= std.f32.exp(far * c.next()); w.haste *= std.f32.exp(far * c.next()); w.touch *= std.f32.exp(0.7 * far * c.next())
             w.hand = std.num.clamp(w.hand * std.f32.exp(1.6 * far * c.next()), 0.0006, 0.05)
-            w.hiss = std.num.clamp(w.hiss * std.f32.exp(1.2 * far * c.next()), 0.05, 2.5); w.thump = std.num.clamp(w.thump * std.f32.exp(2.0 * far * c.next()), 0.0, 1.0)
+            w.hiss = std.num.clamp(w.hiss * std.f32.exp(1.2 * far * c.next()), 0.03, 2.5); w.thump = std.num.clamp(w.thump * std.f32.exp(2.0 * far * c.next()), 0.0, 1.0)
             w.die *= std.f32.exp(far * c.next())
             ways.push(w)
         }
@@ -307,11 +308,7 @@ fn tune_(who: str, rounds: u32) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, 
             let n = some.len().to_f32()
             for j in 0..some.len() {
                 let (_, m, v) = some[j]
-                let r = Row.new(0.9)
-                r.play(who, "short", [Note { at: 0.1, midi: m, long: sh.long, v }], std.num.min(sh.seats, 6), known)
-                r.box(who)
-                let y: Vec<f32> = []
-                for i in 0..r.a.len() { y.push(r.a[i] + r.b[i]) }
+                let y = ours_of(who, "short", m, v, sh.long, std.num.min(sh.seats, 6), known, true)
                 let q = listen(y, 0, y.len(), m, sh.long)
                 let b = thirds(y, frame(q.start), frame(q.start + 0.16))
                 let (p, a, f) = real[j]
@@ -324,7 +321,7 @@ fn tune_(who: str, rounds: u32) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, 
                 let e: f32 = 0.0
                 for k in 0..BANDS { if k.to_f32() > low && a[k] > top - 40.0 { e += std.num.min(std.f32.abs(a[k] - b[k] - d), 14.0) } }
                 tone += e / std.num.max(cnt, 1.0) / n
-                clean += std.num.max(p.clean - q.clean, 0.0) / n
+                clean += std.f32.abs(p.clean - q.clean) * (if p.clean > q.clean { 1.0 } else { 0.3 }) / n
                 sour += std.num.min(std.f32.abs(q.sour - p.sour), 40.0) / n
                 rise += std.num.min(std.f32.abs(q.rise - p.rise) * 1000.0, 120.0) / n
                 tail += (std.num.min(std.f32.abs(f.0 - g.0), 15.0) + 0.5 * std.num.min(std.f32.abs(f.1 - g.1), 15.0)) / n
@@ -351,16 +348,12 @@ fn snaps(who: str, how: str) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std
     let known = ready(who, notes)
     let real = std.tasks.par_map_dynamic(files.view_of(), 1, |f| { let (x, m, _) = f; let p = listen(x, 0, x.len(), m, 1.2); spit(x, frame(p.start + 0.3), frame(p.start + 1.0)) })
     let base = known.pipe
-    for wall in [base.wall, 0.65f32, 0.5, 0.38, 0.28, 0.2] { for steep in [1.0f32, 0.7, 0.45, 0.25] {
+    for wall in [base.wall, 0.45f32] { for steep in [1.0f32, 0.6, 0.3] {
         let me = Player { pipe: base, known: known.known.clone(), fiddle: known.fiddle }
         me.pipe.wall = wall; me.pipe.steep = base.steep * steep
         let ours = std.tasks.par_map_dynamic(files.view_of(), 1, |f| {
             let (_, m, v) = f
-            let r = Row.new(1.8)
-            r.play(who, how, [Note { at: 0.1, midi: m, long: 1.2, v }], 1, me)
-            r.box(who)
-            let y: Vec<f32> = []
-            for i in 0..r.a.len() { y.push(r.a[i] + r.b[i]) }
+            let y = ours_of(who, how, m, v, 1.2, 1, me, true)
             let q = listen(y, 0, y.len(), m, 1.2)
             spit(y, frame(q.start + 0.3), frame(q.start + 1.0))
         })

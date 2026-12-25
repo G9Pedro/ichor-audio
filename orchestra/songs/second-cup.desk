@@ -12,3 +12,7 @@ ride 198.2 -12
 ride 200.5 -3
 ride 203 -5
 ride 206.3 -34
+mix flute.flute 7
+mix cello.cello 4
+mix basses.bass -4.5
+mix clar.clarinet 7.5

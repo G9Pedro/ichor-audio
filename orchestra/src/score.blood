@@ -92,7 +92,7 @@ fn breaths_of(line: Vec<Note>, rest: f32) -> Vec<Vec<Note>> {
 fn Job.sound(j: Job, me: Player) -> Row {
     let end: f32 = 0.0
     for n in j.line { end = std.num.max(end, n.at + n.long) }
-    let ring: f32 = if j.who == "piano" { 1.4 } else if j.who == "harp" { 4.5 } else if j.who == "marimba" { 2.6 } else if j.who == "timpani" { 3.2 } else if j.who == "cymbals" { 6.0 } else if is_fiddle(j.who) && j.how == "pluck" { 3.0 } else { 1.4 }
+    let ring: f32 = if j.who == "piano" { 1.4 } else if j.who == "harp" { 4.5 } else if j.who == "marimba" { 2.6 } else if j.who == "timpani" { 5.0 } else if j.who == "cymbals" { 6.0 } else if is_fiddle(j.who) && j.how == "pluck" { 3.0 } else { 1.4 }
     let r = Row.new(end - j.off + ring)
     let line: Vec<Note> = []
     for n in j.line { let m = n; m.at = n.at - j.off; line.push(m) }

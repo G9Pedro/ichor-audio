@@ -12,7 +12,7 @@ ichor orchestra play cup.full.notes cup.wav
 
 ## What is modelled
 
-- **Bowed strings** (violin, viola, cello, bass): a string that sticks to the bow and slips, bow speed and force from the player, a wooden body. A section is that many separate players, never quite together.
+- **Bowed strings** (violin, viola, cello, bass): a string that sticks to the bow and slips, bow speed and force from the player, a wooden body. The bow lands light and leans in, stops on the string in short gaps, and leaves the old string quiet when it crosses to another. Each player knows which notes their own box favours and bows around them. A section is that many separate players, never quite together.
 - **Brass** (horn, trumpet, trombone, tuba): lips as a mass on a spring, a tube with sixteen modes, air that steepens into brightness when it is loud, a bell.
 - **Reeds and flute** (clarinet, oboe, bassoon, flute): a reed that closes as the breath rises, or a jet of air that crosses a hole.
 - **Struck and plucked**: piano, harp, pizzicato, timpani, bass drum, snare, cymbals, marimba, tambourine, wood block.
@@ -44,7 +44,7 @@ n START MIDI LONG V0 V1 SLUR VIBRATO
 
 `ichor orchestra play` ends with one line about its own last stage: how far peaks were turned down, how much the level pumps, and how far below the music anything sits that nobody played. The gain is slow and never bends a wave. If a page is too tall for the loudness asked for, it comes out quieter.
 
-`ichor orchestra faults SCORE.notes` listens to each part alone and dry, for clicks and for notes that miss their pitch. `ichor orchestra tune viola` tries many ways of bouncing the bow against recordings. `ichor orchestra snaps trombone` compares how harsh the top of the brass is.
+`ichor orchestra faults SCORE.notes` listens to each part alone and dry, for clicks, for notes that miss their pitch, and for bowed notes that speak late. `ichor orchestra begins cello` shows how notes start, out of silence and from every string, against recorded ones, and `ichor orchestra evenly cello` how even the loudness is from low to high. `ichor orchestra tune viola` tries many ways of bouncing the bow against recordings. `ichor orchestra snaps trombone` compares how harsh the top of the brass is.
 
 ## Where the numbers come from
 

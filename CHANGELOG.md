@@ -52,7 +52,16 @@ What changed in Ichor, newest first.
 - **Players hear each other:** they tune, time and balance a little to one another, and free strings and drums ring along. Every song sounds different from before. `together 0` and `ringing 0` turn this off.
 - `tone` makes a part warmer or brighter by moving the player, the microphone and the bow, and `equaliser` is there too.
 - `moving 1` lets single players sway as they play. It is off unless a page asks for it.
+- `ichor orchestra begins WHO` shows how bowed notes start against recorded ones, and `ichor orchestra evenly WHO` how even the loudness is from low to high.
+- `ichor orchestra faults` also counts bowed notes that speak late, and names the first notes that miss.
 - The rooms from before are kept as `BOX-SMALL`, `BOX-ROOM`, `BOX-HALL` and `BOX-CATHEDRAL`.
+
+#### Improvements
+
+- Bowed notes speak sooner, above all on the cello and the bass, and are even in strength from low to high. Every player has a wooden box of their own.
+- Every note of the clarinet, flute, oboe, bassoon and horn is checked: right octave, soon enough, and as loud as its neighbours.
+- A piano's three strings pull on one bridge, so a note falls fast at first and then rings on. Piano, harp and plucked strings were tuned again.
+- The mixes of the songs here follow the new balance. A song of your own may want its winds a few decibels up.
 
 ### Code
 

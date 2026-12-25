@@ -9,3 +9,11 @@ mix trumpb -4
 ride 0 0
 ride 204.5 0
 ride 209.6 -26
+mix tuba.tuba 4.5
+mix harp.harp 2.5
+mix cellos.cello 2
+mix trumpa.trumpet 3
+mix kettle.timpani 3
+mix trumpb.trumpet 2.5
+mix bonec.trombone -3
+mix kettle.timpani.roll -3
