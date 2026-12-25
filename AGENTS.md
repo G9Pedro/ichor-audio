@@ -15,6 +15,7 @@ The parts meet only in files: songs, notes, WAV. Keep them apart.
 ## Before you say it is done
 
 ```sh
+blood pkg fetch                    # once, on a new computer
 blood check
 blood lint composer ear command    # must be 0; do not add findings in orchestra
 blood test --timeout 120           # pass a separate --db DIR when runs overlap

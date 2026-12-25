@@ -27,6 +27,7 @@ export PATH="$HOME/.blood/bin:$PATH"
 
 git clone https://github.com/G9Pedro/ichor-audio
 cd ichor-audio
+blood pkg fetch
 blood build ichor.main --release -o ichor
 ./ichor play orchestra/songs/second-cup.song cup.wav
 ```

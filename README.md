@@ -9,6 +9,7 @@ You need [Blood](https://github.com/anomalyco/blood) 0.0.22.
 ```
 git clone https://github.com/G9Pedro/ichor-audio
 cd ichor-audio
+blood pkg fetch
 blood build ichor.main --release -o ichor
 
 ./ichor check orchestra/songs/second-cup.song
