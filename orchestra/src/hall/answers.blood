@@ -180,7 +180,7 @@ priv fn Room.lowest(
     }
     if strangers.len() == 0 { return (out, true) }
     std.sys.Stdio.eprintln("hall: working out how ${r.building.name} answers, once; it is kept in $folder")
-    if out.len() == 0 { for c in r.building.chairs() { if !sits(strangers, c) { strangers.push(c.clone()) } } }
+    if out.len() == 0 { for c in r.building.chairs() { if r.building.is_air(c.at) && !sits(strangers, c) { strangers.push(c.clone()) } } }
     let all = r.lows(strangers)
     let whole = true
     for i in 0..strangers.len() {

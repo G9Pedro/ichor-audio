@@ -62,7 +62,8 @@ pub fn Surface.area(s: Surface) -> f32 { s.wide * s.high }
 /// Something solid with six flat sides.
 @derive(Copy)
 pub struct Solid { pub low: Place, pub high: Place }
-priv fn Solid.holds(b: Solid, p: Place) -> bool {
+/// Whether a place is inside the box, not on its skin.
+pub fn Solid.holds(b: Solid, p: Place) -> bool {
     p.x > b.low.x && p.x < b.high.x && p.y > b.low.y && p.y < b.high.y && p.z > b.low.z && p.z < b.high.z
 }
 

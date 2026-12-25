@@ -75,8 +75,9 @@ priv fn Cells.new(b: Building) -> Cells {
     c
 }
 
-/// The eight cells around a place and the share of each, solid ones left out.
+/// The eight cells around a place and the share of each, solid ones left out. Outside the walls there are none, and nothing is heard.
 priv fn Cells.around(c: Cells, b: Building, p: Place) -> Vec<(u64, f32)> {
+    if !b.shell.holds(p) { return [] }
     let room = b.shell.high.minus(b.shell.low)
     let nx = (room.x / c.size + 0.5).to_u64()
     let at = p.minus(b.shell.low)

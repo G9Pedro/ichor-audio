@@ -122,6 +122,13 @@ test "a microphone far from the others still hears the straight sound" {
     // fifteen times as far is 23.5 decibels less; the air takes next to nothing here
     assert near > 0.0 && std.f32.abs(tens(near / away) - 23.5) < 1.0
 }
+test "nothing is heard outside the walls" {
+    let b = Building.read("name Low\nair 20 50\nwalls -5 5 -7 7 0 1 plaster\n")
+    let heard = b.waves(Place { x: 0.0, y: 3.0, z: 0.5 }, [Place { x: 1.0, y: 0.0, z: 0.5 }, Place { x: 1.0, y: 0.0, z: 1.25 }], 400)
+    let (inside, outside): (f32, f32) = (0.0, 0.0)
+    for i in 0..400u64 { inside += heard[i] * heard[i]; outside += heard[400 + i] * heard[400 + i] }
+    assert inside > 0.0 && outside == 0.0
+}
 test "the edge of a screen leaves half of the wave" {
     // half the space between the two is closed by a tall wall whose edge just touches the line between them
     let b = Building.read("name Test\nair 20 50\nwalls -40 40 -40 40 0 80 open\npanel screen 15 0 40 30 80 0 open\n")
