@@ -209,6 +209,7 @@ priv const SINGERS: [(f32, f32, f32); 7] = [
 /// That wakes the whole plate a little, and now and then it falls in step with one shape, which then sings out over the others until the bow
 /// loses it again.
 pub fn Row.sung(mut t: Row, at: f32, long: f32, v: f32, side: f32) {
+    if long <= 0.0 { return }
     let k = luck(at, 40.0, 87)
     // the arm: it leans in, and no two centimetres of hair hold alike
     let press: Vec<(u64, f32)> = []
@@ -219,7 +220,8 @@ pub fn Row.sung(mut t: Row, at: f32, long: f32, v: f32, side: f32) {
         press.push((frame(u), std.num.clamp(v * (0.16 + 0.84 * x * std.f32.sqrt(x)) * (1.0 + 0.9 * rough), 0.02, 1.0)))
         u += (1.0 + 0.6 * k.next()) / 170.0
     }
-    t.fed(at, press, 9999.0, BOWED, 0.085, 41, side)
+    // the longest shape is 60 dB down well before the plate is taken away
+    t.fed(at, press, at + long + 6.0, BOWED, 0.085, 41, side)
     let start = frame(at)
     let last = frame(long)
     let end = std.num.min(last + frame(6.0), if t.a.len() > start { t.a.len() - start } else { 0 })

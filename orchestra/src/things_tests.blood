@@ -106,3 +106,10 @@ test "a sound is in the hall with the players, and a mix line moves it alone" {
         assert read_score("hall ROOM\nlength 1\nsound crate 3 0.8\n").length > 3.0
     }
 }
+test "a bowed cymbal takes no bow at all, and is over a few seconds after the bow" {
+    let none = by_itself("sing 0 0.8", 1.0)
+    for x in none.a { assert x == 0.0 }
+    let r = by_itself("sing 1.5 0.8 long 1", 9.0)
+    assert strong(r, 1.2, 1.5) > -60.0
+    for i in frame(7.9)..r.a.len() { assert r.a[i] == 0.0 && r.b[i] == 0.0 }
+}
