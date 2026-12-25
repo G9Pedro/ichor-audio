@@ -177,6 +177,7 @@ test "a note lights up in the frame it sounds in, not one before and not one aft
             let first = std.f64.ceil(n.at * 60.0 - 0.5).to_i64()
             let f = s.frames(g, style, (first - 2).to_f64() / 60.0, 5, (0.0, 0.0))
             let p = Painter.new(card()?, find_look("water")?, style, s, g, f)?
+            defer p.close()
             let px: Vec<Vec<u8>> = [p.bytes(i, f[i].reach)? for i in 0..5u64]
             let (before, then, after) = (rise(px[0], px[1]), rise(px[1], px[2]), rise(px[2], px[3]))
             assert then > 60.0
@@ -198,6 +199,7 @@ priv fn same(look: str) -> bool needs { std.sys.Fs, Mac } fails { Trouble } {
     let p = Painter.new(card()?, find_look(look)?, style, s, g, film)?
     let again = Painter.new(card()?, find_look(look)?, style, s, g, film)?
     let q = Painter.new(card()?, find_look(look)?, style, s, g, one)?
+    defer { p.close(); again.close(); q.close() }
     for i in 0..12u64 { let _ = p.bytes(i, film[i].reach)?; let _ = again.bytes(i, film[i].reach)? }
     let a = p.bytes(12, film[12].reach)?
     // what is simulated began a moment earlier in the film, and has all but forgotten it

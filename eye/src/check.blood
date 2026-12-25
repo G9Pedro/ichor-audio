@@ -129,6 +129,7 @@ priv fn safe(s: Story, look: Look, style: Style, span: (f64, f64), fades: (f64, 
         let small = Style { format: shape.name.clone(), width: w, height: h, rate: 30.0, grain: 0.0, ..style.clone() }
         let f = s.frames(g, small, span.0, ((span.1 - span.0) * small.rate).to_u64(), fades)
         let p = Painter.new(card()?, look, small, s, g, f)?
+        defer p.close()
         let rows: Vec<Vec<f64>> = [Vec.with_capacity(f.len()) for _ in 0..TILES.0 * TILES.1 + 1]
         for i in 0..f.len() { let t = tiles(p.bytes(i, f[i].reach)?, w, h); for k in 0..t.len() { rows[k].push(t[k]) } }
         let (said, ok) = verdict(rows, small.rate, span.0)

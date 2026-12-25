@@ -62,13 +62,19 @@ priv fn picture(d: Obj, format: u64, w: u64, h: u64, use_: u64, small: bool) -> 
 priv fn kernel(d: Obj, l: Obj, name: str) -> Obj needs { Mac } fails { Trouble } {
     let wrong: Option<Obj> = .None
     let f = need(Mac.function(l, text(name)?), .None, "the shader $name")?
+    defer Mac.release(f)
     need(Mac.compute(d, f, mut wrong), wrong, "the shader $name")?
 }
 priv fn drawing(d: Obj, l: Obj, vertex: str, fragment: str, over: u64, merge: bool = false) -> Obj needs { Mac } fails { Trouble } {
     let wrong: Option<Obj> = .None
     let how = Mac.make(Mac.render_class())
-    Mac.set_vertex(how, need(Mac.function(l, text(vertex)?), .None, "the shader $vertex")?)
-    Mac.set_fragment(how, need(Mac.function(l, text(fragment)?), .None, "the shader $fragment")?)
+    defer Mac.release(how)
+    let places = need(Mac.function(l, text(vertex)?), .None, "the shader $vertex")?
+    defer Mac.release(places)
+    let colours = need(Mac.function(l, text(fragment)?), .None, "the shader $fragment")?
+    defer Mac.release(colours)
+    Mac.set_vertex(how, places)
+    Mac.set_fragment(how, colours)
     let c = Mac.at(Mac.colours(how), 0)
     Mac.set_format(c, HALF)
     // 5 lets what is in front hide what is behind; 1 only adds
@@ -97,6 +103,7 @@ pub fn Painter.new(d: Obj, look: Look, style: Style, s: Story, g: Stage, frames:
     let shapes_ = "${abi.Metal.metal_decl(Option<Frame>.None)}${abi.Metal.metal_decl(Option<Strand>.None)}"
     let head = "#include <metal_stdlib>\nusing namespace metal;\n$shapes_$numbers"
     let l = need(Mac.library(d, text("$head${COMMON}${look.source}")?, .None, mut wrong), wrong, "the shaders of ${look.name}")?
+    defer Mac.release(l)
     let none: Vec<Obj> = []
     let (cw, ch) = (std.num.max(look.carved.0, 1), std.num.max(look.carved.1, 1))
     let p = Painter {
@@ -146,7 +153,9 @@ pub fn Painter.new(d: Obj, look: Look, style: Style, s: Story, g: Stage, frames:
     if look.carve != "" {
         let c = Mac.commands(p.queue)
         let e = Mac.compute_encoder(c)
-        Mac.set_compute(e, kernel(d, l, look.carve)?)
+        let carver = kernel(d, l, look.carve)?
+        defer Mac.release(carver)
+        Mac.set_compute(e, carver)
         Mac.set_texture(e, p.carved, 0)
         run(e, cw, ch)
         Mac.end(e)
@@ -156,6 +165,19 @@ pub fn Painter.new(d: Obj, look: Look, style: Style, s: Story, g: Stage, frames:
         Mac.commit(c)
     }
     p
+}
+/// Gives back everything on the graphics card. A command may draw many films, and each needs room of its own.
+pub fn Painter.close(p: Painter) needs { Mac } {
+    for x in [p.queue, p.scene, p.halve, p.spread, p.finish, p.grey, p.tint, p.still] { Mac.release(x) }
+    for x in [p.notes, p.frames, p.carved, p.full, p.done, p.bytes] { Mac.release(x) }
+    for all in [p.under.view_of(), p.over.view_of(), p.low.view_of(), p.down.view_of(), p.up.view_of()] {
+        for x in all { Mac.release(x) }
+    }
+    for t in p.tank {
+        for x in [t.step, t.settle, t.force, t.shown.0, t.shown.1, t.steps] { Mac.release(x) }
+        for x in t.push { Mac.release(x) }
+        for (a, b) in t.states { Mac.release(a); Mac.release(b) }
+    }
 }
 
 priv fn open(c: Obj, onto: Obj) -> Obj needs { Mac } {

@@ -167,7 +167,11 @@ priv fn work(what: str, args: Vec<str>) -> u8
     let with = flags.word("with", "")
     wish.read(if with != "" { read_file(with, "the settings")? } else { beside("${stem(files[0])}.look") })?
     for (n, v) in flags.all { wish.set(n, v)? }
-    if what == "show" { return show(piece.listening(wish.word("stems", ""))?, files[1], wish, .None)? }
+    if what == "show" {
+        wish.can_film(files[1])?
+        show(piece.listening(wish.word("stems", ""))?, files[1], wish, sound_of(piece, files[1], wish)?)?
+        return 0
+    }
     let style = wish.style()?
     if what == "check" {
         let (story, good) = (wish.aim(piece.story)?, true)
@@ -190,6 +194,7 @@ priv fn work(what: str, args: Vec<str>) -> u8
     if what == "sheet" { return sheet(piece.story, g, look, style, times, files[1])? }
     let f = piece.story.frames(g, style, times[0], 1, (0.0, 0.0))
     let p = Painter.new(card()?, look, style, piece.story, g, f)?
+    defer p.close()
     save(files[1], style.width, style.height, move p.bytes(0, f[0].reach)?)?
     0
 }
@@ -217,6 +222,7 @@ priv fn sheet(s: Story, g: Stage, look: Look, style: Style, times: Vec<f64>,
         for t in times { f.append_move(s.frames(g, one, t, 1, (0.0, 0.0))) }
         for i in 0..f.len() { f[i].mark = std.simd.u32x4.from_array([i.to_u32(), 0, 0, 0]) }
         let p = Painter.new(card()?, look, one, s, g, f)?
+        defer p.close()
         for i in 0..times.len() {
             let px = p.bytes(i, f[i].reach)?
             let (x0, y0): (u64, u64) = if every { (left, gap + i * (h + gap)) } else { (i * w, 0) }
@@ -253,38 +259,44 @@ priv fn cuts(file: str, folder: str, flags: Wish) -> u8
     if folder != "" { std.sys.Fs.make_dir_all(folder) catch { _ => fail Trouble { says: "the folder $folder cannot be made" } } }
     let piece = open_piece(song)?
     for i in 0..all.len() { for (n, v) in flags.all { all[i].1.set(n, v)? } }
-    if all[0].1.word("stems", "") != "" { piece.story.listen(all[0].1.word("stems", ""))? }
     if folder == "" {
         let good = true
         for (name, w) in all {
             std.sys.Stdio.eprintln("$name")
             let span = (w.number("from", 0.0, -LEAD_IN, 99999.0)?, w.number("to", piece.story.length, 0.0, 99999.0)?)
-            if !safe(w.aim(piece.story)?, find_look(w.word("look", "water"))?, w.style()?, span, (w.number("up", 0.0, 0.0, 30.0)?,
+            if !safe(w.aim(piece.listening(w.word("stems", ""))?.story)?, find_look(w.word("look", "water"))?, w.style()?, span, (w.number("up", 0.0, 0.0, 30.0)?,
                 w.number("down", 0.6, 0.0, 30.0)?))? { good = false }
         }
         return if good { 0 } else { 1 }
     }
-    // one recording for all of them, so the orchestra plays once at most
-    let tape = sound_of(piece, "$folder/${all[0].0}", all[0].1)?
-    for (name, w) in all { let _ = show(piece, "$folder/$name.mp4", w, tape)? }
+    // everything that can be wrong is found before the orchestra plays, which takes minutes
+    for (name, w) in all { w.can_film("$folder/$name.mp4")? }
+    // cuts that ask for the same sound share it, so the orchestra plays once at most
+    let (asked, tape): (Option<str>, Option<audio.Buffer>) = (.None, .None)
+    for (name, w) in all {
+        let out = "$folder/$name.mp4"
+        let sound = w.word("sound", "")
+        let same = if asked is .Some(x) { x == sound } else { false }
+        if !same { tape = sound_of(piece, out, w)?; asked = .Some(sound) }
+        show(piece.listening(w.word("stems", ""))?, out, w, tape)?
+    }
     0
 }
 
-/// Draws a film, or one of every look and shape that was asked for, and lays the sound under it. `tape` is the sound when it has
-/// been opened already.
-priv fn show(piece: Piece, out: str, wish: Wish, tape: Option<audio.Buffer>) -> u8
-    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks, Mac }
+/// Draws a film, or one of every look and shape that was asked for, and lays the sound under it.
+priv fn show(piece: Piece, out: str, wish: Wish, heard: Option<audio.Buffer>)
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, Mac }
     fails { Trouble } {
-    if !out.ends_with(".mp4") && !out.ends_with(".mov") { fail Trouble { says: "the film is written to .mp4 or .mov, not $out" } }
     let looks = wanted_looks(wish.word("look", "water"))
-    // everything that can be wrong is found before the orchestra plays, which takes minutes
-    for name in looks { let _ = find_look(name)? }
-    let _ = wish.style()?
-    let heard = if tape is .Some(_) { tape } else { sound_of(piece, out, wish)? }
     for name in looks {
         draw(piece, with_word(out, if looks.len() > 1 { name } else { "" }), find_look(name)?, wish, heard)?
     }
-    0
+}
+/// Says what is wrong with the name of a film, its looks or its settings.
+priv fn Wish.can_film(w: Wish, out: str) needs { std.sys.Fs } fails { Trouble } {
+    if !out.ends_with(".mp4") && !out.ends_with(".mov") { fail Trouble { says: "the film is written to .mp4 or .mov, not $out" } }
+    for name in wanted_looks(w.word("look", "water")) { let _ = find_look(name)? }
+    let _ = w.style()?
 }
 /// The looks a wish names: one, several with spaces between, or all that come with the package.
 priv fn wanted_looks(asked: str) -> Vec<str> {
@@ -342,6 +354,7 @@ priv fn draw(piece: Piece, out: str, look: Look, wish: Wish, heard: Option<audio
         let path = with_word(out, if several(style.format) { shape.name } else { "" })
         let frames = story.frames(g, one, from, count, (up, down))
         let p = Painter.new(d, look, one, story, g, frames)?
+        defer p.close()
         let r = p.film(d, one, frames, Reel { path: path.clone(), codec: wish.word("codec", "h264"), mbps: wish.number("mbps", 0.0,
             0.0, 400.0)?, sound: sound.clone() })?
         let speed = r.frames.to_f64() / r.seconds

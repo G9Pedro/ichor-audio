@@ -11,7 +11,7 @@ Ichor writes, plays and judges music, all in Blood 0.0.22. [CONTRIBUTING.md](CON
 - `command/`: the `ichor` program over the four.
 - `habits/`: what wind players have learned. `ichor play` and `blood test` may add to it; do not commit that by accident.
 
-The composer, the orchestra and the ear meet only in files: songs, notes, WAV. Keep them apart. The eye reads a song with the composer and never looks at the sound.
+The composer, the orchestra and the ear meet only in files: songs, notes, WAV. Keep them apart. The eye reads a song with the composer: what it draws comes from the notes. Only when each note is seen may follow a recording, with `--stems`.
 
 ## Before you say it is done
 

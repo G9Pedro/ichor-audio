@@ -124,12 +124,21 @@ priv fn Film.planes(mut f: Film, d: Obj, p: Obj, w: u64, h: u64) -> (Obj, Obj) n
     (a, b)
 }
 
+/// Gives back the writer and the pictures it shared with the graphics card.
+priv fn Film.close(f: Film) needs { Mac } {
+    for (_, a, b) in f.seen { Mac.release(a); Mac.release(b) }
+    if f.ears is .Some(x) { Mac.release(x) }
+    if f.tape is .Some(x) { Mac.release(x) }
+    Mac.release(f.bridge); Mac.release(f.eyes); Mac.release(f.writer)
+}
+
 /// Draws every frame and writes the film.
 pub fn Painter.film(mut p: Painter, d: Obj, style: Style, frames: Vec<Frame>,
     r: Reel) -> Tally needs { Mac, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { Trouble } {
     let outer = Mac.pool()
     defer Mac.drain(outer)
     let f = open_film(r, style)?
+    defer f.close()
     let pool = need(Mac.pixel_pool(f.bridge), .None, "pictures for the encoder")?
     let began = std.sys.Clock.now()
     let (card, waited): (f64, f64) = (0.0, 0.0)
