@@ -105,6 +105,17 @@ priv fn chime(all: Vec<Free>, seed: u32) -> Vec<f32> {
     out
 }
 
+/// How many players of an instrument there are. Lines of one section share their players; the voices of a divided one do not.
+pub fn players_of(who: str, parts: Vec<Part>, cast: Vec<Cast>) -> u32 {
+    let seen: Vec<(str, u32)> = []
+    for i in 0..parts.len() {
+        if parts[i].who != who { continue }
+        for c in cast[i].chairs {
+            if !(for (w, n) in seen { if w == c.who && n == c.number { break true } } else { false }) { seen.push((c.who.clone(), c.number)) }
+        }
+    }
+    seen.len().to_u32()
+}
 /// Which chairs have something free to ring, and what they answer: asked before the room gets ready, one desk for each family.
 pub fn Room.resting(mut r: Room, parts: Vec<Part>, cast: Vec<Cast>) -> Vec<u64> {
     let (seen, out): (Vec<str>, Vec<u64>) = ([], [])
@@ -112,19 +123,14 @@ pub fn Room.resting(mut r: Room, parts: Vec<Part>, cast: Vec<Cast>) -> Vec<u64> 
         let who = parts[i].who.clone()
         if (for w in seen { if w == who { break true } } else { false }) || cast[i].chairs.len() == 0 { continue }
         seen.push(who.clone())
-        let seats: u32 = 0
         let heads: Vec<f32> = []
         for p in parts {
-            if p.who == who {
-                seats = std.num.max(seats, p.seats)
-                if who == "timpani" {
-                    for n in p.notes {
-                        if heads.len() < 5 && !(for h in heads { if h == n.midi { break true } } else { false }) { heads.push(n.midi) }
-                    }
-                }
+            if p.who != who || who != "timpani" { continue }
+            for n in p.notes {
+                if heads.len() < 5 && !(for h in heads { if h == n.midi { break true } } else { false }) { heads.push(n.midi) }
             }
         }
-        let all = free(who, seats, heads)
+        let all = free(who, players_of(who, parts, cast), heads)
         if all.len() == 0 { continue }
         let chairs = cast[i].chairs
         let (one, two) = (chairs[0].clone(), chairs[chairs.len() / 2].clone())

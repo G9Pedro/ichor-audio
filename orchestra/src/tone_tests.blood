@@ -176,6 +176,25 @@ test "a section that does not divide evenly still gives every player a chair of 
     for c in cast { for x in c.chairs { taken.push(x.number) } }
     assert taken == [0, 1, 2, 3, 4]
 }
+test "a divided section has as many strings to ring as a whole one" {
+    let b = Building.read(hall_page("HALL") ?? "")
+    let whole: Vec<Part> = [someone("all.viola.long", "viola", 5), someone("all.viola.pluck", "viola", 5)]
+    let divided: Vec<Part> = [someone("all.viola.1of2", "viola", 3), someone("all.viola.2of2", "viola", 2), someone("all.viola.pluck", "viola", 5)]
+    let apart: Vec<Part> = [someone("first.violin", "violin", 8), someone("second.violin", "violin", 6), someone("tune.violin", "violin", 1)]
+    assert players_of("viola", whole, b.cast(whole)) == 5 && players_of("viola", divided, b.cast(divided)) == 5
+    assert players_of("violin", apart, b.cast(apart)) == 15 && players_of("harp", apart, b.cast(apart)) == 0
+}
+test "typing and breathing are heard the way the music is" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let typing = "length 1\ntogether 0\nringing 0\ntail 0.4\nkey 0.2 0.5 0.5\n"
+        let (all, tail) = (read_score("hall ROOM\n$typing").play(), read_score("hall ROOM hear tail\n$typing").play())
+        assert tail.room.part == .Tail && tail.room.tail == 0.4 && all.room.part == .All
+        // the straight sound of a key is much louder than what the room makes of it
+        let (loud, soft): (f32, f32) = (0.0, 0.0)
+        for i in 0..all.out.a.len() { loud = std.num.max(loud, std.f32.abs(all.out.a[i])); soft = std.num.max(soft, std.f32.abs(tail.out.a[i])) }
+        assert soft > 0.0 && soft < loud * 0.3
+    }
+}
 test "two settings a hair apart never share an answer" {
     let b = Building.read(hall_page("HALL") ?? "")
     let c = b.chair("violin", 0)

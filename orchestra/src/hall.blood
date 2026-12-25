@@ -10,8 +10,7 @@ pub struct Hall { pub out: Row, pub room: Room }
 /// Lets somebody play between two places on the stage without asking the store. `spot` is how loud their own microphone is, in decibels.
 pub fn Hall.seat(mut h: Hall, r: Row, who: str, gain: f32, from: (f32, f32), to: (f32, f32), spot: f32) {
     let (one, two) = (h.room.building.chair_at(who, 1000, from.0, from.1), h.room.building.chair_at(who, 1001, to.0, to.1))
-    let place = Room.open(h.room.building)
-    place.tail = h.room.tail; place.part = h.room.part
+    let place = h.room.emptied()
     let desk = place.desk(one, two, spot, place.building.close_to([one.clone(), two.clone()]), 0.0, [])
     place.at_once(desk)
     h.add(place.plays(r, desk, gain), 0)

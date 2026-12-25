@@ -138,7 +138,7 @@ pub fn Score.play(s: Score) -> Hall needs { std.sys.Fs, std.sys.Env, std.sys.Std
     let free: Vec<u64> = if s.setting.ringing > 0.0 { place.resting(s.parts, s.setting.cast(place.building, s.parts)) } else { [] }
     place.ready()
     let sways = place.loosened(jobs, s.setting.moving)
-    let h = Hall { out: Row.new(s.length + place.building.dies_in() + (if free.len() > 0 { 1.6 } else { 0.6 })), room: Room.open(place.building) }
+    let h = Hall { out: Row.new(s.length + place.building.dies_in() + (if free.len() > 0 { 1.6 } else { 0.6 })), room: place.emptied() }
     // the longest first, so nobody waits for one slow player at the end
     jobs.sort_by(|a, b| { let (x, y) = ((a.line[a.line.len() - 1].at - a.off) * (a.to - a.from).to_f32(), (b.line[b.line.len() - 1].at - b.off) * (b.to - b.from).to_f32()); if x > y { std.Ordering.Less } else if x < y { std.Ordering.Greater } else { std.Ordering.Equal } })
     let stems = std.os.env("STEMS") ?? ""

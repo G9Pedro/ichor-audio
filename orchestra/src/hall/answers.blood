@@ -44,6 +44,9 @@ pub fn Room.open(b: Building) -> Room {
     let tracer = Tracer.new(b); Room { building: b.clone(), tail: 1.0, part: .All, desks: [], tracer, answers: [], tails: [] }
 }
 
+/// The same place, heard the same way, with nobody in it yet.
+pub fn Room.emptied(r: Room) -> Room { let x = Room.open(r.building); x.tail = r.tail; x.part = r.part; x }
+
 /// How long the slowest octave needs to die away by a millionth, by Sabine's reckoning.
 pub fn Building.dies_in(b: Building) -> f32 {
     let most: f32 = 0.0
