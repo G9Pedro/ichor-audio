@@ -74,7 +74,7 @@ pub fn Wish.style(w: Wish) -> Style fails { Trouble } {
     let short = (w.number("size", 1080.0, 64.0, 2160.0)? / (if draft { 4.0 } else { 2.0 })).to_u64() * 2
     let format = w.word("format", "vertical")
     let (width, height) = find_shape(if format == "all" { "vertical" } else { format.split(" ")[0].clone() })?.pixels(short)
-    if several(format) && format != "all" { for x in format.split(" ") { let _ = find_shape(x.trim())? } }
+    if several(format) && format != "all" { for x in words_in(format) { let _ = find_shape(x)? } }
     Style {
         look: w.word("look", "water"), format, width, height, rate: w.number("rate", if draft { 30.0 } else { 60.0 }, 1.0, 120.0)?
         turn: w.number("turn", 0.0, -360.0, 360.0)?, rich: w.number("rich", 1.0, 0.0, 2.0)?, roam: w.number("roam", 1.0, 0.0, 2.0)?
@@ -305,7 +305,7 @@ priv fn Wish.can_film(w: Wish, out: str) needs { std.sys.Fs } fails { Trouble } 
 priv fn wanted_looks(asked: str) -> Vec<str> {
     if asked == "all" { return [called(x) for x in looks()] }
     if asked.ends_with(".metal") { return [asked.clone()] }
-    [x.trim().clone() for x in asked.split(" ") if x.trim() != ""]
+    words_in(asked)
 }
 /// The name of a film with a word put before its ending. No word leaves it as it is.
 priv fn with_word(path: str, word: str) -> str {

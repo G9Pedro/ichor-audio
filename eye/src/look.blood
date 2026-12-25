@@ -52,7 +52,7 @@ priv fn looks() -> Vec<str> { [WATER.clone(), INK.clone(), IRIS.clone()] }
 
 /// The word after `// look`, which every look begins with.
 priv fn called(source: str) -> str {
-    for l in source.lines() { let w = l.trim().split(" "); if w.len() > 2 && w[0] == "//" && w[1] == "look" { return w[2].clone() } }
+    for l in source.lines() { let w = words_in(l); if w.len() > 2 && w[0] == "//" && w[1] == "look" { return w[2].clone() } }
     ""
 }
 /// What the looks are called.
@@ -91,7 +91,7 @@ priv fn read_look(source: str) -> Look fails { Trouble } {
     for l in source.lines() {
         let line = l.trim()
         if line != "" && !line.starts_with("// ") { break }
-        let w = [x.clone() for x in line.split(" ") if x != ""]
+        let w = words_in(line)
         if w.len() < 2 { continue }
         let what = w[1].clone()
         if what == "print" { k.print = true; continue }

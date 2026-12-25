@@ -22,3 +22,6 @@ priv fn note_name(midi: i64) -> str {
     let names: [str; 12] = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
     "${names[wrap(midi, 12).to_u64()]}${(midi - wrap(midi, 12)) / 12 - 1}"
 }
+
+/// The words of a line, however many spaces are around them. The orchestra reads a desk in the same way.
+priv fn words_in(line: str) -> Vec<str> { [w.trim().clone() for w in line.split(" ") if w.trim() != ""] }

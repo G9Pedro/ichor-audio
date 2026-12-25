@@ -51,6 +51,12 @@ test "numbers are written with the decimals that were asked for" {
     assert note_name(60) == "C4" && note_name(21) == "A0"
     assert wrap(-1, 12) == 11
 }
+test "a desk is read with any spaces, as the orchestra reads it" {
+    let song = composer.read_song("title \"t\"\nkey C major\nmetre 4/4\ntempo 60\npart tune = violin 1 octave 5 as tune\nsection a bars 1\nchords | C |\ntune: | f 1q rq rh |\n")
+    for desk in ["early 0.05", "early  0.05", "  early   0.05  ", "\tearly 0.05", "tail 2\n   early 0.05\r\n"] {
+        assert std.f64.abs(tell(song, desk).early - 0.05) < 0.000001
+    }
+}
 test "a desk that moves the recording forward does not move the picture back" {
     let song = "title \"t\"\nkey C major\nmetre 4/4\ntempo 60\npart tune = violin 1 octave 5 as tune\nsection a bars 2\nchords | C | C |\ntune: | f 1q rq rh | f 1q rq rh |\n"
     let s = tell(composer.read_song(song), "early 0.05")

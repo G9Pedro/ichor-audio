@@ -120,7 +120,7 @@ priv fn tell(song: composer.Song, desk: str) -> Story {
     let p = composer.perform(song)
     let clock = heard(p)
     let early: f64 = 0.0
-    for l in desk.lines() { let w = l.split(" "); if w[0] == "early" && w.len() > 1 { early = std.num.parse_f64(w[1].trim()) ?? 0.0 } }
+    for l in desk.lines() { let w = words_in(l); if w.len() > 1 && w[0] == "early" { early = std.num.parse_f64(w[1]) ?? 0.0 } }
     let home = song.sections[0].key
     let sec_away: Vec<f64> = [std.num.max(fifths(s.key.home(), home.home()), -5).to_f64() for s in song.sections]
     let story = Story { title: song.title.clone(), length: p.length, last: 0.0, notes: [], chords: [], stretches: [], phrases: []

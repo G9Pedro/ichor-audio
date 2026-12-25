@@ -34,6 +34,6 @@ pub fn Shape.pixels(s: Shape, short: u64) -> (u64, u64) {
     if s.wide <= s.high { (short, short * s.high / s.wide / 2 * 2) } else { (short * s.wide / s.high / 2 * 2, short) }
 }
 /// Whether a film in this shape is asked for by a `format`: one shape, several with spaces between, or `all`.
-priv fn wanted(format: str, name: str) -> bool { format == "all" || format.split(" ").contains(name) }
+priv fn wanted(format: str, name: str) -> bool { format == "all" || words_in(format).contains(name) }
 /// Whether that is more than one film.
 priv fn several(format: str) -> bool { format == "all" || format.contains(" ") }
