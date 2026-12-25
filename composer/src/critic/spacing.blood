@@ -1,0 +1,95 @@
+/// Spacing: mud at the bottom, holes in the middle, and a bass too far from the rest.
+namespace composer
+
+/// The lowest sounding note at a tick, and the one above it if there is one.
+priv fn low_pair(q: Study, tick: i64) -> Option<(Sound, Option<Sound>)> {
+    let (a, b): (Option<Sound>, Option<Sound>) = (.None, .None)
+    for x in q.sounds {
+        if x.at > tick { break }
+        if x.end <= tick || x.role == .Drum { continue }
+        let .Some(l) = a else {
+            a = .Some(x)
+            continue
+        }
+        if x.midi < l.midi {
+            b = a
+            a = .Some(x)
+        } else if x.midi > l.midi {
+            if b is .Some(m) { if x.midi < m.midi { b = .Some(x) } } else { b = .Some(x) }
+        }
+    }
+    let .Some(low) = a else { return .None }
+    .Some((low, b))
+}
+
+/// The lowest note on which an interval still sounds as two notes: the wider it is, the lower it may stand.
+priv fn clear_above(half_steps: i64) -> i64 {
+    if half_steps <= 1 { return 52 }
+    match half_steps { 2 => 50, 3 => 48, 4 => 46, 5 | 6 => 44, _ => 0 }
+}
+
+/// Mud at the bottom, and holes in the middle, beat by beat.
+priv fn check_spacing(mut s: Song, q: Study) {
+    let (mud, holes, far): (i64, i64, i64) = (0, 0, 0)
+    for (t, _) in every_beat(s) {
+        if low_pair(q, t) is .Some((l, .Some(m))) {
+            if mud < 6 && check_mud(mut s, q, l, m) { mud += 1 }
+            // the bass should not be alone in the cellar while the band is loud
+            let d = m.midi - l.midi
+            if l.loud > 0.6 && m.loud > 0.6 && d > 19 && l.role == .Bass {
+                far += 1
+                if far == 3 {
+                    s.fault(
+                        .Warning, "V09 far bass", s.notes[l.ev],
+                        "the bass stands $d half steps under the next voice while the band plays loud: the bottom falls off",
+                        "put cellos, bassoon or a trombone in between, or raise the bass an octave"
+                    )
+                }
+            }
+        }
+        if q.hole_at(t) is .Some((under, over)) {
+            holes += 1
+            if holes == 2 {
+                let gap = "${note_name(under)} and ${note_name(over)}"
+                s.fault_at(
+                    .Warning, "V08 empty middle", t,
+                    "loud, with nothing between $gap: a big sound with a hole where its body should be",
+                    "put horns or violas in the gap"
+                )
+            }
+        }
+    }
+}
+
+/// Two low notes too close together to stay clear. Says whether it made a new remark.
+priv fn check_mud(mut s: Song, q: Study, l: Sound, m: Sound) -> bool {
+    let d = m.midi - l.midi
+    let secs = q.clock.time(least(l.end, m.end)) - q.clock.time(most(l.at, m.at))
+    if l.midi >= clear_above(d) || secs <= 0.5 { return false }
+    let bad = l.midi < 43 && d < 5 && l.loud > 0.2
+    let was = s.remarks.len()
+    let pair = "${note_name(l.midi)} and ${note_name(m.midi)} are ${step_words(d)} apart"
+    s.fault(
+        if bad { .Error } else { .Warning }, "V07 mud", s.notes[m.ev],
+        "$pair down where only fifths and octaves stay clear: a growl, not a chord",
+        "lift the upper one an octave with ', or leave it out"
+    )
+    s.remarks.len() > was
+}
+
+/// The first wide gap above the two lowest notes, while the band is loud.
+priv fn Study.hole_at(q: Study, tick: i64) -> Option<(i64, i64)> {
+    let keys: Vec<i64> = []
+    let loud: f64 = 0.0
+    for x in q.sounds {
+        if x.at > tick { break }
+        if x.end > tick && x.role != .Drum {
+            keys.push(x.midi)
+            loud = std.num.max(loud, x.loud)
+        }
+    }
+    if loud <= 0.6 || keys.len() < 4 { return .None }
+    keys.sort()
+    for i in 2..keys.len() { if keys[i] - keys[i - 1] > 14 { return .Some((keys[i - 1], keys[i])) } }
+    .None
+}

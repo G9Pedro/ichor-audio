@@ -1,0 +1,57 @@
+/// The line a listener would follow.
+namespace ear
+
+/// How many places a listener can be at each moment: with one of five notes, or, the last, with none of them.
+priv const SEATS: u64 = 6
+priv const NOWHERE: u64 = 5
+
+/// How good it is to be with note `s` of a moment. `usual` is how strong the strongest note usually is.
+priv fn pull_of(top: Vec<Pitch>, s: u64, usual: f32) -> f32 {
+    if s < top.len() {
+        let t = top[s]
+        return std.num.min(t.strength / usual, 1.6) * (0.75 + 0.35 * ramp(t.midi, 45.0, 72.0)) - 0.30
+    }
+    if s == NOWHERE { 0.0 } else { -1000000.0 }
+}
+
+/// What it costs to go from note `q` of one moment to note `s` of the next.
+priv fn leap(was: Vec<Pitch>, q: u64, now: Vec<Pitch>, s: u64) -> f32 {
+    if q == NOWHERE || s == NOWHERE { return if q == s { 0.0 } else { 0.5 } }
+    if q >= was.len() { return 1000000.0 }
+    let d = std.f32.abs(was[q].midi - (if s < now.len() { now[s].midi } else { 0.0 }))
+    if d < 0.8 { 0.0 } else { 0.55 + 0.06 * std.num.min(d, 24.0) }
+}
+
+/// Which note of each moment belongs to the line a listener would follow: strong, high, and not jumping about.
+priv fn lead_line(tops: Vec<Vec<Pitch>>) -> Vec<Option<Pitch>> {
+    let first = [if t.len() > 0 { t[0].strength } else { 0.0f32 } for t in tops]
+    let usual = std.num.max(rank(first.view_of(), 0.7), 0.000001)
+    let score: Vec<f32> = Vec.filled(SEATS, 0.0)
+    let back: Vec<Vec<u64>> = []
+    for i in 0..tops.len() {
+        let next: Vec<f32> = Vec.filled(SEATS, -1000000000.0)
+        let from: Vec<u64> = Vec.filled(SEATS, NOWHERE)
+        for s in 0..SEATS {
+            let gain = pull_of(tops[i], s, usual)
+            for q in 0..SEATS {
+                let v = score[q] + gain - (if i == 0 { 0.0 } else { leap(tops[i - 1], q, tops[i], s) })
+                if v > next[s] {
+                    next[s] = v
+                    from[s] = q
+                }
+            }
+        }
+        score = move next
+        back.push(move from)
+    }
+    let at = NOWHERE
+    for s in 0..SEATS { if score[s] > score[at] { at = s } }
+    let out: Vec<Option<Pitch>> = []
+    for k in 0..tops.len() {
+        let i = tops.len() - 1 - k
+        out.push(if at < tops[i].len() { .Some(tops[i][at]) } else { .None })
+        at = back[i][at]
+    }
+    out.reverse()
+    out
+}

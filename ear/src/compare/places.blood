@@ -1,0 +1,52 @@
+/// Where two takes of the same music part company.
+namespace ear
+
+/// The stretches where they differ most, longest and strongest first.
+priv fn partings(a: Heard, b: Heard) -> Vec<Parting> {
+    let (h, g): (view Nerve, view Nerve) = (a.nerve, b.nerve)
+    let level = level_step(a, b)
+    let n = std.num.min(h.steps, g.steps)
+    let (gap, up): (Vec<f32>, Vec<f32>) = ([], [])
+    for i in 0..n {
+        // loudness apart from the level of the whole, and the tone
+        let s = phon_step(h.sone[i], g.sone[i]) - (if std.f32.abs(level) < 20.0 { level } else { 0.0 })
+        up.push(if std.num.max(h.sone[i], g.sone[i]) > 1.0 { s } else { 0.0 })
+        gap.push(
+            if std.num.min(h.sone[i], g.sone[i]) > 1.0 {
+                tone_gap(tone_of(a.mind, i, i + 1).view_of(), tone_of(b.mind, i, i + 1).view_of())
+            } else {
+                0.0
+            }
+        )
+    }
+    up = smooth(up.view_of(), 5)
+    gap = smooth(gap.view_of(), 5)
+    let usual = rank(gap.view_of(), 0.3)
+    let out: Vec<Parting> = []
+    for at in spans(n, 0.3, { i => std.f32.abs(up[i]) > 2.0 || gap[i] > usual + 1.2 }) {
+        let (i, j) = ((at.from * PACE).to_u64(), std.num.min((at.to * PACE).to_u64(), n))
+        let (s, t) = (over(up.view_of(), i, j), over(gap.view_of(), i, j) - usual)
+        let what = if std.f32.abs(s) >= t {
+            let how = if s > 0.0 { "louder" } else { "quieter" }
+            "${tenths(std.f32.abs(s))} phon $how than the rest would lead one to expect"
+        } else {
+            most_moved(tone_of(a.mind, i, j), tone_of(b.mind, i, j))
+        }
+        out.push(Parting {
+            from: at.from
+            to: at.to
+            steps: std.num.max(std.f32.abs(s) / 1.0, t / 0.8)
+            what
+        })
+    }
+    out.sort_by(|x, y| order(y.steps * (y.to - y.from + 0.5), x.steps * (x.to - x.from + 0.5)))
+    out
+}
+
+/// Says which band moved most between two tones.
+priv fn most_moved(a: Vec<f32>, b: Vec<f32>) -> str {
+    let k: u64 = 0
+    for r in 0..BANDS { if std.f32.abs(b[r] - a[r]) > std.f32.abs(b[k] - a[k]) { k = r } }
+    let way = if b[k] > a[k] { "more" } else { "less" }
+    "the tone moved, most of all $way around ${ones(place_hz(k * 4 + 1))} Hz"
+}

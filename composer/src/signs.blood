@@ -1,0 +1,121 @@
+/// The small signs of the notation: loudness, lengths, octaves and the marks after a note.
+namespace composer
+
+/// The loudness of a written dynamic, from 0 to 1.
+priv fn loudness(w: str) -> Option<f64> {
+    match w {
+        "ppp" => .Some(0.08)
+        "pp" => .Some(0.15)
+        "p" => .Some(0.30)
+        "mp" => .Some(0.40)
+        "mf" => .Some(0.50)
+        "f" => .Some(0.70)
+        "ff" => .Some(0.90)
+        "fff" => .Some(1.0)
+        _ => .None
+    }
+}
+
+/// The nearest written dynamic to a loudness.
+priv fn dynamic(v: f64) -> str {
+    if v < 0.115 {
+        "ppp"
+    } else if v < 0.225 {
+        "pp"
+    } else if v < 0.35 {
+        "p"
+    } else if v < 0.45 {
+        "mp"
+    } else if v < 0.6 {
+        "mf"
+    } else if v < 0.8 {
+        "f"
+    } else if v < 0.96 {
+        "ff"
+    } else {
+        "fff"
+    }
+}
+
+/// A digit as a number, or -1.
+priv fn digit(c: u8) -> i64 { if c >= '0' && c <= '9' { (c - '0').to_i64() } else { -1 } }
+
+/// Reads a length at `start`: a letter w h q e s t, dots, and 3, 5, 6 or 7 for that many in the time of two or four.
+/// Gives the ticks and where reading stopped; ticks are zero if there is no length there.
+priv fn read_long(w: str, start: u64) -> (i64, u64) {
+    if start >= w.len() { return (0, start) }
+    let ticks: i64 = match w.byte(start) {
+        'w' => QUARTER * 4
+        'h' => QUARTER * 2
+        'q' => QUARTER
+        'e' => QUARTER / 2
+        's' => QUARTER / 4
+        't' => QUARTER / 8
+        _ => return (0, start)
+    }
+    let i = start + 1
+    let dot = ticks
+    while i < w.len() && w.byte(i) == '.' {
+        dot = dot / 2
+        ticks += dot
+        i += 1
+    }
+    if i >= w.len() { return (ticks, i) }
+    match digit(w.byte(i)) {
+        3 => (ticks * 2 / 3, i + 1)
+        5 | 6 | 7 => (ticks * 4 / digit(w.byte(i)), i + 1)
+        _ => (ticks, i)
+    }
+}
+
+/// Ticks in words: 1.5 beats of a quarter note reads `1.5 quarters`.
+priv fn quarters(ticks: i64) -> str {
+    let x = plain(ticks.to_f64() / QUARTER.to_f64())
+    if x == "1" { "1 quarter" } else { "$x quarters" }
+}
+
+/// The way to write a length, if there is a plain one.
+priv fn long_word(ticks: i64) -> str {
+    for (w, n) in [
+        ("w", 4 * QUARTER), ("h", 2 * QUARTER), ("q", QUARTER), ("e", QUARTER / 2),
+        ("s", QUARTER / 4), ("t", QUARTER / 8)
+    ] {
+        if ticks == n { return w.clone() }
+        if ticks == n * 3 / 2 { return "$w." }
+        if ticks == n * 2 / 3 { return "${w}3" }
+        if ticks == n * 7 / 4 { return "$w.." }
+    }
+    quarters(ticks)
+}
+
+/// Counts octave marks from `start`: `'` up and `,` down. Gives the octaves and where they stop.
+priv fn octaves(w: str, start: u64) -> (i64, u64) {
+    let (o, i): (i64, u64) = (0, start)
+    while i < w.len() && (w.byte(i) == '\'' || w.byte(i) == ',') {
+        o += if w.byte(i) == ',' { -1 } else { 1 }
+        i += 1
+    }
+    (o, i)
+}
+
+/// Reads the marks after a length, and gives where they stop.
+priv fn read_marks(w: str, start: u64) -> (Marks, u64) {
+    let m = Marks {}
+    let i = start
+    while i < w.len() {
+        match w.byte(i) {
+            '!' => { m.outside = true }
+            '~' => { m.lean = true }
+            '>' => { m.accent = true }
+            '^' => { m.strong = true }
+            '*' => { m.short = true }
+            '-' => { m.broad = true }
+            '?' => { m.ghost = true }
+            '$' => { m.rolled = true }
+            '=' => { m.shaken = true }
+            _ => return (m, i)
+        }
+        i += 1
+    }
+    (m, i)
+}

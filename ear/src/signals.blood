@@ -2,36 +2,50 @@
 namespace ear
 
 /// A steady tone at `spl` dB as this package counts level.
-fn tone(f: f32, spl: f32, seconds: f32) -> Vec<f32> {
+priv fn tone(f: f32, spl: f32, seconds: f32) -> Vec<f32> {
     let g = std.f32.exp((spl - FULL_SCALE_DB) * 0.11512925)
     let n = (seconds * RATE).to_u64()
     let out: Vec<f32> = Vec.with_capacity(n)
     let (at, step): (f64, f64) = (0.0, 6.283185307179586 * f.to_f64() / 48000.0)
-    for _ in 0..n { out.push(g * std.f64.sin(at).to_f32()); at += step }
+    for _ in 0..n {
+        out.push(g * std.f64.sin(at).to_f32())
+        at += step
+    }
     out
 }
+
 /// The same tone with its level going up and down `rate` times a second, `deep` from 0 to 1.
-fn trembling(f: f32, spl: f32, rate: f32, deep: f32, seconds: f32) -> Vec<f32> {
+priv fn trembling(f: f32, spl: f32, rate: f32, deep: f32, seconds: f32) -> Vec<f32> {
     let x = tone(f, spl, seconds)
     for i in 0..x.len() { x[i] *= 1.0 + deep * std.f32.sin(TAU * rate * i.to_f32() / RATE) }
     x
 }
+
 /// Chance, the same every time.
 @derive(Copy)
-struct Dice { s: u64 }
+pub struct Dice { priv s: u64 }
+
+/// The next number, from -1 to 1.
 @overflow(wrap)
-fn Dice.roll(mut d: Dice) -> f32 { d.s = d.s * 6364136223846793005u64 + 1442695040888963407u64; ((d.s >> 40u32).to_f32() / 8388608.0) - 1.0 }
-fn hiss(spl: f32, seconds: f32, seed: u64) -> Vec<f32> {
+pub fn Dice.roll(mut d: Dice) -> f32 {
+    d.s = d.s * 6364136223846793005u64 + 1442695040888963407u64
+    ((d.s >> 40u32).to_f32() / 8388608.0) - 1.0
+}
+
+/// Noise with every frequency equally strong.
+priv fn hiss(spl: f32, seconds: f32, seed: u64) -> Vec<f32> {
     let d = Dice { s: seed }
     let g = std.f32.exp((spl - FULL_SCALE_DB) * 0.11512925) * 1.2247
     let out: Vec<f32> = []
     for _ in 0..(seconds * RATE).to_u64() { out.push(g * d.roll()) }
     out
 }
+
 /// Gives one list to both ears.
-fn both(x: Vec<f32>) -> Sound { Sound { left: x.clone(), right: x.clone() } }
+priv fn both(x: Vec<f32>) -> Sound { Sound { left: x.clone(), right: x.clone() } }
+
 /// A plain note with eight harmonics falling away, `from` and `long` in seconds, added to what is there.
-fn note(mut x: Vec<f32>, from: f32, long: f32, midi: f32, spl: f32) {
+priv fn note(mut x: Vec<f32>, from: f32, long: f32, midi: f32, spl: f32) {
     let g = std.f32.exp((spl - FULL_SCALE_DB) * 0.11512925)
     let a = (from * RATE).to_u64()
     let n = (long * RATE).to_u64()
@@ -42,8 +56,11 @@ fn note(mut x: Vec<f32>, from: f32, long: f32, midi: f32, spl: f32) {
         for i in 0..n {
             if a + i >= x.len() { break }
             let edge = std.num.min(std.num.min(i.to_f32() / 240.0, (n - i).to_f32() / 1200.0), 1.0)
-            x[a + i] += g / (h.to_f32() * std.f32.sqrt(h.to_f32())) * edge * std.f64.sin(step * i.to_f64()).to_f32()
+            x[a + i] += g / (
+                h.to_f32() * std.f32.sqrt(h.to_f32())
+            ) * edge * std.f64.sin(step * i.to_f64()).to_f32()
         }
     }
 }
-fn silence(seconds: f32) -> Vec<f32> { Vec.filled((seconds * RATE).to_u64(), 0.0) }
+
+priv fn silence(seconds: f32) -> Vec<f32> { Vec.filled((seconds * RATE).to_u64(), 0.0) }

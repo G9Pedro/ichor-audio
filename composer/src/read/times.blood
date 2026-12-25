@@ -1,0 +1,93 @@
+/// Marks that wait for a section's place in time: who leads, and everything that bends the clock.
+namespace composer
+
+/// Reads the marks of a section. `n` is its place among the others.
+priv fn read_marks_in_time(mut s: Song, r: Rough, n: u64) {
+    for m in r.marks {
+        if m.words[0].text == "lead" { s.read_lead(m, r.sec, n) } else { s.read_time_mark(m, r.sec, n) }
+    }
+}
+
+/// Reads `lead tune horns`.
+priv fn Song.read_lead(mut s: Song, m: Mark, c: Section, n: u64) {
+    for i in 1..m.words.len() {
+        let w = m.words[i].clone()
+        if s.part_named(w.text) is .Some(p) {
+            s.sections[n].lead.push(p)
+        } else {
+            s.wrong(
+                m.line, w.col, c.name, "there is no part called `${w.text}` to lead",
+                "name a part you declared"
+            )
+        }
+    }
+}
+
+/// Reads `rit 7:1 9:1 0.7` and the others that say where, then perhaps until when, then perhaps how much.
+priv fn Song.read_time_mark(mut s: Song, m: Mark, c: Section, n: u64) {
+    let (w, line, col) = (m.words.clone(), m.line, m.words[0].col)
+    let head = w[0].text.clone()
+    let place: Option<i64> = if w.len() > 1 { read_place(w[1].text, c) } else { .None }
+    let .Some(at) = place else {
+        s.wrong(line, col, c.name, "`$head` does not say where", "give a bar and beat: $head 7:1")
+        return
+    }
+    let mark = TimeMark { kind: .Lift, at, to: at, amount: 0.0, name: "", line, sec: n }
+    match head {
+        "peak" => {
+            s.sections[n].peak = at
+            return
+        }
+        "lift" => {}
+        "land" => {
+            mark.kind = .Land
+            mark.name = if w.len() > 2 { w[2].text.clone() } else { "" }
+            if !s.cues.any({ q => q.name == mark.name }) {
+                s.wrong(
+                    line, col, c.name, "there is no cue called `${mark.name}`",
+                    "name one of the cues at the top of the file, in quotes"
+                )
+            }
+        }
+        "tempo" | "fermata" => {
+            let hold = head == "fermata"
+            mark.kind = if hold { .Hold } else { .Tempo }
+            mark.to = at + c.metre.beat()
+            mark.amount = if w.len() > 2 { number(w[2].text) ?? 0.0 } else if hold { 1.6 } else { 0.0 }
+            if mark.amount <= 0.0 {
+                s.wrong(
+                    line, col, c.name, "`$head` needs a number",
+                    if hold {
+                        "write: fermata 8:3 1.6, for one and six tenths as long"
+                    } else {
+                        "write: tempo 5:1 84"
+                    }
+                )
+                return
+            }
+        }
+        _ => {
+            let slower = head == "rit"
+            mark.kind = if slower { .Rit } else { .Accel }
+            mark.amount = if w.len() > 3 { number(w[3].text) ?? 0.0 } else if slower { 0.75 } else { 1.2 }
+            let v = mark.amount
+            let end: Option<i64> = if w.len() > 2 { read_place(w[2].text, c) } else { .None }
+            let .Some(to) = end else {
+                s.wrong(
+                    line, col, c.name, "`$head` does not say where it ends",
+                    "write: $head 7:1 9:1 $v, to reach ${plain(v)} of the tempo by bar 9"
+                )
+                return
+            }
+            if v <= 0.2 || v > 3.0 || to <= at {
+                s.wrong(
+                    line, col, c.name, "this $head cannot be played",
+                    "write: $head 7:1 9:1 0.75, the end after the start and the last number the share of the tempo it reaches"
+                )
+                return
+            }
+            mark.to = to
+        }
+    }
+    s.marks.push(mark)
+}

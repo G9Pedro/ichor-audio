@@ -1,0 +1,117 @@
+/// The clock as the players feel it, and where they all breathe.
+namespace composer
+
+/// Where everybody lifts: where the author asks, and before a big arrival.
+pub fn Song.lift_ticks(s: Song) -> Vec<i64> {
+    let out: Vec<i64> = []
+    for m in s.marks { if m.kind == .Lift && !out.contains(m.at) { out.push(m.at) } }
+    let want: Vec<i64> = []
+    for c in s.sections {
+        if c.at > 0 { want.push(c.at) }
+        if c.peak > 0 { want.push(c.peak) }
+    }
+    for t in want {
+        if out.contains(t) { continue }
+        // a big arrival: most of the band strikes there, loudly, and louder than what came before
+        let (now, before, hits, there): (f64, f64, i64, i64) = (0.0, 0.0, 0, 0)
+        let beat = s.sections[s.section_at(t)].metre.beat()
+        for p in 0..s.parts.len() {
+            let (a, b) = (0.0f64, 0.0f64)
+            for e in s.notes {
+                if e.part != p { continue }
+                if e.at == t { a = std.num.max(a, e.loud) }
+                if e.at < t && e.end() > t - 2 * beat { b = std.num.max(b, e.loud) }
+            }
+            if a > 0.0 { hits += 1 }
+            if b > 0.0 { there += 1 }
+            now = std.num.max(now, a)
+            before = std.num.max(before, b)
+        }
+        if hits >= 4 && there >= 2 && now >= 0.68 && now >= before { out.push(t) }
+    }
+    out.sort()
+    out
+}
+
+/// The clock as the players feel it: phrases breathe, leaning notes wait, and there is a breath before a big bar.
+pub fn Song.played_clock(s: Song, feel: Feel, phrases: Vec<Phrase>, lifts: Vec<i64>) -> Clock {
+    let (a, b) = s.edges()
+    let from = floor_div(a, STEP) * STEP
+    // one factor of tempo for every point of the clock
+    let bend: Vec<f64> = Vec.filled(((b - from) / STEP + 2).to_u64(), 1.0)
+    breathe(mut bend, from, s, feel, phrases)
+    wait_on_leans(mut bend, from, s, feel)
+    reach_for_tops(mut bend, from, s, feel, phrases)
+    // the breath before a big bar
+    for t in lifts {
+        let end = most((t - from) / STEP, 0).to_u64()
+        for i in (if end > 6 { end - 6 } else { 0 })..std.num.min(end, bend.len()) {
+            bend[i] = bend[i] * 0.72
+        }
+    }
+    s.bent_clock(bend).pinned(s.pins())
+}
+
+/// Every phrase moves on in its middle and settles at its end.
+priv fn breathe(mut bend: Vec<f64>, from: i64, s: Song, feel: Feel, phrases: Vec<Phrase>) {
+    for i in 0..bend.len() {
+        let tick = from + i.to_i64() * STEP
+        let (k, x) = through(phrases, tick)
+        let shape = arch(x)
+        // engines hold the tempo, so a busy passage bends less
+        let give = if s.running(tick) { 0.35 } else { 1.0 }
+        let last = k == phrases.len() - 1
+        bend[i] = 1.0 + feel.arch * give * (if shape < 0.0 && !last { shape * 0.8 } else { shape })
+        // and a longer breath over pairs of phrases
+        let pair = (k % 2).to_f64() * 0.5 + x * 0.5
+        bend[i] = bend[i] * (1.0 + feel.arch * 0.4 * give * arch(pair))
+    }
+}
+
+/// The leaning note at the top of the texture gets a little more time, and gives it back.
+priv fn wait_on_leans(mut bend: Vec<f64>, from: i64, s: Song, feel: Feel) {
+    let n = bend.len()
+    for e in s.notes {
+        if e.leans < 0 || e.stack > 1 || !s.leads(e.part, e.sec) { continue }
+        let i0 = ((e.leans - from) / STEP).to_u64()
+        let i1 = ((e.end() - from) / STEP).to_u64()
+        for i in i0..std.num.min(i1, n) { bend[i] = bend[i] / (1.0 + feel.lean) }
+        for i in i1..std.num.min(i1 + (i1 - i0) / 2, n) { bend[i] = bend[i] * (1.0 + feel.lean * 0.5) }
+    }
+}
+
+/// The top note of a phrase is reached for: a few hundredths of a second late, once in each phrase.
+priv fn reach_for_tops(mut bend: Vec<f64>, from: i64, s: Song, feel: Feel, phrases: Vec<Phrase>) {
+    for f in phrases {
+        let (top, at): (i64, i64) = (0, -1)
+        for e in s.notes {
+            if e.at <= f.from || e.at >= f.to || e.hit != 0 || e.run || e.long < QUARTER / 2 { continue }
+            if e.midi > top && s.leads(e.part, e.sec) {
+                top = e.midi
+                at = e.at
+            }
+        }
+        if at < f.from + 2 * QUARTER { continue }
+        let end = most((at - from) / STEP, 0).to_u64()
+        for i in (if end > 12 { end - 12 } else { 0 })..std.num.min(end, bend.len()) {
+            bend[i] = bend[i] / (1.0 + feel.arch * 2.2)
+        }
+    }
+}
+
+/// Whether something is keeping quick time in the beat around a tick.
+priv fn Song.running(s: Song, tick: i64) -> bool {
+    let c = s.sections[s.section_at(tick)]
+    let beat = c.metre.beat()
+    let from = c.at + floor_div(tick - c.at, beat) * beat
+    let (low, high): (u64, u64) = (0, s.notes.len())
+    while low < high {
+        let mid = (low + high) / 2
+        if s.notes[mid].at < from { low = mid + 1 } else { high = mid }
+    }
+    while low < s.notes.len() && s.notes[low].at < from + beat {
+        if s.notes[low].long <= QUARTER / 3 && !s.notes[low].run { return true }
+        low += 1
+    }
+    false
+}

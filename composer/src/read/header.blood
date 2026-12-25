@@ -1,0 +1,252 @@
+/// The lines above the first section: settings, cues, cells and players.
+namespace composer
+
+priv const NEEDS_REASON: str = "a rule can only be broken with a reason"
+
+/// Reads one setting. `w` is the row in words.
+priv fn read_header(mut s: Song, row: str, w: Vec<Word>, line: i64) {
+    let head = w[0].text.clone()
+    let a = if w.len() > 1 { w[1].text.clone() } else { "" }
+    let col = w[0].col
+    match head {
+        "title" => { s.title = a }
+        "seed" => { s.seed = whole(a) ?? 1 }
+        "length" => { s.length = number(a) ?? 0.0 }
+        "hall" => {
+            s.hall = match a {
+                "small" | "SMALL" => "SMALL"
+                "room" | "ROOM" => "ROOM"
+                "hall" | "HALL" => "HALL"
+                "cathedral" | "CATHEDRAL" => "CATHEDRAL"
+                _ => {
+                    s.wrong(
+                        line, col, "", "there is no hall called `$a`",
+                        "choose SMALL, ROOM, HALL or CATHEDRAL"
+                    )
+                    "HALL"
+                }
+            }
+        }
+        "feel" => {
+            if feel_of(a).is_some() {
+                s.feel = a
+            } else {
+                s.wrong(
+                    line, col, "", "`$a` is not a feel the players know",
+                    "choose strict, natural, tender, driving, noble or restless"
+                )
+            }
+        }
+        "style" => {
+            for i in 1..w.len() {
+                let x = w[i].text.clone()
+                match x {
+                    "lyrical" | "dance" | "hymn" | "minimal" | "groove" => s.style.push(x)
+                    _ => s.wrong(
+                        line, w[i].col, "", "`$x` is not a style the critic knows",
+                        "choose from lyrical, dance, hymn, minimal, groove"
+                    )
+                }
+            }
+        }
+        "target" => {
+            match a {
+                "tears" | "rage" | "love" | "joy" | "awe" => { s.target = a }
+                _ => s.wrong(
+                    line, col, "", "`$a` is not a target the critic knows",
+                    "choose tears, rage, love, joy or awe"
+                )
+            }
+        }
+        "allow" => {
+            if w.len() < 3 {
+                s.wrong(line, col, "", NEEDS_REASON, "write: allow R01 \"the hands never stop\"")
+            } else {
+                s.allow.push((a, w[2].text.clone()))
+            }
+        }
+        "key" => {
+            if read_key(a, if w.len() > 2 { w[2].text.clone() } else { "" }) is .Some(k) {
+                s.key = k
+            } else {
+                s.wrong(
+                    line, col, "", "I cannot read this key",
+                    "write a capital letter and a mode: D minor, Bb major, E dorian"
+                )
+            }
+        }
+        "metre" | "meter" | "time" => {
+            if read_metre(a) is .Some(m) {
+                s.metre = m
+            } else {
+                s.wrong(line, col, "", "I cannot read this metre", "write it as a fraction: 3/4, 6/8, 4/4")
+            }
+        }
+        "tempo" => {
+            let last = w[w.len() - 1].text.clone()
+            if read_tempo(last) is .Some(t) {
+                s.tempo = t
+            } else {
+                s.wrong(
+                    line, col, "", "`$last` is not a tempo",
+                    "write beats a minute: tempo 72 (in 6/8 a beat is a dotted quarter)"
+                )
+            }
+        }
+        "cue" => read_cue(mut s, w, line)
+        "cell" => read_cell(mut s, row, w, line)
+        "part" => read_part(mut s, w, line)
+        _ => s.wrong(
+            line, col, "", "I do not know the setting `$head`",
+            "above the sections you can write title, key, metre, tempo, hall, seed, feel, style, target, length, cue, allow, cell and part"
+        )
+    }
+}
+
+/// Beats a minute, if anybody could play it.
+priv fn read_tempo(w: str) -> Option<f64> {
+    let t = number(w) ?? 0.0
+    if t < 20.0 || t > 300.0 { .None } else { .Some(t) }
+}
+
+/// Reads `cue 6.0 hit "Race"`.
+priv fn read_cue(mut s: Song, w: Vec<Word>, line: i64) {
+    let second = (if w.len() > 1 { number(w[1].text) } else { Option<f64>.None }) ?? -1.0
+    if second < 0.0 {
+        s.wrong(line, w[0].col, "", "a cue needs its second", "write: cue 6.0 hit \"Race\"")
+        return
+    }
+    let (kind, name) = if w.len() > 3 {
+        (w[2].text.clone(), w[3].text.clone())
+    } else if w.len() > 2 {
+        ("hit", w[2].text.clone())
+    } else {
+        ("hit", "cue")
+    }
+    s.cues.push(Cue { second, kind, name, line })
+}
+
+/// Reads `cell call = 5,q. 1e 2q 3h`. The notes are kept as text until the cell is used.
+priv fn read_cell(mut s: Song, row: str, w: Vec<Word>, line: i64) {
+    let .Some(from) = after(row, '=') else {
+        s.wrong(line, w[0].col, "", "this cell has no notes", "write: cell call = 5,q. 1e 2q 3h")
+        return
+    }
+    let name = if w.len() > 1 { w[1].text.clone() } else { "" }
+    if looks_like_note(name) {
+        s.wrong(
+            line, w[1].col, "",
+            "`$name` cannot name a cell, because it reads as something else",
+            "use a small-letter name of two letters or more, like call or turn"
+        )
+    } else if s.cells.any({ c => c.name == name }) {
+        s.wrong(line, w[1].col, "", "there are two cells called `$name`", "give the second another name")
+    } else {
+        s.cells.push(Cell { name, text: row[from..row.len()].clone(), line, col: from.to_i64() + 1 })
+    }
+}
+
+/// Words that mean something inside a section, so no part can have them for a name.
+priv const TAKEN: [str; 13] = [
+    "chords", "lead", "key", "tempo", "metre", "rit", "accel", "fermata", "lift", "land", "peak",
+    "others", "section"
+]
+
+priv const PART_HELP: str = "write: part tune = violin 12 octave 4 as tune + flute 8va"
+
+/// Reads `part tune = violin 12 octave 4 as tune + flute 8va`.
+priv fn read_part(mut s: Song, w: Vec<Word>, line: i64) {
+    if w.len() < 4 || w[2].text != "=" {
+        s.wrong(line, w[0].col, "", "this part does not say who plays", PART_HELP)
+        return
+    }
+    let name = w[1].text.clone()
+    if s.part_named(name).is_some() {
+        s.wrong(line, w[1].col, "", "there are two parts called `$name`", "give the second another name")
+        return
+    }
+    for word in TAKEN {
+        if name == word {
+            s.wrong(
+                line, w[1].col, "", "`$name` has a meaning of its own here",
+                "call the part something else"
+            )
+            return
+        }
+    }
+    let p = Part { name, desks: [], octave: 0, style: .Long, role: .Inner, line, col: w[1].col }
+    let (i, fresh, style, role): (u64, bool, Option<Style>, Option<Role>) = (3, true, .None, .None)
+    while i < w.len() {
+        let t = w[i].text.clone()
+        if t == "+" || t == "and" {
+            fresh = true
+        } else if fresh {
+            let .Some(tool) = find_tool(s.tools, t) else {
+                s.wrong(line, w[i].col, "", "nobody here plays `$t`", everybody_named(s.tools))
+                return
+            }
+            p.desks.push(Desk { tool, seats: s.tools[tool].seats, shift: 0 })
+            fresh = false
+        } else if t == "octave" && i + 1 < w.len() {
+            i += 1
+            p.octave = whole(w[i].text) ?? 0
+        } else if t == "as" && i + 1 < w.len() {
+            i += 1
+            if read_role(w[i].text) is .Some(r) {
+                role = .Some(r)
+            } else {
+                s.wrong(
+                    line, w[i].col, "", "`${w[i].text}` is not a job for a part",
+                    "choose tune, counter, inner, bass, engine, pad, colour or drum"
+                )
+            }
+        } else if read_style(t) is .Some(x) {
+            style = .Some(x)
+        } else {
+            let last = p.desks.len() - 1
+            if whole(t) is .Some(n) {
+                p.desks[last].seats = n
+            } else if read_shift(t) is .Some(shift) {
+                p.desks[last].shift += shift
+            } else {
+                s.wrong(line, w[i].col, "", "I do not understand `$t` in a part", PART_HELP)
+            }
+        }
+        i += 1
+    }
+    let first = s.tools[p.desks[0].tool].clone()
+    let drums = first.family == .Drums
+    p.style = style ?? (if drums { Style.Hit } else { .Long })
+    p.role = role
+        ?? (
+            if drums {
+                Role.Drum
+            } else if first.name == "bass" || first.name == "tuba" {
+                .Bass
+            } else {
+                .Inner
+            }
+        )
+    if p.octave == 0 {
+        // the octave whose tonic sits nearest the middle of the easy range
+        p.octave = floor_div((first.from + first.to) / 2 - s.key.home() + 6, 12) - 1
+    }
+    s.parts.push(p)
+}
+
+/// How far a doubling stands from the written note, in half steps.
+priv fn read_shift(w: str) -> Option<i64> {
+    match w {
+        "unison" => .Some(0)
+        "8va" => .Some(12)
+        "8vb" => .Some(-12)
+        "15ma" => .Some(24)
+        "15mb" => .Some(-24)
+        _ => .None
+    }
+}
+
+/// The names to choose from when a player is not known.
+priv fn everybody_named(tools: Vec<Tool>) -> str {
+    "choose from ${std.text.join([t.name.clone() for t in tools], " ")}"
+}

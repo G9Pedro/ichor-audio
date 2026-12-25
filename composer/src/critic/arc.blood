@@ -1,0 +1,121 @@
+/// The arc: the high point, what leads to it, and where it stands.
+namespace composer
+
+/// The high point, what leads to it, and where it stands.
+priv fn check_arc(mut s: Song, q: Study) {
+    if q.secs() < 20.0 { return }
+    let x = (q.clock.time(q.peak) - q.begin) / q.secs()
+    if x < 0.5 || x > 0.93 {
+        let cost = if x < 0.5 {
+            "the rest is a long way down"
+        } else {
+            "there is no time to come home from it"
+        }
+        s.fault_at(
+            .Warning, "P03 peak place", q.peak,
+            "the high point comes at ${fixed(x * 100.0, 0)} percent of the piece: $cost",
+            "most pieces that move people peak between six and nine tenths of the way through"
+        )
+    }
+    let bar = s.sections[s.section_at(q.peak)].metre.bar()
+    if s.sections.any({ c => c.peak >= 0 }) { check_false_peak(mut s, q, bar) }
+    check_summits(mut s)
+    // the climb is judged against the fifth bar before the peak, so there has to be one
+    if q.peak - 5 * bar >= q.from {
+        check_climb(mut s, q, bar)
+        check_breath_before(mut s, q, bar)
+    }
+}
+
+/// A peak the author has marked, and something louder somewhere else.
+priv fn check_false_peak(mut s: Song, q: Study, bar: i64) {
+    let here = s.level_at(q.peak, q.peak + bar)
+    let (over, best): (i64, f64) = (-1, here + 0.08)
+    for c in s.sections {
+        for b in 0..c.bars {
+            let t = c.at + b * c.metre.bar()
+            if size(t - q.peak) < 2 * bar { continue }
+            let v = s.level_at(t, t + c.metre.bar())
+            if v > best {
+                best = v
+                over = t
+            }
+        }
+    }
+    if over >= 0 {
+        s.fault_at(
+            .Error, "P12 false peak", over,
+            "the score says its peak is at ${s.place(q.peak)}, ${dynamic(here)}, and here it is louder, ${dynamic(best)}",
+            "make the peak the loudest place, or move the mark"
+        )
+    }
+}
+
+/// One summit.
+priv fn check_summits(mut s: Song) {
+    let tops = [s.level_at(c.at, c.at + c.bars * c.metre.bar()) for c in s.sections]
+    let top: f64 = 0.0
+    for v in tops { top = std.num.max(top, v) }
+    let count = [v for v in tops if v >= top - 0.05].len()
+    if count > 2 && s.sections.len() > 2 {
+        s.fault_all(
+            .Warning, "P04 many peaks",
+            "$count sections reach ${dynamic(top)}: three summits make a plateau",
+            "let one section be the loudest, and hold the others a step under it"
+        )
+    }
+}
+
+/// What starts between two ticks: how many notes, the highest of them, and how many chords.
+priv fn Song.starts(s: Song, from: i64, to: i64) -> (f64, i64, i64) {
+    let (notes, top, chords): (f64, i64, i64) = (0.0, 0, 0)
+    for e in s.notes {
+        if e.at >= from && e.at < to {
+            notes += 1.0
+            top = most(top, e.midi)
+        }
+    }
+    for c in s.chords { if c.at >= from && c.at < to { chords += 1 } }
+    (notes, top, chords)
+}
+
+/// What rises on the way to the peak: the two bars before it against two bars three bars earlier.
+priv fn check_climb(mut s: Song, q: Study, bar: i64) {
+    let far = q.peak - 5 * bar
+    let (a, b) = (s.heat(far, far + 2 * bar), s.heat(q.peak - 2 * bar, q.peak))
+    let (notes_a, top_a, chords_a) = s.starts(far, far + 2 * bar)
+    let (notes_b, top_b, chords_b) = s.starts(q.peak - 2 * bar, q.peak)
+    let swell = s.hairpins.any({ h => h.2 >= q.peak - bar && h.1 < q.peak && h.4 > h.3 })
+    let louder = b.0 > a.0 + 0.08 || swell
+    let climbs = [
+        louder, notes_b > notes_a * 1.15, top_b > top_a + 1, chords_b > chords_a, b.2 > a.2 + 0.08
+    ]
+    let rising: i64 = 0
+    for yes in climbs { if yes { rising += 1 } }
+    if rising < 2 {
+        let five = "loudness, notes per bar, height, speed of the chords, number of players"
+        s.fault_at(
+            .Warning, "P05 unprepared peak", q.peak,
+            "in the four bars before the peak only $rising of these rise: $five. Wanting it is half the reward",
+            "let two or three of them climb: a crescendo, chords twice as fast, a new player on the way"
+        )
+    }
+    if rising == 5 {
+        s.fault_at(
+            .Hint, "P06 all rise", q.peak,
+            "loudness, density, height, chords and players all climb to the peak together: the listener sees it from a mile away",
+            "hold one of them back: let the bass stand still, or the top wait"
+        )
+    }
+}
+
+/// A lift, or a last beat that drops away, just before the peak.
+priv fn check_breath_before(mut s: Song, q: Study, bar: i64) {
+    let beat = s.sections[s.section_at(q.peak)].metre.beat()
+    let drops = s.level_at(q.peak - beat, q.peak) < s.level_at(q.peak - 4 * beat, q.peak - beat) - 0.12
+    if drops || s.lift_ticks().any({ t => size(t - q.peak) <= bar }) { return }
+    s.fault_at(
+        .Hint, "P07 no breath before", q.peak, "the music runs straight into its peak",
+        "write `lift BAR:BEAT` so everybody breathes just before it, or drop away in the last beat"
+    )
+}

@@ -1,0 +1,117 @@
+/// The players to compare with: their recordings, and how far they spread.
+namespace ear
+
+/// Notes by real players, and why any recording had to be left out.
+pub struct Players { pub notes: Vec<Touch>, pub unread: Vec<str> }
+
+/// The recordings a directory or a path prefix stands for, in order of name.
+pub fn recordings(like: str) -> Vec<str> needs { std.sys.Fs } fails { Error } {
+    let inside = names_in(like)?
+    let cut = folder_length(like)
+    if inside.len() > 0 {
+        let gap = if cut == like.len() { "" } else { "/" }
+        return ["$like$gap$name" for name in inside if is_wav(name)]
+    }
+    let folder = like[0..cut].clone()
+    let start = like[cut..like.len()].clone()
+    [
+        "$folder$name" for name in names_in(if cut == 0 { "." } else { folder })? if name.starts_with(start)
+        && is_wav(name)
+    ]
+}
+
+/// What is in a folder; nothing when there is no such folder.
+priv fn names_in(folder: str) -> Vec<str> needs { std.sys.Fs } fails { Error } {
+    let entries = try {
+        if !std.sys.Fs.exists(folder)? || std.sys.Fs.stat(folder)?.kind != std.sys.FileKind.Dir {
+            return []
+        }
+        std.sys.Fs.list(folder)?
+    } catch {
+        std.sys.IoError { .. } => { fail Error { why: "$folder cannot be looked into" } }
+    }
+    [e.name.clone() for e in entries]
+}
+
+priv fn is_wav(name: str) -> bool { name.ends_with(".wav") || name.ends_with(".WAV") }
+
+/// How long a body of these notes is worth comparing: the typical one here, between a third of a second and three.
+pub fn body_length(mine: Vec<Touch>) -> f32 {
+    let l = [t.to - t.from for t in mine]
+    std.num.clamp(rank(l.view_of(), 0.5), 0.35, 3.0)
+}
+
+/// Reads recordings of real players and takes their notes apart. Of each file the notes at least four tenths as long
+/// as its longest count, which leaves out fragments. At most `most` files are read, spread evenly over the list.
+pub fn players(files: Vec<str>, longest: f32, most: u64) -> Players needs { std.sys.Fs, std.tasks.Tasks } {
+    let out = Players { notes: [], unread: [] }
+    let n = std.num.min(files.len(), most)
+    for i in 0..n {
+        let s = Sound.read(files[i * files.len() / n]) catch {
+            Error { why } => {
+                out.unread.push(why)
+                continue
+            }
+        }
+        let all = touches(s, longest)
+        let long: f32 = 0.0
+        for t in all { long = std.num.max(long, t.to - t.from) }
+        for t in all { if t.to - t.from >= 0.4 * long { out.notes.push(t.clone()) } }
+    }
+    out
+}
+
+/// How real players spread in one trait: the middle, a typical way from it, and how many notes that rests on.
+@derive(Copy)
+priv struct Spread { priv middle: f32, priv wide: f32, priv notes: u64 }
+
+/// The spread of real players around one pitch, trait by trait. `skip` leaves one of them out.
+priv fn field(real: Vec<Touch>, midi: f32, skip: Option<u64>) -> Vec<Spread> {
+    let near: Vec<(f32, u64)> = []
+    for i in 0..real.len() { if skip != .Some(i) { near.push((std.f32.abs(real[i].midi - midi), i)) } }
+    near.sort_by(|a, b| order(a.0, b.0))
+    let out: Vec<Spread> = []
+    for k in 0..TRAITS.len() {
+        let l: Vec<f32> = []
+        // everybody within a third, and further out until there are twelve
+        for (d, i) in near {
+            if l.len() >= 12 && d > 4.0 { break }
+            if real[i].v[k] > NONE + 1.0 { l.push(scale_of(k, real[i].v[k])) }
+        }
+        if l.len() < 5 {
+            out.push(Spread { middle: 0.0, wide: 0.0, notes: l.len() })
+            continue
+        }
+        let middle = rank(l.view_of(), 0.5)
+        let off = [std.f32.abs(v - middle) for v in l]
+        // a lopsided or wide-tailed field counts by its outer part too
+        let s = std.num.max(1.4826 * rank(off.view_of(), 0.5), rank(off.view_of(), 0.9) / 1.645)
+        out.push(Spread { middle, wide: std.num.max(s, TRAITS[k].least), notes: l.len() })
+    }
+    out
+}
+
+/// How many spreads each trait of a note lies from the middle of the players.
+priv fn apart_from(t: Touch, f: Vec<Spread>) -> Vec<f32> {
+    [
+        if t.v[k] <= NONE + 1.0 || f[k].notes < 5 {
+            NONE
+        } else {
+            (scale_of(k, t.v[k]) - f[k].middle) / f[k].wide
+        }
+        for k in 0..TRAITS.len()
+    ]
+}
+
+/// All traits together: the typical number of spreads, none counting for more than eight.
+priv fn length_of(z: Vec<f32>) -> f32 {
+    let (s, n): (f32, f32) = (0.0, 0.0)
+    for v in z {
+        if v > NONE + 1.0 {
+            let c = std.num.min(std.f32.abs(v), 8.0)
+            s += c * c
+            n += 1.0
+        }
+    }
+    if n > 0.0 { std.f32.sqrt(s / n) } else { 0.0 }
+}

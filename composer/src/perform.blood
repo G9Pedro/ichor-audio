@@ -6,270 +6,108 @@
 /// a leaning note is stressed and what follows it is softer (KTH melodic and harmonic charge).
 namespace composer
 
-/// How freely a feel lets the players move. Shares of tempo, seconds, and shares of loudness.
-@derive(Copy) pub struct Feel { pub arch: f64, pub loose: f64, pub lead: f64, pub swell: f64, pub lean: f64, pub uneven: f64, pub shake: f64 }
-pub fn feel_of(w: str) -> Option<Feel> {
-    if w == "strict" { .Some(Feel { arch: 0.008, loose: 0.004, lead: 0.006, swell: 0.6, lean: 0.03, uneven: 0.002, shake: 0.7 }) }
-    else if w == "natural" { .Some(Feel { arch: 0.025, loose: 0.007, lead: 0.012, swell: 1.0, lean: 0.07, uneven: 0.004, shake: 0.9 }) }
-    else if w == "tender" { .Some(Feel { arch: 0.045, loose: 0.011, lead: 0.020, swell: 1.2, lean: 0.12, uneven: 0.005, shake: 1.0 }) }
-    else if w == "driving" { .Some(Feel { arch: 0.010, loose: 0.005, lead: 0.007, swell: 0.9, lean: 0.03, uneven: 0.004, shake: 0.8 }) }
-    else if w == "noble" { .Some(Feel { arch: 0.030, loose: 0.009, lead: 0.014, swell: 1.1, lean: 0.09, uneven: 0.004, shake: 0.9 }) }
-    else if w == "restless" { .Some(Feel { arch: 0.035, loose: 0.009, lead: 0.010, swell: 1.3, lean: 0.06, uneven: 0.007, shake: 1.1 }) }
-    else { .None }
+/// A note as it is played.
+@derive(Copy)
+pub struct Played {
+    /// When it starts and how long it lasts, in seconds.
+    pub at: f64
+    pub midi: i64
+    pub long: f64
+    /// How loud it starts and how loud it is let go, from 0 to 1.
+    pub loud: f64
+    pub fades: f64
+    /// Whether it is joined to the note before it.
+    pub slur: bool
+    /// How much vibrato, where 1 is what the instrument would do by itself.
+    pub shake: f64
+    /// Where it stands in the score.
+    pub tick: i64
 }
 
-/// A note as it is played.
-@derive(Copy) pub struct Played { pub at: f64, pub midi: i64, pub long: f64, pub loud: f64, pub fades: f64, pub slur: bool, pub shake: f64, pub tick: i64 }
 /// One line for one group of players, all on one instrument and in one style.
-pub struct Stream { pub id: str, pub tool: str, pub style: Style, pub seats: i64, pub part: u64, pub notes: Vec<Played> }
-/// Everything the orchestra needs.
-pub struct Performance { pub hall: str, pub length: f64, pub cues: Vec<(f64, str)>, pub lifts: Vec<(f64, f64)>, pub streams: Vec<Stream> }
+pub struct Stream {
+    pub id: str
+    pub tool: str
+    pub style: Style
+    pub seats: i64
+    pub part: u64
+    pub notes: Vec<Played>
+}
 
-/// Chance that is the same every time: a number from -1 to 1 for a seed and a place, thickest in the middle.
-fn chance(seed: i64, a: i64, b: i64, c: i64) -> f64 { (dice(seed, a, b, c) + dice(seed, a, b, c + 7919) + dice(seed, a, b, c + 104729)) / 3.0 }
-@overflow(wrap)
-fn dice(seed: i64, a: i64, b: i64, c: i64) -> f64 {
-    let x = seed.to_u64() * 0x9E3779B97F4A7C15 + a.to_u64() * 0xBF58476D1CE4E5B9 + b.to_u64() * 0x94D049BB133111EB + c.to_u64() * 0xD6E8FEB86659FD93
-    x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9
-    x = (x ^ (x >> 27)) * 0x94D049BB133111EB
-    x = x ^ (x >> 31)
-    (x >> 11).to_f64() / 4503599627370496.0 - 1.0
+/// Everything the orchestra needs.
+pub struct Performance {
+    pub hall: str
+    /// In seconds, with the time the hall takes to fall silent.
+    pub length: f64
+    pub cues: Vec<(f64, str)>
+    /// Silences in which everybody has let go: from when, and until when.
+    pub lifts: Vec<(f64, f64)>
+    pub streams: Vec<Stream>
+}
+
+/// What every part shares: how freely they play, and when everything happens.
+priv struct Stage {
+    priv feel: Feel
+    priv phrases: Vec<Phrase>
+    priv clock: Clock
+    priv lifts: Vec<(f64, f64)>
+    priv pins: Vec<Pin>
 }
 
 /// Plays a song. The same song and seed always give the same performance.
 pub fn perform(s: Song) -> Performance {
-    let feel = feel_of(s.feel) ?? Feel { arch: 0.025, loose: 0.007, lead: 0.012, swell: 1.0, lean: 0.07, uneven: 0.004, shake: 0.9 }
+    let feel = feel_of(s.feel) ?? NATURAL
     let phrases = s.phrases()
-    let lifts = s.lift_ticks()
-    let clock = s.played_clock(feel, phrases, lifts)
-    let (_from, to) = s.edges()
-    let bars: Vec<(f64, f64)> = []
+    let ticks = s.lift_ticks()
+    let clock = s.played_clock(feel, phrases, ticks)
+    let lifts: Vec<(f64, f64)> = []
     // everybody off, just before the bar: long enough to hear, short enough not to be a rest
-    for t in lifts {
+    for t in ticks {
         let when = clock.time(t)
         let beat = when - clock.time(t - s.sections[s.section_at(t)].metre.beat())
-        bars.push((when - within(beat * 0.22, 0.07, 0.15), when))
+        lifts.push((when - within(beat * 0.22, 0.07, 0.15), when))
     }
+    let stage = Stage { feel, phrases, clock, lifts, pins: s.pins() }
     let streams: Vec<Stream> = []
-    for p in 0..s.parts.len() { s.play_part(p, feel, phrases, clock, bars, mut streams) }
-    let end = clock.time(to)
-    let ring: f64 = 0.0
-    for q in streams { for n in q.notes { ring = std.num.max(ring, n.at + n.long) } }
-    let tail: f64 = if s.hall == "CATHEDRAL" { 4.5 } else if s.hall == "HALL" { 2.6 } else if s.hall == "ROOM" { 1.4 } else { 1.0 }
-    let cues: Vec<(f64, str)> = []
-    for c in s.cues { cues.push((c.second, c.name.clone())) }
-    Performance { hall: s.hall.clone(), length: if s.length > 0.0 { s.length } else { std.num.max(end, ring) + tail }, cues, lifts: bars, streams }
+    for p in 0..s.parts.len() { play_part(s, p, stage, mut streams) }
+    let last = stage.clock.time(s.edges().1)
+    for q in streams { for n in q.notes { last = std.num.max(last, n.at + n.long) } }
+    Performance {
+        hall: s.hall.clone()
+        length: if s.length > 0.0 { s.length } else { last + ringing(s.hall) }
+        cues: [(c.second, c.name.clone()) for c in s.cues]
+        lifts: stage.lifts.clone()
+        streams
+    }
 }
 
-/// Where everybody lifts: where the author asks, and before a big arrival.
-pub fn Song.lift_ticks(s: Song) -> Vec<i64> {
-    let out: Vec<i64> = []
-    for m in s.marks { if m.kind == .Lift && !out.contains(m.at) { out.push(m.at) } }
-    let want: Vec<i64> = []
-    for c in s.sections { if c.at > 0 { want.push(c.at) }; if c.peak > 0 { want.push(c.peak) } }
-    for t in want {
-        if out.contains(t) { continue }
-        // a big arrival: most of the band strikes there, loudly, and louder than what came before
-        let (now, before, hits, there): (f64, f64, i64, i64) = (0.0, 0.0, 0, 0)
-        let beat = s.sections[s.section_at(t)].metre.beat()
-        for p in 0..s.parts.len() {
-            let (a, b) = (0.0f64, 0.0f64)
-            for e in s.notes { if e.part != p { continue }; if e.at == t { a = std.num.max(a, e.loud) }; if e.at < t && e.end() > t - 2 * beat { b = std.num.max(b, e.loud) } }
-            if a > 0.0 { hits += 1 }
-            if b > 0.0 { there += 1 }
-            now = std.num.max(now, a); before = std.num.max(before, b)
-        }
-        if hits >= 4 && there >= 2 && now >= 0.68 && now >= before { out.push(t) }
-    }
-    out.sort()
-    out
-}
+/// How long a hall goes on after the last note, in seconds.
+priv fn ringing(hall: str) -> f64 { match hall { "CATHEDRAL" => 4.5, "HALL" => 2.6, "ROOM" => 1.4, _ => 1.0 } }
 
-/// The clock as the players feel it: phrases breathe, leaning notes wait, and there is a breath before a big bar.
-fn Song.played_clock(s: Song, feel: Feel, phrases: Vec<Phrase>, lifts: Vec<i64>) -> Clock {
-    let (a, b) = s.edges()
-    let from = floor_div(a, STEP) * STEP
-    let n = ((b - from) / STEP + 2).to_u64()
-    let bend: Vec<f64> = Vec.filled(n, 1.0)
-    let last = phrases.len() - 1
-    for i in 0..n {
-        let tick = from + i.to_i64() * STEP
-        let (k, x) = through(phrases, tick)
-        let shape = arch(x)
-        // engines hold the tempo, so a busy passage bends less
-        let give = if s.running(tick) { 0.35 } else { 1.0 }
-        bend[i] = 1.0 + feel.arch * give * (if shape < 0.0 && k != last { shape * 0.8 } else { shape })
-        // and a longer breath over pairs of phrases
-        let pair = (k % 2).to_f64() * 0.5 + x * 0.5
-        bend[i] = bend[i] * (1.0 + feel.arch * 0.4 * give * arch(pair))
-    }
-    // the leaning note at the top of the texture gets a little more time, and gives it back
-    for e in s.notes {
-        if e.leans < 0 || e.stack > 1 || !s.leads(e.part, e.sec) { continue }
-        let i0 = ((e.leans - from) / STEP).to_u64()
-        let i1 = ((e.end() - from) / STEP).to_u64()
-        for i in i0..std.num.min(i1, n) { bend[i] = bend[i] / (1.0 + feel.lean) }
-        for i in i1..std.num.min(i1 + (i1 - i0) / 2, n) { bend[i] = bend[i] * (1.0 + feel.lean * 0.5) }
-    }
-    // the top note of a phrase is reached for: a few hundredths of a second late, once in each phrase
-    for f in phrases {
-        let (top, at): (i64, i64) = (0, -1)
-        for e in s.notes { if e.at > f.from && e.at < f.to && e.hit == 0 && !e.run && s.leads(e.part, e.sec) && e.long >= QUARTER / 2 && e.midi > top { top = e.midi; at = e.at } }
-        if at < f.from + 2 * QUARTER { continue }
-        let i1 = most((at - from) / STEP, 0).to_u64()
-        for i in (if i1 > 12 { i1 - 12 } else { 0 })..std.num.min(i1, n) { bend[i] = bend[i] / (1.0 + feel.arch * 2.2) }
-    }
-    // the breath before a big bar
-    for t in lifts {
-        let i1 = most((t - from) / STEP, 0).to_u64()
-        for i in (if i1 > 6 { i1 - 6 } else { 0 })..std.num.min(i1, n) { bend[i] = bend[i] * 0.72 }
-    }
-    let c = s.bent_clock(bend)
-    let pins = s.pins()
-    c.pinned(pins)
-}
-/// Whether something is keeping quick time here.
-fn Song.running(s: Song, tick: i64) -> bool {
-    let c = s.sections[s.section_at(tick)]
-    let at = c.at + floor_div(tick - c.at, c.metre.beat()) * c.metre.beat()
-    let (lo, hi): (u64, u64) = (0, s.notes.len())
-    while lo < hi { let mid = (lo + hi) / 2; if s.notes[mid].at < at { lo = mid + 1 } else { hi = mid } }
-    let seen = false
-    while lo < s.notes.len() && s.notes[lo].at < at + c.metre.beat() { if s.notes[lo].long <= QUARTER / 3 && !s.notes[lo].run { seen = true }; lo += 1 }
-    seen
-}
 /// Whether a part carries the tune in a section.
-pub fn Song.leads(s: Song, part: u64, sec: u64) -> bool { if s.sections[sec].lead.len() > 0 { s.sections[sec].lead.contains(part) } else { s.parts[part].role == .Tune } }
-
-fn Song.play_part(s: Song, p: u64, feel: Feel, phrases: Vec<Phrase>, clock: Clock, lifts: Vec<(f64, f64)>, mut out: Vec<Stream>) {
-    let line = s.line_of(p)
-    if line.len() == 0 { return }
-    let part = s.parts[p].clone()
-    let pins = s.pins()
-    // the middle of the tune, so higher notes can lift a little
-    let (sum, count): (f64, f64) = (0.0, 0.0)
-    for e in line { if e.hit == 0 { sum += e.midi.to_f64(); count += 1.0 } }
-    let middle = if count > 0.0 { sum / count } else { 60.0 }
-    for d in 0..part.desks.len() {
-        let desk = part.desks[d]
-        let tool = s.tools[desk.tool].clone()
-        let salt = p.to_i64() * 31 + d.to_i64()
-        let drift: f64 = 0.0
-        let same_tool = false
-        for k in 0..d { if part.desks[k].tool == desk.tool { same_tool = true } }
-        let first_stream = out.len()
-        for i in 0..line.len() {
-            let e = line[i]
-            // the note before and after in the same voice, counted from the top
-            let (before, after): (Option<u64>, Option<u64>) = (.None, .None)
-            let top = e.stack - 1 - e.voice
-            let j = i
-            while j > 0 { j -= 1; if line[j].at < e.at && (line[j].stack - 1 - line[j].voice == top) { before = .Some(j); break }; if i - j > 24 { break } }
-            j = i + 1
-            while j < line.len() && j - i < 24 { if line[j].at > e.at && (line[j].stack - 1 - line[j].voice == top) { after = .Some(j); break }; j += 1 }
-            let leading = s.leads(p, e.sec)
-            let shape = arch(through(phrases, e.at).1)
-            let pinned = false
-            for q in pins { if q.tick == e.at { pinned = true } }
-            let t0 = clock.time(e.at)
-            let t1 = clock.time(e.end())
-            let long = t1 - t0
-            let weight = s.weight(e.at)
-
-            // when: looser when soft, the tune a little ahead, small notes a little uneven
-            let calm = 1.3 - 0.7 * e.loud
-            if e.voice == 0 { drift = drift * 0.7 + feel.loose * 0.7 * chance(s.seed, salt, i.to_i64(), 1) }
-            let off: f64 = if pinned { 0.003 * chance(s.seed, salt, i.to_i64(), 2) } else { (drift + feel.loose * 0.6 * chance(s.seed, salt, i.to_i64(), 2)) * calm }
-            if !pinned {
-                if leading && tool.family != .Drums { off -= feel.lead * (0.6 + 0.6 * e.loud) }
-                if tool.name == "bass" || tool.name == "tuba" || tool.name == "horn" { off -= 0.006 }
-                if e.long <= QUARTER / 4 && !e.run && wrap(e.at, QUARTER / 2) != 0 && long < 0.2 { off += feel.uneven * (1.0 + 0.4 * chance(s.seed, salt, i.to_i64(), 3)) }
-                if e.leans >= 0 && e.leans == e.at && leading { off += 0.010 }
-            }
-            if e.marks.rolled { off += 0.034 * (1.0 - 0.3 * e.loud) * e.voice.to_f64() }
-            let at = std.num.max(t0 + off, 0.0)
-
-            // how loud: the phrase, the bar, the height, the accents, and never twice the same
-            let part_of = if leading { 1.0 } else { 0.55 }
-            let v = e.loud + 0.030 * feel.swell * part_of * shape * (0.5 + e.loud)
-            let z = e.fades + 0.030 * feel.swell * part_of * arch(through(phrases, e.end() - 1).1) * (0.5 + e.loud)
-            if e.hit == 0 { let lift = within((e.midi.to_f64() - middle) / 12.0, -1.0, 1.0) * 0.035 * part_of; v += lift; z += lift }
-            let beat = if e.long <= QUARTER / 3 { if weight >= 2 { 0.045 } else if weight == 1 { -0.005 } else { -0.035 } } else { if weight == 3 { 0.015 } else if weight == 2 { 0.0 } else { -0.015 } }
-            v += beat * (0.6 + e.loud); z += beat * (0.6 + e.loud)
-            if e.marks.accent { v += 0.11 * (0.7 + e.loud); z += 0.01 }
-            if e.marks.strong { v += 0.17 * (0.7 + e.loud); z += 0.03 }
-            if e.marks.broad { v += 0.02; z += 0.02 }
-            if e.marks.ghost { v *= 0.42; z *= 0.42 }
-            if e.hit == 2 { v += 0.13 } else if e.hit == 3 { v *= 0.42; z *= 0.42 }
-            if e.leans >= 0 { if e.leans == e.at { v += 0.045; z += 0.01 } else { z += 0.05 } }
-            let resolves = if before is .Some(b) { line[b].leans >= 0 && size(line[b].midi - e.midi) <= 2 } else { false }
-            if resolves { v -= 0.055; z -= 0.085 }
-            if e.stack > 1 && tool.family == .Keys { v += if e.voice == e.stack - 1 { 0.03 } else if e.voice == 0 { 0.0 } else { -0.035 } }
-            let twin = if before is .Some(b) { line[b].midi == e.midi && line[b].end() == e.at } else { false }
-            v += 0.016 * chance(s.seed, salt, i.to_i64(), 4) + (if twin { if i % 2 == 0 { 0.014 } else { -0.014 } } else { 0.0 })
-            z += 0.012 * chance(s.seed, salt, i.to_i64(), 5)
-            // the last note of a phrase is let go
-            let ends = e.breath || e.hand || (if after is .Some(a) { line[a].at - e.end() >= QUARTER / 4 } else { true })
-            if ends && tool.breath > 0.0 && e.style == .Long && e.fades <= e.loud + 0.01 { z = std.num.min(z, v) * (if long > 0.5 { 0.55 } else { 0.8 }) }
-            v = within(v, 0.03, 1.0); z = within(z, 0.02, 1.0)
-
-            // how long: joined, breathed, bounced or let ring
-            let len = long
-            let joins = if after is .Some(a) { line[a].slur && line[a].at == e.end() } else { false }
-            if e.style == .Short || e.marks.short { len = std.num.min(long * 0.52, 0.17 + 0.05 * e.loud) }
-            else if e.style == .Long && tool.breath > 0.0 {
-                if joins { len = long }
-                else if ends { len = long - (if e.breath || e.hand { within(long * 0.20, 0.03, 0.26) } else { within(long * 0.05, 0.0, 0.08) }) }
-                else { let same = if after is .Some(a) { line[a].midi == e.midi && line[a].at == e.end() } else { false }; len = long - within(long * (if e.marks.broad { 0.02 } else if same { 0.16 } else { 0.07 }), 0.012, if same { 0.09 } else { 0.05 }) }
-                if e.hand { len += 0.12 }
-            }
-            if resolves && !ends && !joins { len *= 0.94 }
-            // the lift belongs to everyone
-            for w in lifts { if at < w.0 && at + len > w.0 && t0 < w.1 - 0.001 { len = w.0 - at } }
-            len = std.num.max(len, 0.03)
-
-            // how much the note shakes
-            let shake: f64 = 0.0
-            if e.style == .Long && (tool.family == .Strings || tool.family == .Woods || tool.family == .Brass) {
-                let own = if tool.family == .Strings { 1.0 } else if tool.name == "flute" { 0.8 } else if tool.name == "oboe" || tool.name == "bassoon" { 0.6 } else if tool.name == "trumpet" { 0.35 } else { 0.1 }
-                shake = own * feel.shake * (0.45 + 0.65 * e.loud) * within((long - 0.12) / 0.6, 0.0, 1.0) * (if leading { 1.15 } else { 0.8 })
-                if e.leans >= 0 { shake *= 1.2 }
-                if e.warmth > 0 { shake = shake * 1.25 + 0.1 * own } else if e.warmth < 0 { shake = 0.0 }
-                shake = within(shake, 0.0, 1.5)
-            }
-
-            // whose stand it goes on: one stand for one line, more when a chord is shared out
-            let split = e.stack > 1 && (tool.single() || tool.family == .Strings)
-            let base = if same_tool { "${part.name}.${tool.name}${d + 1}" } else { "${part.name}.${tool.name}" }
-            let id = if e.style != part.style { "$base.${e.style.word()}" } else { base }
-            if split { id = "$id.${top + 1}of${e.stack}" }
-            let seats = if split { most(1, desk.seats / e.stack + (if top < desk.seats % e.stack { 1 } else { 0 })) } else { desk.seats }
-            let which: Option<u64> = .None
-            for q in first_stream..out.len() { if out[q].id == id { which = .Some(q) } }
-            if which.is_none() { which = .Some(out.len()); out.push(Stream { id, tool: tool.name.clone(), style: e.style, seats, part: p, notes: [] }) }
-            let q = which ?? 0
-            let note = Played { at, midi: e.midi + (if tool.plain_drum() { 0 } else { desk.shift }), long: len, loud: v, fades: z, slur: e.slur, shake, tick: e.at }
-            if (tool.breath > 0.0 && e.style == .Long || tool.single()) && out[q].notes.len() > 0 {
-                // one line, one note at a time: a slur meets the next note exactly
-                let l = out[q].notes.len() - 1
-                let w = out[q].notes[l]
-                if note.at <= w.at { note.at = w.at + 0.02 }
-                if note.slur && note.at - w.at - w.long < 0.12 { out[q].notes[l].long = note.at - w.at } else { if w.at + w.long > note.at { out[q].notes[l].long = std.num.max(note.at - w.at - 0.004, 0.01) }; note.slur = false }
-            } else { note.slur = false }
-            out[q].notes.push(note)
-        }
+pub fn Song.leads(s: Song, part: u64, sec: u64) -> bool {
+    if s.sections[sec].lead.len() > 0 {
+        s.sections[sec].lead.contains(part)
+    } else {
+        s.parts[part].role == .Tune
     }
 }
 
 /// Writes a performance the way the orchestra reads it.
 pub fn Performance.text(p: Performance) -> str {
-    let out = std.bytes.Bytes.new()
-    out.push_str("hall ${p.hall}\nlength ${fixed(p.length, 3)}\n")
-    for (t, name) in p.cues { out.push_str("cue ${fixed(t, 3)} ${name.replace(" ", "_")}\n") }
-    for (a, b) in p.lifts { out.push_str("lift ${fixed(a, 4)} ${fixed(b, 4)}\n") }
+    let lines: Vec<str> = ["hall ${p.hall}", "length ${fixed(p.length, 3)}"]
+    for (t, name) in p.cues { lines.push("cue ${fixed(t, 3)} ${name.replace(" ", "_")}") }
+    for (a, b) in p.lifts { lines.push("lift ${fixed(a, 4)} ${fixed(b, 4)}") }
     for s in p.streams {
-        out.push_str("part ${s.id} ${s.tool} ${s.style.word()} ${s.seats}\n")
-        for n in s.notes { out.push_str("n ${fixed(n.at, 4)} ${n.midi} ${fixed(n.long, 4)} ${fixed(n.loud, 3)} ${fixed(n.fades, 3)} ${if n.slur { "1" } else { "0" }} ${fixed(n.shake, 2)}\n") }
+        lines.push("part ${s.id} ${s.tool} ${s.style.word()} ${s.seats}")
+        for n in s.notes { lines.push(n.text()) }
     }
-    out.to_str() catch { _ => "" }
+    "${std.text.join(lines, "\n")}\n"
+}
+
+/// One note as a line of a note file.
+priv fn Played.text(n: Played) -> str {
+    let slur = if n.slur { "1" } else { "0" }
+    let (at, long, shake) = (fixed(n.at, 4), fixed(n.long, 4), fixed(n.shake, 2))
+    "n $at ${n.midi} $long ${fixed(n.loud, 3)} ${fixed(n.fades, 3)} $slur $shake"
 }

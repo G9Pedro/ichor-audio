@@ -1,4 +1,23 @@
+# Blood's store, and what it builds
 .blood/
 /ichor
+*.o
+*.dSYM/
+
+# Sound and pages of notes: made from songs, never kept
 *.notes
 *.wav
+*.aif
+*.aiff
+*.flac
+*.mp3
+*.ogg
+*.m4a
+
+# Pictures the ear draws
+*.png
+
+*.log
+*.zip
+*.tar.gz
+.DS_Store

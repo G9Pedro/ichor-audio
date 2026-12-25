@@ -1,0 +1,312 @@
+/// What is wrong: at the seams, for a while, or all the way through.
+namespace ear
+
+/// A stretch of time in seconds.
+@derive(Copy)
+priv struct Span { priv from: f32, priv to: f32 }
+
+/// The average of a list over a stretch.
+priv fn during(x: [f32], s: Span) -> f32 { over(x, (s.from * PACE).to_u64(), (s.to * PACE).to_u64()) }
+
+/// Stretches where something holds for at least `least` seconds, forgiving gaps of half a second.
+priv fn spans(steps: u64, least: f32, holds: u64 -> bool) -> Vec<Span> {
+    let out: Vec<Span> = []
+    let start: Option<u64> = .None
+    let last: u64 = 0
+    for i in 0..steps {
+        if holds(i) {
+            if start is .None { start = .Some(i) }
+            last = i
+        }
+        let .Some(from) = start else { continue }
+        if i > last + 10 || i + 1 == steps {
+            let s = Span { from: from.to_f32() / PACE, to: (last + 1).to_f32() / PACE }
+            if s.to - s.from >= least { out.push(s) }
+            start = .None
+        }
+    }
+    out
+}
+
+priv fn flag(mut faults: Vec<Fault>, s: Span, weight: u8, what: str, why: str, fix: str) {
+    faults.push(Fault {
+        from: s.from
+        to: s.to
+        weight
+        what: what.clone()
+        why: why.clone()
+        fix: fix.clone()
+    })
+}
+
+/// Everything that is wrong, in the order it is looked for.
+priv fn faults_of(d: Heard, q: Facts, seams: Vec<Seam>, deep: Vec<bool>, bells: Vec<(f32, f32)>) -> Vec<Fault> {
+    let out: Vec<Fault> = []
+    for s in seams { find_seam_faults(d.pulse, s, mut out) }
+    find_pulse_faults(d, q, mut out)
+    find_crowding(d, mut out)
+    find_harsh_tone(d, q, deep, mut out)
+    for (t, sure) in bells {
+        let hit = "partials that start together, die slowly and fit no harmonic series (${percent(sure)} of the hit)"
+        flag(
+            mut out, Span { from: t, to: t + 1.3 }, if sure > 0.55 { 2 } else { 1 },
+            "Rings like a bell", hit, "damp it, or use a harmonic string or horn there"
+        )
+    }
+    find_machine_signs(d, q, mut out)
+    find_form_faults(d, q, mut out)
+    find_mix_faults(d, q, mut out)
+    out
+}
+
+/// What changes at a seam, in words, and whether the tempo is among it.
+priv fn seam_changes(p: Pulse, s: Seam) -> (Vec<str>, bool) {
+    let (a, b): (view Section, view Section) = (s.before, s.after)
+    let new_tempo = a.clear > 0.3
+        && b.clear > 0.3
+        && !p.goes_on(a.tempo, (b.from * PACE).to_u64(), (b.to * PACE).to_u64())
+    let list: Vec<str> = []
+    if new_tempo {
+        list.push("tempo ${ones(a.tempo)} to ${ones(b.tempo)}")
+    } else if std.f32.abs(a.clear - b.clear) > 0.35 {
+        let how = if b.clear < a.clear { "lost" } else { "suddenly there" }
+        list.push("pulse $how (${hundredths(a.clear)} to ${hundredths(b.clear)})")
+    }
+    if s.gap > 4.5 { list.push("tone moved ${tenths(s.gap)} dB a band") }
+    if s.key_jumps { list.push("key ${a.key.name()} to ${b.key.name()}") }
+    if std.f32.abs(s.step) > 14.0 {
+        list.push("loudness ${if s.step > 0.0 { "up" } else { "down" }} ${ones(std.f32.abs(s.step))} phon")
+    }
+    (list, new_tempo)
+}
+
+priv fn find_seam_faults(p: Pulse, s: Seam, mut out: Vec<Fault>) {
+    let (list, new_tempo) = seam_changes(p, s)
+    if list.is_empty() { return }
+    let said = std.text.join(list, ", ")
+    let at = Span { from: s.after.from, to: s.after.from }
+    if list.len() >= 3 {
+        flag(
+            mut out, at, 3, "It turns into a different piece here", "at once: $said",
+            "carry something across the seam: the same pulse, one instrument that keeps playing, or the theme over the new harmony"
+        )
+    } else if list.len() == 2 {
+        flag(
+            mut out, at, 2, "The seam shows", "at once: $said",
+            "keep one of these the same through the change, and prepare the other in the bar before"
+        )
+    } else if new_tempo {
+        flag(
+            mut out, at, 2, "The foot has to start again", said,
+            "keep the tempo, or make the new one a clean half, double or two thirds of the old and let a held note bridge it"
+        )
+    } else {
+        flag(mut out, at, 1, "One thing jumps", said, "fine if it is meant; otherwise lead into it")
+    }
+}
+
+priv fn find_pulse_faults(d: Heard, q: Facts, mut out: Vec<Fault>) {
+    let (h, p): (view Nerve, view Pulse) = (d.nerve, d.pulse)
+    if q.carried < 0.35 && !(q.clear > 0.6 && q.one_tempo > 0.7) {
+        let held = "at one tempo for ${percent(q.one_tempo)} of the pulse there is"
+        flag(
+            mut out, whole(d), if q.carried < 0.2 { 3 } else { 2 }, "A foot cannot stay with it",
+            "pulse clearness ${hundredths(q.clear)} of 1, $held",
+            "let one part mark the beat all the way through, however softly, or commit to free time and make long breaths instead"
+        )
+    }
+    if q.clear <= 0.35 { return }
+    for s in spans(h.steps, 3.0, { i => p.clear[i] < 0.18 && h.sone[i] > 3.0 && p.busy[i] > 2.5 }) {
+        flag(
+            mut out, s, 2, "The pulse goes missing",
+            "things keep starting (about ${ones(during(p.busy.view_of(), s))} a second) but not on any beat",
+            "put the main starts back on the beat, or thin them out so it reads as a pause"
+        )
+    }
+}
+
+/// The whole piece.
+priv fn whole(d: Heard) -> Span { Span { from: 0.0, to: d.seconds } }
+
+/// Too much at once, or nothing to follow.
+priv fn find_crowding(d: Heard, mut out: Vec<Fault>) {
+    let (h, m): (view Nerve, view Mind) = (d.nerve, d.mind)
+    for s in spans(h.steps, 1.5, { i => h.sone[i] > 2.0 && m.crowd[i] > 0.45 }) {
+        let strands = tenths(during(m.strands.view_of(), s))
+        let notes = tenths(during(m.voices.view_of(), s))
+        let starts = ones(during(d.pulse.busy.view_of(), s))
+        let parts = "$strands strands moving on their own, $notes notes sounding, $starts starts a second"
+        flag(
+            mut out, s, if s.to - s.from > 6.0 { 3 } else { 2 }, "Too much at once",
+            "$parts; people follow about three",
+            "take a part out, or make two of them play the same rhythm so they join into one"
+        )
+    }
+    for s in spans(h.steps, 1.5, { i => h.sone[i] > 2.0 && m.front[i] < 0.33 }) {
+        let clearest = hundredths(peak(m.front.view_of(), (s.from * PACE).to_u64(), (s.to * PACE).to_u64()))
+        flag(
+            mut out, s, if s.to - s.from > 5.0 { 3 } else { 2 }, "Nothing leads",
+            "no line, beat or texture stands clear of the rest (clearest $clearest of 1)",
+            "choose who has the tune here and pull the others back by 4 to 6 dB, or out of its register"
+        )
+    }
+}
+
+/// Stretches that are thick, hard, shrill, very deep, or sour.
+priv fn find_harsh_tone(d: Heard, q: Facts, deep: Vec<bool>, mut out: Vec<Fault>) {
+    let (h, m): (view Nerve, view Mind) = (d.nerve, d.mind)
+    let muddy = [s[1] + s[2] for s in m.share]
+    let below = [s[0] + s[1] + s[2] for s in m.share]
+    for s in spans(
+        h.steps, 1.5,
+        { i => h.sone[i] > 2.0 && h.sone[i] * muddy[i] > 8.0 && muddy[i] > 0.48 && m.strands[i] > 1.8 }
+    ) {
+        let strands = tenths(during(m.strands.view_of(), s))
+        flag(
+            mut out, s, 2, "Mud",
+            "${percent(during(below.view_of(), s))} of the loudness sits below 400 Hz with $strands strands in it",
+            "keep one instrument below 150 Hz, open the chord there to fifths and octaves, cut 200 to 350 Hz in the others"
+        )
+    }
+    let hard = [s[5] for s in m.share]
+    for s in spans(h.steps, 1.0, { i => h.sone[i] * hard[i] > 11.0 && hard[i] > 0.26 }) {
+        flag(
+            mut out, s, if s.to - s.from > 5.0 { 2 } else { 1 }, "Hard on the ear",
+            "${percent(during(hard.view_of(), s))} of the loudness is between 2.5 and 5 kHz",
+            "ease that band by 2 to 4 dB, or play it softer rather than turning it down"
+        )
+    }
+    for s in spans(h.steps, 1.0, { i => h.sone[i] > 2.0 && h.sharp[i] > 2.1 }) {
+        flag(
+            mut out, s, 1, "Shrill",
+            "sharpness ${tenths(during(h.sharp.view_of(), s))} acum; full mixes sit near 1.2 to 1.8",
+            "darken the top, or put something in the middle under it"
+        )
+    }
+    if q.subs > 1.0 {
+        for s in spans(h.steps, 0.4, { i => deep[i] }) {
+            flag(
+                mut out, s, if q.subs > 0.3 * d.seconds { 2 } else { 1 }, "Deep sub",
+                "strong level below 41 Hz", "cut below 45 Hz, or move the note up an octave"
+            )
+        }
+    }
+    let bite = smooth(m.bite.view_of(), 10)
+    for s in spans(h.steps, 2.0, { i => h.sone[i] > 2.0 && bite[i] > 0.62 }) {
+        flag(
+            mut out, s, 2, "It grates and does not let go",
+            "dissonance ${hundredths(during(bite.view_of(), s))} of 1 for ${tenths(s.to - s.from)} s",
+            "resolve one note by a step within a bar, or spread the clash over two octaves"
+        )
+    }
+}
+
+/// Loops, copies and grids: what gives a machine away. A groove is allowed more of it.
+priv fn find_machine_signs(d: Heard, q: Facts, mut out: Vec<Fault>) {
+    let (h, m): (view Nerve, view Mind) = (d.nerve, d.mind)
+    for s in spans(h.steps, 6.0, { i => h.sone[i] > 2.0 && m.known[i] > 0.6 }) {
+        flag(
+            mut out, s, if s.to - s.from > 16.0 { 3 } else { 1 }, "A loop",
+            "heard before almost exactly, for ${ones(s.to - s.from)} s",
+            "change one thing every four bars: who plays, how hard, the last note"
+        )
+    }
+    if q.copies > 0.20 {
+        flag(
+            mut out, whole(d), if q.is_groove() { 1 } else { 3 }, "The same hit again and again",
+            "${percent(q.copies)} of the starts are copies of another; two strokes by one hand never are",
+            "vary strength, bow place, length and tone from note to note"
+        )
+    }
+    if q.gridded > 0.28 && d.pulse.counted >= 16 {
+        let (weight, fix): (u8, str) = if q.is_groove() {
+            (1, "fine for an electronic groove; wrong if these are meant to be players")
+        } else {
+            (2, "move starts by 8 to 20 ms, the same way for one player through a phrase")
+        }
+        flag(
+            mut out, whole(d), weight, "On a machine's grid",
+            "${percent(q.gridded)} of starts lie within 3 ms of an even grid; a tight section manages about 20%",
+            fix
+        )
+    }
+}
+
+/// The long view: light and shade, breath, and whether ideas lead anywhere.
+priv fn find_form_faults(d: Heard, q: Facts, mut out: Vec<Fault>) {
+    let all = whole(d)
+    if q.range < 6.0 {
+        flag(
+            mut out, all, 2, "One loudness",
+            "the loud tenth is only ${tenths(q.range)} phon above the quiet tenth",
+            "give it a floor and a peak at least 10 phon apart: let one part be half as loud"
+        )
+    }
+    if q.breathless > 22.0 && q.breath < 0.03 {
+        flag(
+            mut out, all, 2, "No breath",
+            "${ones(q.breathless)} s without the sound falling away",
+            "leave a hole of a quarter to one second before the biggest arrival"
+        )
+    }
+    if q.surprise > 0.85 {
+        flag(
+            mut out, all, 2, "Nothing follows from what came before",
+            "average surprise ${hundredths(q.surprise)}; 1 is chance",
+            "repeat an idea before changing it"
+        )
+    }
+    if q.comes_back < 0.22 && d.mind.sections.len() > 2 && !q.is_groove() {
+        flag(
+            mut out, all, 2, "No theme comes back",
+            "only ${percent(q.comes_back)} of passages return in another part, in any key",
+            "bring the first idea back, in another register or key, at least twice"
+        )
+    }
+    if q.settles >= 0.0 && q.settles < 0.4 {
+        flag(
+            mut out, all, 2, "Dissonance goes nowhere",
+            "only ${percent(q.settles)} of the clashes ease within two seconds",
+            "after each clash let one voice step into the chord"
+        )
+    }
+}
+
+/// Balance, width, clipping, and an end cut short.
+priv fn find_mix_faults(d: Heard, q: Facts, mut out: Vec<Fault>) {
+    let all = whole(d)
+    if std.f32.abs(q.lean) > 0.18 {
+        let side = if q.lean > 0.0 { "right" } else { "left" }
+        flag(
+            mut out, all, 1, "Leans to one side",
+            "$side ear gets more by ${hundredths(std.f32.abs(q.lean))} of 1",
+            "balance the seats"
+        )
+    }
+    if q.wide < 0.06 {
+        flag(
+            mut out, all, 1, "Flat as a single speaker", "the ears share ${percent(1.0 - q.wide)}",
+            "seat the players apart in the room"
+        )
+    }
+    if q.wide > 0.80 {
+        flag(
+            mut out, all, 1, "No middle", "the ears share only ${percent(1.0 - q.wide)}",
+            "give the lead a place in the centre"
+        )
+    }
+    if q.clipped > 0.5 {
+        flag(
+            mut out, all, 3, "Clipped", "${ones(q.clipped)} flat-topped samples a second",
+            "turn it down before the last limiter"
+        )
+    }
+    let end = d.nerve.sone[d.nerve.steps - 1]
+    if end > 0.45 * mean(d.nerve.sone.view_of()) {
+        flag(
+            mut out, Span { from: d.seconds - 0.2, to: d.seconds }, 2, "Cut off",
+            "it is still at ${tenths(end)} sones when the file ends",
+            "let the room die away"
+        )
+    }
+}

@@ -1,0 +1,49 @@
+name: Other
+description: Anything that does not fit the other forms.
+title: "[other] "
+labels: ["needs-triage"]
+body:
+  - type: dropdown
+    id: category
+    attributes:
+      label: Category
+      options:
+        - Build / CI / release
+        - Refactor / cleanup
+        - Songs and writing
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: What you saw or propose, and what a good result looks like.
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Versions and computer (if it matters)
+      placeholder: Commit, Blood version, OS and arch, or N/A
+
+  - type: dropdown
+    id: working-on-pr
+    attributes:
+      label: Are you planning to open a PR?
+      options:
+        - "No"
+        - Yes, planning to open a PR
+        - Maybe, waiting for an answer first
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched open and closed issues for the same thing.
+          required: true

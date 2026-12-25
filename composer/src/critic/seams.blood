@@ -1,0 +1,128 @@
+/// The seams between sections: one piece, not a playlist.
+namespace composer
+
+/// What one section hands to the next.
+priv struct Seam {
+    /// A player goes on over the bar line.
+    priv crosses: bool = false
+    /// A note is heard on both sides.
+    priv shares: bool = false
+    /// The keys have five notes or more in common.
+    priv near: bool = false
+    /// The tempo, or the beat, stays in a simple proportion.
+    priv paced: bool = false
+    /// The loudness goes on, or something prepares the change.
+    priv level: bool = false
+    /// Somebody plays in the last beat before, and in the first bar after.
+    priv before: bool = false
+    priv after: bool = false
+    /// The gestures that lead into the new section.
+    priv door: str = ""
+    /// Loudness in the last beat before and the first beat after.
+    priv loud_before: f64 = 0.0
+    priv loud_after: f64 = 0.0
+}
+
+/// What the seam fails to carry over, in words.
+priv fn Seam.lost(m: Seam) -> Vec<str> {
+    let lost: Vec<str> = []
+    if !m.crosses { lost.push("no player crosses") }
+    if !m.shares { lost.push("no note is shared") }
+    if !m.near { lost.push("the key jumps") }
+    if !m.paced { lost.push("the tempo jumps") }
+    if !m.level {
+        lost.push("the loudness jumps from ${dynamic(m.loud_before)} to ${dynamic(m.loud_after)}")
+    }
+    lost
+}
+
+/// The seam between two neighbouring sections.
+priv fn Song.seam(s: Song, a: Section, b: Section) -> Seam {
+    let (t, bar) = (b.at, a.metre.bar())
+    let m = Seam {}
+    let left: Vec<(u64, i64)> = []
+    for e in s.notes {
+        if e.at < t && e.end() > t - a.metre.beat() {
+            left.push((e.part, e.midi))
+            m.before = true
+        }
+        if e.at < t && e.at >= t - a.metre.beat() * 2 {
+            if e.run && !m.door.contains("run") { m.door.push("run ") }
+            if e.style == .Shaken && !m.door.contains("roll") { m.door.push("roll ") }
+        }
+        if e.at < t && e.end() > t {
+            m.crosses = true
+            m.shares = true
+        }
+        if e.at >= t && e.at < t + b.metre.bar() {
+            m.after = true
+            for (part, midi) in left {
+                if part == e.part && e.at < t + b.metre.beat() { m.crosses = true }
+                if midi == e.midi { m.shares = true }
+            }
+        }
+    }
+    if s.hairpins.any({ h => h.2 >= t - bar / 4 && h.2 <= t && h.4 > h.3 }) { m.door.push("swell ") }
+    if !m.before { m.door.push("gap ") }
+    m.near = [x for x in 0..12i64 if a.key.holds(x) && b.key.holds(x)].len() >= 5
+    let was = s.tempo_at(t - QUARTER / 8)
+    let ratio = b.tempo / a.tempo * (a.metre.beat().to_f64() / b.metre.beat().to_f64())
+    for r in [1.0f64, 2.0, 0.5, 1.5, 0.6667, 1.3333, 0.75] {
+        if apart(ratio, r) < 0.09 * r || apart(b.tempo / was, r) < 0.09 * r { m.paced = true }
+    }
+    m.loud_before = s.level_at(t - a.metre.beat(), t)
+    m.loud_after = s.level_at(t, t + b.metre.beat())
+    m.level = apart(m.loud_before, m.loud_after) < 0.3
+        || !m.before
+        || m.door.contains("swell")
+        || m.door.contains("roll")
+    m
+}
+
+/// Every seam on its own, and then all of them together.
+priv fn check_seams(mut s: Song, q: Study) {
+    let doors: Vec<str> = []
+    let hard: u64 = 0
+    for k in 1..s.sections.len() {
+        let (a, b) = (s.sections[k - 1].clone(), s.sections[k].clone())
+        let m = s.seam(a, b)
+        if !m.after {
+            s.fault_at(
+                .Warning, "S02 empty start", b.at, "`${b.name}` begins with a bar of nothing",
+                "start it with a note that was already sounding"
+            )
+            continue
+        }
+        let lost = m.lost()
+        if lost.len() >= 2 {
+            let list = std.text.join(lost, ", ")
+            let enter = "or let the new player enter on the last note of the old one"
+            s.fault_at(
+                if lost.len() >= 3 { .Error } else { .Warning }, "S01 broken seam", b.at,
+                "between `${a.name}` and `${b.name}` $list: it sounds like two pieces glued together",
+                "carry one thing over: hold a note through the bar line with _h, keep an engine going, $enter"
+            )
+        }
+        if !m.crosses { hard += 1 }
+        doors.push(m.door)
+    }
+    let n = doors.len()
+    if n >= 2 && hard * 2 > n && q.secs() > 20.0 {
+        s.fault_all(
+            .Warning, "P09 everyone stops",
+            "at $hard of $n seams everybody stops and everybody starts: the piece is built of blocks",
+            "let one player hold on, or come in early, over at least half the seams"
+        )
+    }
+    for d in doors {
+        let same = [true for e in doors if e == d && d != ""].len()
+        if same > 2 {
+            s.fault_all(
+                .Warning, "P08 same door",
+                "$same seams are entered by the same gesture, ${d.trim()}: the listener hears the door before it opens",
+                "enter one with a gap, one with a held note, one by surprise"
+            )
+            break
+        }
+    }
+}

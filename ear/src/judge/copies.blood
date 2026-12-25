@@ -1,0 +1,55 @@
+/// Starts that copy an earlier one, as a machine's do and a hand's never.
+namespace ear
+
+/// What each start adds to the sound over its first fifteen hundredths of a second.
+priv fn stamps(d: Heard) -> Vec<(f32, Vec<f32>)> {
+    let h: view Nerve = d.nerve
+    let out: Vec<(f32, Vec<f32>)> = []
+    let least = rank([o.salience for o in d.pulse.onsets].view_of(), 0.35)
+    for o in d.pulse.onsets {
+        if o.salience < least { continue }
+        let g = (o.at * 200.0).to_u64()
+        if g < 10 || g + 36 >= h.glances { continue }
+        let v: Vec<f32> = []
+        for b in 0..6u64 {
+            for q in 0..BANDS {
+                let (now, was): (f32, f32) = (0.0, 0.0)
+                for k in (q * 4)..(q * 4 + 4) {
+                    for j in 0..5u64 {
+                        now += h.sones[(g + b * 5 + j) * PLACES + k] * 0.2
+                        was += h.sones[(g - 9 + j) * PLACES + k] * 0.2
+                    }
+                }
+                v.push(std.f32.sqrt(std.num.max(now - was, 0.0)))
+            }
+        }
+        out.push((o.at, move v))
+    }
+    out
+}
+
+/// How much two starts differ, 0 for copies. Two strokes by the same hand differ by 0.05 or more.
+priv fn differ(a: [f32], b: [f32]) -> f32 {
+    let (s, w): (f32, f32) = (0.0, 0.0)
+    for i in 0..a.len() {
+        let e = a[i] - b[i]
+        s += e * e
+        w += a[i] * a[i] + b[i] * b[i]
+    }
+    if w <= 0.0 { 1.0 } else { std.f32.sqrt(2.0 * s / w) }
+}
+
+/// The share of starts that are copies of another.
+priv fn copied_share(starts: Vec<(f32, Vec<f32>)>) -> f32 {
+    let copied: f32 = 0.0
+    for i in 0..starts.len() {
+        let least: f32 = 9.0
+        for j in 0..starts.len() {
+            if i != j && std.f32.abs(starts[i].0 - starts[j].0) > 0.09 {
+                least = std.num.min(least, differ(starts[i].1.view_of(), starts[j].1.view_of()))
+            }
+        }
+        if least < 0.03 { copied += 1.0 }
+    }
+    copied / std.num.max(starts.len(), 1).to_f32()
+}

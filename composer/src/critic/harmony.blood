@@ -1,0 +1,230 @@
+/// Harmony: what each note is to its chord, and whether a note that leans is ever answered.
+namespace composer
+
+/// How one note stands in the harmony.
+@derive(Copy, Eq)
+priv enum Stand { Chord, Passing, Lean, Colour, Loose, Wrong }
+
+/// The notes of one part in one voice, counted from the top, in order.
+pub fn Song.voice_line(s: Song, part: u64, from_top: i64) -> Vec<Ev> {
+    [e.clone() for e in s.notes if e.part == part && e.hit == 0 && e.stack - 1 - e.voice == from_top]
+}
+
+/// What a note is to the chord it starts on, given its neighbours.
+pub fn Song.stands(s: Song, line: Vec<Ev>, i: u64) -> Stand {
+    let e = line[i]
+    let .Some(k) = s.chord_at(e.at) else { return .Chord }
+    let c = s.chords[k].chord.clone()
+    if e.tone || c.empty || c.holds(e.midi) { return .Chord }
+    let entered = i > 0 && line[i - 1].end() >= e.at - QUARTER / 2 && size(line[i - 1].midi - e.midi) <= 2
+    let left = i + 1 < line.len()
+        && line[i + 1].at - e.end() <= QUARTER / 2
+        && size(line[i + 1].midi - e.midi) <= 2
+    let strong = s.weight(e.at)
+    let next_long = if i + 1 < line.len() { line[i + 1].long } else { 0 }
+    let next_strong = if i + 1 < line.len() { s.weight(line[i + 1].at) } else { 0 }
+    let leaning = strong >= 1 && strong >= next_strong && (e.long * 3 >= next_long)
+    if left && leaning && resolves(s, line, i) { return .Lean }
+    if entered && left { return .Passing }
+    // an escape or a reach: a small weak note that touches its neighbour on one side only
+    if (entered || left) && strong <= 1 && e.long <= QUARTER { return .Passing }
+    if e.long <= QUARTER / 2 && strong == 0 { return .Passing }
+    // ninths, sixths and major sevenths colour a chord; a half step above a chord tone fights it
+    if !fights(c, e.midi) { return .Colour }
+    if s.comes_early(e) { return .Passing }
+    if left || (entered && strong < 3 && e.long <= s.sections[e.sec].metre.beat()) {
+        .Loose
+    } else {
+        .Wrong
+    }
+}
+
+/// Whether a note lies a half step above a note of the chord.
+priv fn fights(c: Chord, midi: i64) -> bool { c.classes().any({ m => wrap(midi - m, 12) == 1 }) }
+
+/// Whether the note gives way by step to a chord note, at once or after a small turn within the bar.
+priv fn resolves(s: Song, line: Vec<Ev>, i: u64) -> bool {
+    let e = line[i]
+    let bar = s.sections[e.sec].metre.bar()
+    let j = i + 1
+    while j < line.len() && j <= i + 3 && line[j].at < e.end() + bar {
+        let d = size(line[j].midi - e.midi)
+        if d > 0 && d <= 2 && s.chord_takes(line[j]) { return true }
+        j += 1
+    }
+    // a walk by step, on in one direction, until it reaches a chord note: F# E D over G
+    let (x, way): (u64, i64) = (i + 1, 0)
+    while x < line.len() && x <= i + 3 && line[x].at <= e.end() + bar {
+        let d = line[x].midi - line[x - 1].midi
+        if d == 0 || size(d) > 2 || d * way < 0 { break }
+        way = d
+        if s.chord_takes(line[x]) { return true }
+        x += 1
+    }
+    // the note stays and the harmony comes to meet it
+    if i + 1 < line.len() && line[i + 1].midi == e.midi && line[i + 1].at - e.end() < QUARTER / 2 {
+        if s.chord_at(line[i + 1].at) is .Some(k) {
+            if s.chords[k].at > e.at && s.chords[k].chord.holds(e.midi) { return true }
+        }
+    }
+    false
+}
+
+/// Whether the chord under a note holds it, or there is no chord to say otherwise.
+priv fn Song.chord_takes(s: Song, e: Ev) -> bool {
+    let .Some(k) = s.chord_at(e.at) else { return true }
+    s.chords[k].chord.empty || s.chords[k].chord.holds(e.midi)
+}
+
+/// Whether a note is the next chord's note come early.
+priv fn Song.comes_early(s: Song, e: Ev) -> bool {
+    let .Some(k) = s.chord_at(e.end()) else { return false }
+    s.chords[k].at > e.at
+        && e.end() - e.at <= 2 * s.sections[e.sec].metre.beat()
+        && !s.chords[k].chord.empty
+        && s.chords[k].chord.holds(e.midi)
+}
+
+/// Every note against its chord, then the clashes between parts, then the chords themselves.
+priv fn check_harmony(mut s: Song, q: Study) {
+    for p in 0..s.parts.len() {
+        // drums mark the ground; their notes are neither right nor wrong against a chord
+        if s.parts[p].role == .Drum { continue }
+        let voices: i64 = 0
+        for e in s.notes { if e.part == p { voices = most(voices, e.stack) } }
+        for v in 0..voices {
+            let line = s.voice_line(p, v)
+            for i in 0..line.len() { check_note(mut s, q, line, i) }
+        }
+    }
+    check_clashes(mut s, q)
+    check_chords(mut s, q)
+}
+
+/// One note, with the line it belongs to.
+priv fn check_note(mut s: Song, q: Study, line: Vec<Ev>, i: u64) {
+    let e = line[i]
+    if e.run { return }
+    let .Some(k) = s.chord_at(e.at) else { return }
+    let gives = resolves(s, line, i)
+    if !gives { check_stuck(mut s, e, k) }
+    if e.leans >= 0 {
+        check_lean(mut s, q, line, i, k, gives)
+        return
+    }
+    let c = s.chords[k].chord.clone()
+    let long = q.long(e)
+    let role = s.parts[e.part].role
+    let how = s.stands(line, i)
+    if how == .Wrong && long > 0.11 {
+        let clash = "a ${c.calls(e.midi)} over ${c.name}, a half step from its ${name_near(c, e.midi)}"
+        s.fault(
+            .Error, "L04 wrong note", e,
+            "${s.name_of(e)} is $clash, and it neither passes nor resolves: it will sound like a mistake",
+            "use ${near_tones(s, c, e)}, or mark it as a lean with ~ and resolve it by step"
+        )
+    } else if how == .Loose && long > 0.2 {
+        s.fault(
+            .Warning, "L04 wrong note", e,
+            "${s.name_of(e)} rubs against the ${name_near(c, e.midi)} of ${c.name} and moves on without settling it",
+            "let the next note be ${near_tones(s, c, e)}, or use one of those here"
+        )
+    } else if how == .Lean
+        && (role == .Tune || role == .Counter || s.leads(e.part, e.sec))
+        && long > 0.3
+        && s.weight(e.at) >= 2
+    {
+        s.fault(
+            .Hint, "L05 unmarked lean", e,
+            "${s.name_of(e)} leans on ${c.name} and resolves, which is good, but nobody told the players",
+            "mark it ~ so they press into it and let the next note go"
+        )
+    }
+}
+
+/// A note held into a chord that does not want it, when it never gives way. `k` is the chord it starts on.
+priv fn check_stuck(mut s: Song, e: Ev, k: u64) {
+    if s.chords[k].chord.empty { return }
+    let j = k + 1
+    while j < s.chords.len() && s.chords[j].at < e.end() {
+        let (d, at) = (s.chords[j].chord.clone(), s.chords[j].at)
+        if !d.empty
+            && !d.holds(e.midi)
+            && fights(d, e.midi)
+            && e.end() - at >= QUARTER / 2
+            && at > e.at
+            && e.leans != at
+        {
+            let turn = "when the chord turns to ${d.name}, a half step from its ${name_near(d, e.midi)}"
+            s.fault(
+                .Error, "L02 stuck note", e,
+                "${s.name_of(e)} is still held $turn, and it never gives way",
+                "let it fall or rise a step to a note of ${d.name}, or let it go before ${s.place(at)}"
+            )
+        }
+        j += 1
+    }
+}
+
+/// A note the author marked as leaning: whether there is something to lean on, and an answer.
+priv fn check_lean(mut s: Song, q: Study, line: Vec<Ev>, i: u64, k: u64, gives: bool) {
+    let e = line[i]
+    let last = i + 1 >= line.len()
+    let now = s.chords[s.chord_at(e.leans) ?? k].chord.clone()
+    if now.holds(e.midi) && !now.empty {
+        if now.plain_tone(e.midi) {
+            s.fault(
+                .Warning, "L03 no lean", e,
+                "${s.name_of(e)} is marked as leaning, but it is the ${now.calls(e.midi)} of ${now.name}: there is nothing to ache against",
+                "lean on a note a step away from ${now.name}, or take the ~ away"
+            )
+            return
+        }
+        // the fourth of a sus chord is a lean already, and a sixth, seventh or ninth may be pressed like one
+        if !now.sus && !gives { return }
+    }
+    if !gives {
+        let next = if last {
+            "is the last note of the line"
+        } else if line[i + 1].midi == e.midi {
+            "only says ${s.name_of(e)} again"
+        } else {
+            "goes ${step_words(line[i + 1].midi - e.midi)} away to ${s.name_of(line[i + 1])}"
+        }
+        let elsewhere = !last && now.holds(line[i + 1].midi) && gap_of(line[i + 1].midi - e.midi) <= 2
+        let lean = "${s.name_of(e)} leans on ${now.name} as a ${now.calls(e.midi)}"
+        s.fault(
+            if s.target == "rage" || elsewhere { .Warning } else { .Error },
+            "L01 unresolved", e,
+            "$lean and then $next: the ache is asked and never answered",
+            "follow it by step with ${near_tones(s, now, e)}"
+        )
+    } else if !last && q.long(e) < 0.12 {
+        s.fault(
+            .Hint, "H07 short lean", e,
+            "this lean lasts ${fixed(q.long(e) * 1000.0, 0)} ms, too short to be felt",
+            "give it at least as long as the note that answers it"
+        )
+    }
+}
+
+/// How far apart two notes are when octaves do not count: 0 to 6 half steps.
+priv fn gap_of(d: i64) -> i64 { least(wrap(d, 12), wrap(0 - d, 12)) }
+
+/// What the chord calls the note a half step below this one.
+priv fn name_near(c: Chord, midi: i64) -> str {
+    for m in c.classes() { if wrap(midi - m, 12) == 1 { return c.calls(m) } }
+    "tones"
+}
+
+/// The chord notes on either side of a note, as names.
+priv fn near_tones(s: Song, c: Chord, e: Ev) -> str {
+    let (a, b): (i64, i64) = (0, 0)
+    for d in 1..5i64 {
+        if a == 0 && c.holds(e.midi - d) { a = d }
+        if b == 0 && c.holds(e.midi + d) { b = d }
+    }
+    let key = s.sections[e.sec].key
+    if a == 0 || b == 0 { return "a note of ${c.name}" }
+    "${key.name(key.spell_in(c, e.midi - a))} or ${key.name(key.spell_in(c, e.midi + b))}"
+}

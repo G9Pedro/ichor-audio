@@ -2,19 +2,36 @@
 namespace ear
 
 /// One check: what was tested, what came out, and the range it had to fall in.
-pub struct Check { pub what: str, pub got: f32, pub low: f32, pub high: f32 }
+pub struct Check { priv what: str, priv got: f32, priv low: f32, priv high: f32 }
+
+/// Whether it did.
 pub fn Check.passed(c: Check) -> bool { c.got >= c.low && c.got <= c.high }
-fn put(mut l: Vec<Check>, what: str, got: f32, low: f32, high: f32) { l.push(Check { what: what.clone(), got, low, high }) }
-fn sure(mut l: Vec<Check>, what: str, yes: bool) { put(mut l, what, if yes { 1.0 } else { 0.0 }, 1.0, 1.0) }
+
+priv fn put(mut l: Vec<Check>, what: str, got: f32, low: f32, high: f32) {
+    l.push(Check { what: what.clone(), got, low, high })
+}
+
+priv fn sure(mut l: Vec<Check>, what: str, yes: bool) { put(mut l, what, if yes { 1.0 } else { 0.0 }, 1.0, 1.0) }
+
 /// The middle third of a list, away from the edges of the sound.
-fn heart(x: Vec<f32>) -> f32 { over(x.view_of(), x.len() / 3, x.len() * 2 / 3) }
+priv fn heart(x: Vec<f32>) -> f32 { over(x.view_of(), x.len() / 3, x.len() * 2 / 3) }
 
 /// Loudness: a sone is 40 dB at 1 kHz, 10 dB more is twice as loud, and points on one contour are equally loud.
-pub fn check_loudness() -> Vec<Check> needs { std.tasks.Tasks } {
+priv fn check_loudness() -> Vec<Check> needs { std.tasks.Tasks } {
     let l: Vec<Check> = []
-    for (d, s) in [(40.0f32, 1.0f32), (50.0, 2.0), (60.0, 4.0), (70.0, 8.0), (80.0, 16.0)] { put(mut l, "sones of 1 kHz at ${f0(d)} dB", heart(Nerve.hear(both(tone(1000.0, d, 0.6))).sone), s * 0.85, s * 1.15) }
+    for (d, s) in [(40.0f32, 1.0f32), (50.0, 2.0), (60.0, 4.0), (70.0, 8.0), (80.0, 16.0)] {
+        put(
+            mut l, "sones of 1 kHz at ${ones(d)} dB",
+            heart(Nerve.hear(both(tone(1000.0, d, 0.6))).sone), s * 0.85, s * 1.15
+        )
+    }
     // ISO 226:2003, the 40 phon contour
-    for (f, d) in [(100.0f32, 64.4f32), (200.0, 53.4), (3150.0, 35.6), (8000.0, 51.8)] { put(mut l, "sones of ${f0(f)} Hz on the 40 phon contour", heart(Nerve.hear(both(tone(f, d, 0.6))).sone), 0.75, 1.35) }
+    for (f, d) in [(100.0f32, 64.4f32), (200.0, 53.4), (3150.0, 35.6), (8000.0, 51.8)] {
+        put(
+            mut l, "sones of ${ones(f)} Hz on the 40 phon contour",
+            heart(Nerve.hear(both(tone(f, d, 0.6))).sone), 0.75, 1.35
+        )
+    }
     put(mut l, "sones of silence", heart(Nerve.hear(both(silence(0.6))).sone), 0.0, 0.001)
     let masked = tone(1000.0, 70.0, 0.6)
     let small = tone(1100.0, 40.0, 0.6)
@@ -23,43 +40,87 @@ pub fn check_loudness() -> Vec<Check> needs { std.tasks.Tasks } {
     put(mut l, "sones a masked tone adds", heart(Nerve.hear(both(masked)).sone) - alone, -0.1, 0.25)
     l
 }
+
 /// Colour: the reference sounds for sharpness and roughness, and the two ends of width.
-pub fn check_colour() -> Vec<Check> needs { std.tasks.Tasks } {
+priv fn check_colour() -> Vec<Check> needs { std.tasks.Tasks } {
     let l: Vec<Check> = []
     put(mut l, "acum of 1 kHz at 60 dB", heart(Nerve.hear(both(tone(1000.0, 60.0, 0.6))).sharp), 0.9, 1.1)
     put(mut l, "acum of 4 kHz at 60 dB", heart(Nerve.hear(both(tone(4000.0, 60.0, 0.6))).sharp), 1.7, 3.2)
-    put(mut l, "asper of 1 kHz trembling 70 times a second", heart(Nerve.hear(both(trembling(1000.0, 60.0, 70.0, 1.0, 1.0))).rough), 0.88, 1.12)
-    put(mut l, "asper at 4 a second", heart(Nerve.hear(both(trembling(1000.0, 60.0, 4.0, 1.0, 1.0))).rough), 0.0, 0.05)
-    put(mut l, "asper at 250 a second", heart(Nerve.hear(both(trembling(1000.0, 60.0, 250.0, 1.0, 1.0))).rough), 0.0, 0.15)
+    put(
+        mut l, "asper of 1 kHz trembling 70 times a second",
+        heart(Nerve.hear(both(trembling(1000.0, 60.0, 70.0, 1.0, 1.0))).rough),
+        0.88, 1.12
+    )
+    put(
+        mut l, "asper at 4 a second",
+        heart(Nerve.hear(both(trembling(1000.0, 60.0, 4.0, 1.0, 1.0))).rough),
+        0.0, 0.05
+    )
+    put(
+        mut l, "asper at 250 a second",
+        heart(Nerve.hear(both(trembling(1000.0, 60.0, 250.0, 1.0, 1.0))).rough),
+        0.0, 0.15
+    )
     put(mut l, "width of one source", heart(Nerve.hear(both(hiss(60.0, 1.0, 3))).wide), 0.0, 0.02)
-    put(mut l, "width of two unrelated ears", heart(Nerve.hear(Sound { left: hiss(60.0, 1.0, 3), right: hiss(60.0, 1.0, 4) }).wide), 0.9, 1.0)
+    put(
+        mut l, "width of two unrelated ears",
+        heart(Nerve.hear(Sound { left: hiss(60.0, 1.0, 3), right: hiss(60.0, 1.0, 4) }).wide),
+        0.9, 1.0
+    )
     l
 }
-fn chord_sound(notes: [f32], seconds: f32) -> Sound { let x = silence(seconds); for m in notes { note(mut x, 0.0, seconds, m, 62.0) }; both(x) }
+
+priv fn chord_sound(notes: [f32], seconds: f32) -> Sound {
+    let x = silence(seconds)
+    for m in notes { note(mut x, 0.0, seconds, m, 62.0) }
+    both(x)
+}
+
 /// Pitch: notes, chords, dissonance in the order everybody hears it, and key.
-pub fn check_pitch() -> Vec<Check> needs { std.tasks.Tasks } {
+priv fn check_pitch() -> Vec<Check> needs { std.tasks.Tasks } {
     let l: Vec<Check> = []
-    let sets: Vec<(Vec<f32>, str)> = [([60.0, 64.0, 67.0], "C"), ([57.0, 60.0, 64.0], "Am"), ([38.0, 62.0, 65.0, 69.0], "Dm"), ([48.0, 55.0, 64.0, 71.0], "Cmaj7"), ([43.0, 59.0, 62.0, 65.0], "G7")]
+    let sets: Vec<(Vec<f32>, str)> = [
+        ([60.0, 64.0, 67.0], "C"), ([57.0, 60.0, 64.0], "Am"), ([38.0, 62.0, 65.0, 69.0], "Dm"),
+        ([48.0, 55.0, 64.0, 71.0], "Cmaj7"), ([43.0, 59.0, 62.0, 65.0], "G7")
+    ]
     for (notes, name) in sets {
         let t = Tones.hear(chord_sound(notes.view_of(), 1.5), 28)
         let off: f32 = 0.0
-        for m in notes { let near: f32 = 9.0; for p in t.notes[14] { near = std.num.min(near, std.f32.abs(p.midi - m)) }; off = std.num.max(off, near) }
+        for m in notes {
+            let near: f32 = 9.0
+            for p in t.notes[14] { near = std.num.min(near, std.f32.abs(p.midi - m)) }
+            off = std.num.max(off, near)
+        }
         put(mut l, "semitones off, worst note of ${name}", off, 0.0, 0.1)
-        sure(mut l, "the chord is called ${name}", chord_over(t, 8, 20) == name)
+        sure(mut l, "the chord is called ${name}", chord_over(t, 8, 20) == .Some(name.clone()))
     }
     let g: Vec<f32> = []
-    for up in [1.0f32, 6.0, 7.0, 12.0] { g.push(Tones.hear(chord_sound([60.0, 60.0 + up], 1.5), 28).grate[14]) }
-    sure(mut l, "a semitone grates more than a tritone, that more than a fifth, that more than an octave", g[0] > g[1] && g[1] > g[2] && g[2] > g[3])
+    for up in [1.0f32, 6.0, 7.0, 12.0] {
+        g.push(Tones.hear(chord_sound([60.0, 60.0 + up], 1.5), 28).grate[14])
+    }
+    sure(
+        mut l,
+        "a semitone grates more than a tritone, that more than a fifth, that more than an octave",
+        g[0] > g[1] && g[1] > g[2] && g[2] > g[3]
+    )
     // I IV V I in two keys
     for (home, which, name) in [(60.0f32, 0u64, "C major"), (63.0, 3, "Eb major")] {
         let x = silence(8.4)
-        for b in 0..8u64 { let r = home + [0.0f32, 5.0, 7.0, 0.0, 9.0, 5.0, 7.0, 0.0][b]; let third: f32 = if b == 4 { 3.0 } else { 4.0 }; for m in [r - 24.0, r, r + third, r + 7.0] { note(mut x, b.to_f32(), 0.95, m, 60.0) } }
-        put(mut l, "key of a plain cadence in ${name}", listen(both(x)).mind.home.which.to_f32(), which.to_f32(), which.to_f32())
+        for b in 0..8u64 {
+            let r = home + [0.0f32, 5.0, 7.0, 0.0, 9.0, 5.0, 7.0, 0.0][b]
+            let third: f32 = if b == 4 { 3.0 } else { 4.0 }
+            for m in [r - 24.0, r, r + third, r + 7.0] { note(mut x, b.to_f32(), 0.95, m, 60.0) }
+        }
+        put(
+            mut l, "key of a plain cadence in ${name}", listen(both(x)).mind.home.which.to_f32(),
+            which.to_f32(), which.to_f32()
+        )
     }
     l
 }
+
 /// A small groove at `bpm`, each start moved by up to `jitter` ms either way.
-fn groove(bpm: f32, jitter: f32, seconds: f32) -> Sound {
+priv fn groove(bpm: f32, jitter: f32, seconds: f32) -> Sound {
     let x = hiss(18.0, seconds, 9)
     let d = Dice { s: 5 }
     let (t, k): (f32, u64) = (0.5, 0)
@@ -67,35 +128,64 @@ fn groove(bpm: f32, jitter: f32, seconds: f32) -> Sound {
         let at = t + d.roll() * jitter * 0.001
         note(mut x, at, 0.12, if k % 4 == 0 { 45.0 } else { 57.0 }, if k % 4 == 0 { 72.0 } else { 64.0 })
         if k % 4 != 1 { note(mut x, at + 30.0 / bpm, 0.1, 69.0, 60.0) }
-        t += 60.0 / bpm; k += 1
+        t += 60.0 / bpm
+        k += 1
     }
     both(x)
 }
+
 /// Time: tempo, how sure it is, how loose the playing is, and that noise has none.
-pub fn check_time() -> Vec<Check> needs { std.tasks.Tasks } {
+priv fn check_time() -> Vec<Check> needs { std.tasks.Tasks } {
     let l: Vec<Check> = []
     for bpm in [72.0f32, 90.0, 125.0] {
         let p = Pulse.feel(Nerve.hear(groove(bpm, 0.0, 14.0)))
-        put(mut l, "tempo of a groove at ${f0(bpm)}", p.main, bpm * 0.98, bpm * 1.02)
+        put(mut l, "tempo of a groove at ${ones(bpm)}", p.main, bpm * 0.98, bpm * 1.02)
         put(mut l, "how sure that is", mean(p.clear.view_of()), 0.85, 1.0)
         put(mut l, "ms of looseness in a machine's groove", p.loose, 0.0, 3.0)
     }
-    put(mut l, "ms of looseness when starts move by 10 ms or so", Pulse.feel(Nerve.hear(groove(110.0, 17.3, 14.0))).loose, 7.0, 16.0)
+    put(
+        mut l, "ms of looseness when starts move by 10 ms or so",
+        Pulse.feel(Nerve.hear(groove(110.0, 17.3, 14.0))).loose,
+        7.0, 16.0
+    )
     // six eight: two groups of three
     let x = hiss(18.0, 14.0, 9)
-    for k in 0..38u64 { let heavy = k % 3 == 0; note(mut x, 0.5 + k.to_f32() / 3.0, 0.15, if k % 6 == 0 { 45.0 } else if heavy { 52.0 } else { 69.0 }, if heavy { 70.0 } else { 58.0 }) }
+    for k in 0..38u64 {
+        let heavy = k % 3 == 0
+        note(
+            mut x, 0.5 + k.to_f32() / 3.0, 0.15,
+            if k % 6 == 0 { 45.0 } else if heavy { 52.0 } else { 69.0 },
+            if heavy { 70.0 } else { 58.0 }
+        )
+    }
     let p = Pulse.feel(Nerve.hear(both(x)))
-    sure(mut l, "six eight is counted in its own threes (${f0(p.main)} a minute)", same_tempo(p.main, 60.0))
-    put(mut l, "how sure noise makes a foot", mean(Pulse.feel(Nerve.hear(both(hiss(60.0, 8.0, 9)))).clear.view_of()), 0.0, 0.12)
+    sure(
+        mut l,
+        "six eight is counted in its own threes (${ones(p.main)} a minute)",
+        same_tempo(p.main, 60.0)
+    )
+    put(
+        mut l, "how sure noise makes a foot",
+        mean(Pulse.feel(Nerve.hear(both(hiss(60.0, 8.0, 9)))).clear.view_of()),
+        0.0, 0.12
+    )
     l
 }
+
 /// Memory and form: a loop is known, a change is found, and rhythms that agree are one strand.
-pub fn check_form() -> Vec<Check> needs { std.tasks.Tasks } {
+priv fn check_form() -> Vec<Check> needs { std.tasks.Tasks } {
     let l: Vec<Check> = []
     let x = hiss(15.0, 24.0, 9)
-    for b in 0..6u64 { let a = b.to_f32() * 2.0; for (q, m) in [(0.0f32, 45.0f32), (0.5, 57.0), (1.0, 60.0), (1.5, 64.0)] { note(mut x, a + q, 0.45, m, 66.0) } }
+    for b in 0..6u64 {
+        let a = b.to_f32() * 2.0
+        for (q, m) in [(0.0f32, 45.0f32), (0.5, 57.0), (1.0, 60.0), (1.5, 64.0)] {
+            note(mut x, a + q, 0.45, m, 66.0)
+        }
+    }
     let d = Dice { s: 3 }
-    for b in 0..48u64 { note(mut x, 12.0 + b.to_f32() * 0.25, 0.2, 62.0 + std.f32.floor(8.0 * (d.roll() + 1.0)), 70.0) }
+    for b in 0..48u64 {
+        note(mut x, 12.0 + b.to_f32() * 0.25, 0.2, 62.0 + std.f32.floor(8.0 * (d.roll() + 1.0)), 70.0)
+    }
     let m = listen(both(x)).mind
     put(mut l, "how well a loop is known the fifth time", over(m.known.view_of(), 170, 215), 0.75, 1.0)
     put(mut l, "how much it surprises", over(m.surprise.view_of(), 170, 215), 0.0, 0.15)
@@ -107,48 +197,82 @@ pub fn check_form() -> Vec<Check> needs { std.tasks.Tasks } {
     let (one, four) = (hiss(15.0, 12.0, 9), hiss(15.0, 12.0, 9))
     let c = Dice { s: 77 }
     let places: [(f32, f32); 4] = [(36.0, 72.0), (57.0, 66.0), (76.0, 66.0), (97.0, 66.0)]
-    for k in 0..36u64 { let t = 0.3 + k.to_f32() * 0.31; if c.roll() > -0.1 { for (n, s) in places { note(mut one, t, 0.1, n, s) } }; for (n, s) in places { if c.roll() > -0.1 { note(mut four, t + 0.12 * (c.roll() + 1.0), 0.1, n, s) } } }
-    let (together, alone) = (mean(listen(both(one)).mind.strands.view_of()), mean(listen(both(four)).mind.strands.view_of()))
+    for k in 0..36u64 {
+        let t = 0.3 + k.to_f32() * 0.31
+        if c.roll() > -0.1 { for (n, s) in places { note(mut one, t, 0.1, n, s) } }
+        for (n, s) in places {
+            if c.roll() > -0.1 { note(mut four, t + 0.12 * (c.roll() + 1.0), 0.1, n, s) }
+        }
+    }
+    let (together, alone) = (
+        mean(listen(both(one)).mind.strands.view_of()),
+        mean(listen(both(four)).mind.strands.view_of())
+    )
     put(mut l, "strands when four registers strike together", together, 0.4, 1.5)
     put(mut l, "strands when each has its own rhythm", alone, together + 0.9, 6.0)
     l
 }
+
 /// A struck bell: partials after Risset, each dying at its own pace.
-fn bell(mut x: Vec<f32>, from: f32, midi: f32, spl: f32) {
+priv fn bell(mut x: Vec<f32>, from: f32, midi: f32, spl: f32) {
     let g = std.f32.exp((spl - FULL_SCALE_DB) * 0.11512925)
     let a = (from * RATE).to_u64()
-    for (r, w, s) in [(0.56f32, 0.7f32, 4.0f32), (0.92, 0.8, 3.0), (1.19, 1.0, 2.4), (1.71, 0.9, 1.8), (2.0, 0.8, 1.6), (2.74, 0.7, 1.3), (3.0, 0.6, 1.1), (3.76, 0.5, 0.9), (4.07, 0.4, 0.8)] {
+    for (r, w, s) in [
+        (0.56f32, 0.7f32, 4.0f32), (0.92, 0.8, 3.0), (1.19, 1.0, 2.4), (1.71, 0.9, 1.8),
+        (2.0, 0.8, 1.6), (2.74, 0.7, 1.3), (3.0, 0.6, 1.1), (3.76, 0.5, 0.9), (4.07, 0.4, 0.8)
+    ] {
         let step = 6.283185307179586 * (hz(midi) * r).to_f64() / 48000.0
-        for i in 0..std.num.min((3.0 * RATE).to_u64(), x.len() - a) { x[a + i] += g * w * std.num.min(i.to_f32() / 96.0, 1.0) * std.f32.exp(-2.3 * i.to_f32() / RATE / s) * std.f64.sin(step * i.to_f64()).to_f32() }
+        for i in 0..std.num.min((3.0 * RATE).to_u64(), x.len() - a) {
+            x[a + i] += g * w * std.num.min(i.to_f32() / 96.0, 1.0) * std.f32.exp(
+                -2.3 * i.to_f32() / RATE / s
+            ) * std.f64.sin(step * i.to_f64()).to_f32()
+        }
     }
 }
+
 /// A plucked string: the same onset and decay, but harmonic.
-fn pluck(mut x: Vec<f32>, from: f32, midi: f32, spl: f32) {
+priv fn pluck(mut x: Vec<f32>, from: f32, midi: f32, spl: f32) {
     let g = std.f32.exp((spl - FULL_SCALE_DB) * 0.11512925)
     let a = (from * RATE).to_u64()
     for h in 1..10u32 {
         let step = 6.283185307179586 * (hz(midi) * h.to_f32()).to_f64() / 48000.0
-        for i in 0..std.num.min((3.0 * RATE).to_u64(), x.len() - a) { x[a + i] += g / h.to_f32() * std.num.min(i.to_f32() / 96.0, 1.0) * std.f32.exp(-2.3 * i.to_f32() / RATE / (3.0 / (0.6 + 0.4 * h.to_f32()))) * std.f64.sin(step * i.to_f64()).to_f32() }
+        for i in 0..std.num.min((3.0 * RATE).to_u64(), x.len() - a) {
+            x[a + i] += g / h.to_f32() * std.num.min(i.to_f32() / 96.0, 1.0) * std.f32.exp(
+                -2.3 * i.to_f32() / RATE / (3.0 / (0.6 + 0.4 * h.to_f32()))
+            ) * std.f64.sin(step * i.to_f64()).to_f32()
+        }
     }
 }
-fn finds(s: Sound, what: str) -> bool needs { std.tasks.Tasks } { let v = judge(s, listen(s)); for f in v.faults { if f.what == what { return true } }; false }
+
+priv fn finds(s: Sound, what: str) -> bool needs { std.tasks.Tasks } {
+    let v = judge(s, listen(s))
+    for f in v.faults { if f.what == what { return true } }
+    false
+}
+
 /// Verdicts: each fault is found when it is there and not when it is not.
-pub fn check_faults() -> Vec<Check> needs { std.tasks.Tasks } {
+priv fn check_faults() -> Vec<Check> needs { std.tasks.Tasks } {
     let l: Vec<Check> = []
     let (b, p) = (silence(9.0), silence(9.0))
-    for i in 0..3u64 { bell(mut b, 0.5 + 2.7 * i.to_f32(), 60.0 + 3.0 * i.to_f32(), 66.0); for m in [48.0f32, 60.0, 64.0, 67.0] { pluck(mut p, 0.5 + 2.7 * i.to_f32(), m + 2.0 * i.to_f32(), 66.0) } }
+    for i in 0..3u64 {
+        bell(mut b, 0.5 + 2.7 * i.to_f32(), 60.0 + 3.0 * i.to_f32(), 66.0)
+        for m in [48.0f32, 60.0, 64.0, 67.0] {
+            pluck(mut p, 0.5 + 2.7 * i.to_f32(), m + 2.0 * i.to_f32(), 66.0)
+        }
+    }
     sure(mut l, "a bell rings like a bell", finds(both(b), "Rings like a bell"))
     sure(mut l, "a plucked chord does not", !finds(both(p), "Rings like a bell"))
     sure(mut l, "35 Hz at 85 dB is a deep sub", finds(both(tone(35.0, 85.0, 4.0)), "Deep sub"))
     sure(mut l, "60 Hz at 85 dB is not", !finds(both(tone(60.0, 85.0, 4.0)), "Deep sub"))
     let hot = tone(300.0, 100.0, 3.0)
-    for i in 0..hot.len() { hot[i] = std.num.clamp(hot[i], -1.0, 1.0) }
+    for v in mut hot { v = std.num.clamp(v, -1.0, 1.0) }
     sure(mut l, "flat tops are clipping", finds(both(hot), "Clipped"))
     sure(mut l, "a clean tone is not clipped", !finds(both(tone(300.0, 88.0, 3.0)), "Clipped"))
     l
 }
+
 /// Hands: copies of a note are told from notes that only resemble each other.
-pub fn check_hands() -> Vec<Check> needs { std.tasks.Tasks } {
+priv fn check_hands() -> Vec<Check> needs { std.tasks.Tasks } {
     let l: Vec<Check> = []
     // the same note sixteen times, and sixteen that differ as a hand's do
     let (same, hand) = (silence(9.5), silence(9.5))
@@ -162,15 +286,28 @@ pub fn check_hands() -> Vec<Check> needs { std.tasks.Tasks } {
     sure(mut l, "sixteen by a hand are not", !finds(both(hand), "The same hit again and again"))
     l
 }
+
 /// Attention: what leads, how much is too much, and where a shiver could come.
-pub fn check_attention() -> Vec<Check> needs { std.tasks.Tasks } {
+priv fn check_attention() -> Vec<Check> needs { std.tasks.Tasks } {
     let l: Vec<Check> = []
     let d = Dice { s: 21 }
     // a tune over a quiet pad has a lead; six busy parts at one level do not
     let (tune, mess) = (silence(12.0), silence(12.0))
     for m in [48.0f32, 55.0] { note(mut tune, 0.0, 12.0, m, 48.0) }
-    for k in 0..22u64 { note(mut tune, 0.3 + 0.5 * k.to_f32(), 0.45, [72.0f32, 74.0, 76.0, 79.0, 76.0, 74.0][k % 6], 68.0) }
-    for part in 0..6u64 { let t: f32 = 0.2; while t < 11.5 { note(mut mess, t, 0.16, 38.0 + 11.0 * part.to_f32() + std.f32.floor(5.0 * (d.roll() + 1.0)), 64.0); t += 0.16 + 0.12 * (d.roll() + 1.0) } }
+    for k in 0..22u64 {
+        note(mut tune, 0.3 + 0.5 * k.to_f32(), 0.45, [72.0f32, 74.0, 76.0, 79.0, 76.0, 74.0][k % 6], 68.0)
+    }
+    for part in 0..6u64 {
+        let t: f32 = 0.2
+        while t < 11.5 {
+            note(
+                mut mess, t, 0.16,
+                38.0 + 11.0 * part.to_f32() + std.f32.floor(5.0 * (d.roll() + 1.0)),
+                64.0
+            )
+            t += 0.16 + 0.12 * (d.roll() + 1.0)
+        }
+    }
     let (a, z) = (listen(both(tune)), listen(both(mess)))
     put(mut l, "foreground of a tune over a pad", mean(a.mind.front.view_of()), 0.6, 1.0)
     put(mut l, "foreground of six busy parts", mean(z.mind.front.view_of()), 0.0, 0.5)
@@ -178,28 +315,55 @@ pub fn check_attention() -> Vec<Check> needs { std.tasks.Tasks } {
     put(mut l, "time six busy parts are", mean(z.mind.crowd.view_of()), 0.15, 1.0)
     // rising loudness that arrives, against the same sound held level
     let (rise, flat) = (hiss(20.0, 12.0, 9), hiss(20.0, 12.0, 9))
-    for k in 0..23u64 { let t = 0.2 + 0.5 * k.to_f32(); for m in [48.0f32, 60.0, 64.0, 67.0, 76.0] { note(mut rise, t, 0.48, m, if k < 12 { 40.0 + 1.2 * k.to_f32() } else { 70.0 }); note(mut flat, t, 0.48, m, 62.0) } }
+    for k in 0..23u64 {
+        let t = 0.2 + 0.5 * k.to_f32()
+        for m in [48.0f32, 60.0, 64.0, 67.0, 76.0] {
+            note(mut rise, t, 0.48, m, if k < 12 { 40.0 + 1.2 * k.to_f32() } else { 70.0 })
+            note(mut flat, t, 0.48, m, 62.0)
+        }
+    }
     let (r, f) = (listen(both(rise)), listen(both(flat)))
-    put(mut l, "chance of a shiver where a swell arrives", peak(r.mind.chill.view_of(), 110, 160), 0.15, 1.0)
+    put(
+        mut l, "chance of a shiver where a swell arrives", peak(r.mind.chill.view_of(), 110, 160),
+        0.15, 1.0
+    )
     put(mut l, "chance of a shiver where nothing changes", peak(f.mind.chill.view_of(), 40, 220), 0.0, 0.08)
     l
 }
+
 /// Comparison: nothing where nobody would hear anything, and the right word first where they would.
-pub fn check_compare() -> Vec<Check> needs { std.tasks.Tasks } {
+priv fn check_compare() -> Vec<Check> needs { std.tasks.Tasks } {
     let l: Vec<Check> = []
     let s = groove(100.0, 8.0, 10.0)
     let a = listen(s)
     put(mut l, "differences between a sound and itself", compare(a, a).differences.len().to_f32(), 0.0, 0.0)
-    put(mut l, "differences after 0.3 dB more", compare(a, listen(louder(s, 0.3, 0.0, 99.0))).differences.len().to_f32(), 0.0, 0.0)
+    put(
+        mut l, "differences after 0.3 dB more",
+        compare(a, listen(louder(s, 0.3, 0.0, 99.0))).differences.len().to_f32(),
+        0.0, 0.0
+    )
     let c = compare(a, listen(louder(s, 3.0, 0.0, 99.0)))
-    sure(mut l, "3 dB more is first of all louder", c.differences.len() > 0 && c.differences[0].what == "louder")
+    sure(
+        mut l, "3 dB more is first of all louder",
+        c.differences.len() > 0 && c.differences[0].what == "louder"
+    )
     put(mut l, "and by this many steps", c.differences[0].steps, 1.8, 4.2)
     let p = compare(a, listen(louder(s, 6.0, 4.0, 6.0)))
-    sure(mut l, "a louder patch is found where it is", p.places.len() > 0 && std.f32.abs(p.places[0].from - 4.0) < 0.5 && std.f32.abs(p.places[0].to - 6.0) < 0.6)
+    sure(
+        mut l, "a louder patch is found where it is",
+        p.places.len() > 0
+            && std.f32.abs(p.places[0].from - 4.0) < 0.5
+            && std.f32.abs(p.places[0].to - 6.0) < 0.6
+    )
     // a gentle low pass
     let dull = s.clone()
     let (x, y): (f32, f32) = (0.0, 0.0)
-    for i in 0..dull.left.len() { x += 0.12 * (dull.left[i] - x); y += 0.12 * (x - y); dull.left[i] = y; dull.right[i] = y }
+    for i in 0..dull.left.len() {
+        x += 0.12 * (dull.left[i] - x)
+        y += 0.12 * (x - y)
+        dull.left[i] = y
+        dull.right[i] = y
+    }
     let words = ""
     for d in compare(a, listen(dull)).differences { words = "${words} ${d.what};" }
     sure(mut l, "a duller copy is darker", words.contains("darker"))
@@ -209,22 +373,35 @@ pub fn check_compare() -> Vec<Check> needs { std.tasks.Tasks } {
     sure(mut l, "125 a minute is faster than 100", words.contains("faster"))
     l
 }
-fn louder(s: Sound, by: f32, from: f32, to: f32) -> Sound {
+
+priv fn louder(s: Sound, by: f32, from: f32, to: f32) -> Sound {
     let g = std.f32.exp(by * 0.11512925)
     let o = s.clone()
-    for i in sample(from)..std.num.min(sample(to), o.left.len()) { o.left[i] *= g; o.right[i] *= g }
+    for i in sample(from)..std.num.min(sample(to), o.left.len()) {
+        o.left[i] *= g
+        o.right[i] *= g
+    }
     o
 }
+
 /// A note by a made-up player: a soft attack, drift, vibrato, breath, and partials that breathe on their own.
-fn player(midi: f32, seed: u64) -> Sound {
+priv fn player(midi: f32, seed: u64) -> Sound {
     let d = Dice { s: seed * 7919 + 13 }
-    let (rate, deep, rise, breath): (f32, f32, f32, f32) = (5.4 + 0.4 * d.roll(), 14.0 + 4.0 * d.roll(), 0.075 + 0.025 * d.roll(), -41.0 + 3.0 * d.roll())
+    let (rate, deep, rise, breath): (f32, f32, f32, f32) = (
+        5.4 + 0.4 * d.roll(), 14.0 + 4.0 * d.roll(), 0.075 + 0.025 * d.roll(),
+        -41.0 + 3.0 * d.roll()
+    )
     let n = (2.0 * RATE).to_u64()
     let x = silence(2.4)
     let g = 0.08 * (1.0 + 0.3 * d.roll())
     let bend: Vec<f32> = []
     let (slow, aim): (f32, f32) = (0.0, 0.0)
-    for i in 0..n { if i % 9600 == 0 { aim = 5.0 * d.roll() }; slow += 0.00012 * (aim - slow); let t = i.to_f32() / RATE; bend.push(slow + deep * ramp(t, 0.2, 0.7) * std.f32.sin(TAU * rate * t)) }
+    for i in 0..n {
+        if i % 9600 == 0 { aim = 5.0 * d.roll() }
+        slow += 0.00012 * (aim - slow)
+        let t = i.to_f32() / RATE
+        bend.push(slow + deep * ramp(t, 0.2, 0.7) * std.f32.sin(TAU * rate * t))
+    }
     for h in 1..11u32 {
         let w = g / h.to_f32() * (1.0 + 0.25 * d.roll())
         let (now, goal, at): (f32, f32, f64) = (0.0, 0.0, 0.0)
@@ -239,62 +416,106 @@ fn player(midi: f32, seed: u64) -> Sound {
     }
     let air = g * std.f32.exp(breath * 0.11512925) * 22.0
     let low: f32 = 0.0
-    for i in 0..n { low += 0.25 * (d.roll() - low); x[4800 + i] += air * low * ramp(i.to_f32() / RATE, 0.0, 0.05) * ramp(2.0 - i.to_f32() / RATE, 0.0, 0.12) }
+    for i in 0..n {
+        low += 0.25 * (d.roll() - low)
+        x[4800 + i] += air * low * ramp(i.to_f32() / RATE, 0.0, 0.05) * ramp(
+            2.0 - i.to_f32() / RATE, 0.0, 0.12
+        )
+    }
     both(x)
 }
+
 /// Players: one of them is inside their own crowd, and a plain wave is far outside it.
-pub fn check_real() -> Vec<Check> needs { std.tasks.Tasks } {
+priv fn check_real() -> Vec<Check> needs { std.tasks.Tasks } {
     let l: Vec<Check> = []
     let crowd: Vec<Touch> = []
-    for k in 0..16u64 { for t in touches(player(62.0 + (k % 5).to_f32(), k + 1), 1.5) { crowd.push(t.clone()) } }
+    for k in 0..16u64 {
+        for t in touches(player(62.0 + (k % 5).to_f32(), k + 1), 1.5) { crowd.push(t.clone()) }
+    }
     put(mut l, "notes found in sixteen single notes", crowd.len().to_f32(), 16.0, 16.0)
     let one = touches(player(64.0, 99), 1.5)
     put(mut l, "semitones off", std.f32.abs(one[0].midi - 64.0), 0.0, 0.1)
-    put(mut l, "cents of vibrato, 14 were played", one[0].v[3], 8.0, 20.0)
-    put(mut l, "vibrato a second, 5.4 were played", one[0].v[4], 4.8, 6.0)
+    put(mut l, "cents of vibrato, 14 were played", one[0].v[VIBRATO_DEPTH], 8.0, 20.0)
+    put(mut l, "vibrato a second, 5.4 were played", one[0].v[VIBRATO_RATE], 4.8, 6.0)
     put(mut l, "distance of another player from the crowd", against(one, crowd).distance, 0.0, 2.0)
     let x = silence(2.4)
     note(mut x, 0.1, 2.0, 64.0, 70.0)
     put(mut l, "distance of a plain wave", against(touches(both(x), 1.5), crowd).distance, 3.5, 20.0)
     l
 }
+
 /// Files and pictures: a WAV file comes back as it was, and a picture is a whole PNG file.
-pub fn check_files() -> Vec<Check> needs { std.tasks.Tasks } {
+priv fn check_files() -> Vec<Check> needs { std.tasks.Tasks } {
     let l: Vec<Check> = []
     // 16 bits, 44 100 a second, one channel
     let n: u64 = 44100
     let bytes: Vec<u8> = []
-    for v in [0x46464952u32, 36 + 2 * n.to_u32(), 0x45564157, 0x20746d66, 16, 0x00010001, 44100, 88200, 0x00100002, 0x61746164, 2 * n.to_u32()] { for k in 0..4u32 { bytes.push(((v >> (8 * k)) & 255).to_u8()) } }
-    for i in 0..n { let v = (std.f64.sin(6.283185307179586 * 1000.0 * i.to_f64() / 44100.0) * 1036.0).to_i32() + 65536; bytes.push((v & 255).to_u8()); bytes.push(((v >> 8) & 255).to_u8()) }
-    let s = Sound.from_wav(bytes.view_of()) catch { _ => { both(silence(0.2)) } }
-    put(mut l, "seconds in a one second file at 44.1 kHz", s.seconds(), 0.999, 1.001)
-    put(mut l, "sones of its 1 kHz at 62 dB", heart(Nerve.hear(s).sone), 3.9, 5.4)
-    sure(mut l, "a broken file is refused", { let bad = false; let _s = Sound.from_wav(bytes[0..30]) catch { _ => { bad = true; both(silence(0.2)) } }; bad })
+    for v in [
+        0x46464952u32, 36 + 2 * n.to_u32(), 0x45564157, 0x20746d66, 16, 0x00010001, 44100, 88200,
+        0x00100002, 0x61746164, 2 * n.to_u32()
+    ] {
+        for k in 0..4u32 { bytes.push(((v >> (8 * k)) & 255).to_u8()) }
+    }
+    for i in 0..n {
+        let v = (std.f64.sin(6.283185307179586 * 1000.0 * i.to_f64() / 44100.0) * 1036.0).to_i32() + 65536
+        bytes.push((v & 255).to_u8())
+        bytes.push(((v >> 8) & 255).to_u8())
+    }
+    match try Sound.from_wav(bytes.view_of()) {
+        .Ok(s) => {
+            put(mut l, "seconds in a one second file at 44.1 kHz", s.seconds(), 0.999, 1.001)
+            put(mut l, "sones of its 1 kHz at 62 dB", heart(Nerve.hear(s).sone), 3.9, 5.4)
+        }
+        .Err(Error { why }) => sure(mut l, "a one second file at 44.1 kHz can be read, but $why", false)
+    }
+    sure(mut l, "a broken file is refused", (try Sound.from_wav(bytes[0..30])).is_err())
     let q = both(silence(2.0))
     let d = listen(q)
     sure(mut l, "silence is said to be silence", judge(q, d).say(d).starts_with("There is nothing to hear"))
     let png = Canvas.new(37, 21, 0x102030).png()
-    let whole = png.len() > 45 && png[1] == 80u8 && png[2] == 78u8 && png[3] == 71u8 && png[19] == 37u8 && png[23] == 21u8
+    let whole = png.len() > 45
+        && png[1] == 80u8
+        && png[2] == 78u8
+        && png[3] == 71u8
+        && png[19] == 37u8
+        && png[23] == 21u8
     // walk the chunks to the end
     let (at, last): (u64, bool) = (8, false)
-    while whole && at + 12 <= png.len() { let long = (png[at].to_u64() << 24) + (png[at + 1].to_u64() << 16) + (png[at + 2].to_u64() << 8) + png[at + 3].to_u64(); last = png[at + 4] == 73u8 && png[at + 5] == 69u8; at += long + 12 }
+    while whole && at + 12 <= png.len() {
+        let long = (png[at].to_u64() << 24) + (png[at + 1].to_u64() << 16) + (png[at + 2].to_u64() << 8)
+            + png[at + 3].to_u64()
+        last = png[at + 4] == 73u8 && png[at + 5] == 69u8
+        at += long + 12
+    }
     sure(mut l, "a picture is a whole PNG file", whole && last && at == png.len())
     let c = cues_from("# note\n1:02.5, landing\n3 start\n\nnonsense here")
-    sure(mut l, "cues are read and put in order", c.len() == 2 && c[0].name == "start" && c[1].at == 62.5 && c[1].name.ends_with("landing"))
+    sure(
+        mut l, "cues are read and put in order",
+        c.len() == 2 && c[0].name == "start" && c[1].at == 62.5 && c[1].name.ends_with("landing")
+    )
     l
 }
 
 /// Runs everything and says what failed. The second part is how many did.
-pub fn selftest() -> (str, u64) needs { std.tasks.Tasks } {
+priv fn selftest() -> (str, u64) needs { std.tasks.Tasks } {
     let o = ""
     let (bad, all): (u64, u64) = (0, 0)
-    let groups: Vec<(str, Vec<Check>)> = [("loudness", check_loudness()), ("colour", check_colour()), ("pitch", check_pitch()), ("time", check_time()), ("form", check_form()), ("faults", check_faults()), ("hands", check_hands()), ("attention", check_attention()), ("compare", check_compare()), ("players", check_real()), ("files", check_files())]
+    let groups: Vec<(str, Vec<Check>)> = [
+        ("loudness", check_loudness()), ("colour", check_colour()), ("pitch", check_pitch()),
+        ("time", check_time()), ("form", check_form()), ("faults", check_faults()),
+        ("hands", check_hands()), ("attention", check_attention()), ("compare", check_compare()),
+        ("players", check_real()), ("files", check_files())
+    ]
     for (name, list) in groups {
         o.push("${name}\n")
         for c in list {
             all += 1
             if !c.passed() { bad += 1 }
-            let range = if c.low == 1.0 && c.high == 1.0 { if c.got == 1.0 { "yes" } else { "no" } } else { "${f2(c.got)}  (${f2(c.low)} to ${f2(c.high)})" }
+            let range = if c.low == 1.0 && c.high == 1.0 {
+                if c.got == 1.0 { "yes" } else { "no" }
+            } else {
+                "${hundredths(c.got)}  (${hundredths(c.low)} to ${hundredths(c.high)})"
+            }
             o.push("  ${if c.passed() { "ok   " } else { "FAIL " }} ${c.what}: ${range}\n")
         }
     }

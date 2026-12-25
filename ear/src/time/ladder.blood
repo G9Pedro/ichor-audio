@@ -1,0 +1,180 @@
+/// Which periods the music repeats at, and which of them a foot would choose.
+namespace ear
+
+/// How much people like to tap at this period: most at half a second or a little more, over about two octaves.
+priv fn liked(period: f32) -> f32 {
+    let x = ln2(period / 0.6)
+    std.f32.exp(-0.5 * x * x / 0.72)
+}
+
+/// Periods are tried on a ladder from 0.24 s (250 a minute) to 1.6 s (37 a minute).
+priv const RUNGS: u64 = 92
+
+/// The period of a rung, in seconds.
+priv fn rung(i: u64) -> f32 { 0.24 * std.f32.exp(i.to_f32() * 0.02085) }
+
+/// A doubling and a tripling of the period, in rungs.
+priv const DOUBLE: u64 = 33
+priv const TRIPLE: u64 = 53
+
+/// The value `up` rungs above `r`, or 0 off the ladder.
+priv fn over_rung(row: Vec<f32>, r: u64, up: u64) -> f32 {
+    if r + up < RUNGS { std.num.max(row[r + up], 0.0) } else { 0.0 }
+}
+
+/// The value `down` rungs below `r`, or 0 off the ladder.
+priv fn under_rung(row: Vec<f32>, r: u64, down: u64) -> f32 {
+    if r >= down { std.num.max(row[r - down], 0.0) } else { 0.0 }
+}
+
+/// The pulse is felt in five registers at once: a bass that answers a treble is not the same beat.
+priv const VOICES: u64 = 5
+
+/// How well the music between glances `a` and `b` repeats after `lag` of them, 1 for perfectly. `x` has a curve for each register.
+priv fn repeats(x: Vec<Vec<f32>>, a: u64, b: u64, lag: f32) -> f32 {
+    let l = lag.to_u64()
+    let t = lag - l.to_f32()
+    if b <= a + l + 40 { return 0.0 }
+    let (xy, xx, yy): (f32, f32, f32) = (0.0, 0.0, 0.0)
+    for v in x {
+        let i = a
+        while i + l + 1 < b {
+            let u = v[i]
+            let w = v[i + l] + (v[i + l + 1] - v[i + l]) * t
+            xy += u * w
+            xx += u * u
+            yy += w * w
+            i += 1
+        }
+    }
+    if xx * yy <= 0.0 { 0.0 } else { xy / std.f32.sqrt(xx * yy) }
+}
+
+/// What a foot answers to: rises against the loudness around them, `calm`, with the slow part taken out.
+priv fn kicks_of(quick: Vec<f32>, long: Vec<f32>, calm: Vec<f32>) -> Vec<f32> {
+    let raw: Vec<f32> = []
+    for g in 0..calm.len() {
+        raw.push(std.f32.ln(1.0 + 6.0 * (quick[g] + 0.35 * long[g]) / (calm[g] + 1.0)))
+    }
+    let base = smooth(raw.view_of(), 100)
+    for g in 0..calm.len() { raw[g] -= base[g] }
+    smooth(raw.view_of(), 3)
+}
+
+/// How well the music repeats at every rung, twice a second, over the eight seconds around.
+priv fn grams_of(h: Nerve, calm: Vec<f32>) -> Vec<Vec<f32>> needs { std.tasks.Tasks } {
+    let n = h.glances
+    let voices = [v for v in 0..VOICES]
+    let kicks = std.tasks.par_map_dynamic(voices.view_of(), 1, |v| {
+        let (low, high) = (v * PLACES / VOICES, (v + 1) * PLACES / VOICES)
+        kicks_of(rises(h.sones.view_of(), n, 2, low, high), rises(h.sones.view_of(), n, 8, low, high), calm)
+    })
+    let spots = [i for i in 0..(n / 100 + 1)]
+    std.tasks.par_map_dynamic(spots.view_of(), 2, |i| {
+        let mid = i * 100
+        let (a, b) = (if mid > 800 { mid - 800 } else { 0 }, std.num.min(mid + 800, n))
+        // near a start or an end the window leans inward
+        let short = b - a < 1600
+        let from = if short && a > 0 { b - std.num.min(b, 1600) } else { a }
+        let to = if short && b < n { std.num.min(a + 1600, n) } else { b }
+        [repeats(kicks, from, to, rung(r) * 200.0) for r in 0..RUNGS]
+    })
+}
+
+/// How good each rung is as a beat, from how well the music repeats there: a period is as good as its own repeat and that
+/// of its double and triple, and as people like to tap it.
+priv fn scores_of(gram: Vec<f32>) -> Vec<f32> {
+    // a period at which half of it repeats is far less than half as good as one at which all of it does
+    let row: Vec<f32> = []
+    for v in gram {
+        let u = std.num.max(v, 0.0)
+        row.push(u * std.f32.sqrt(u))
+    }
+    let top: u64 = 0
+    for r in 0..RUNGS { if gram[r] > gram[top] { top = r } }
+    let out: Vec<f32> = []
+    for r in 0..RUNGS {
+        // a beat has to fit inside the best repeat, or the best repeat inside it: three against two is no beat
+        let ratio = if r > top { rung(r) / rung(top) } else { rung(top) / rung(r) }
+        let clash = if std.f32.abs(ratio - std.f32.floor(ratio + 0.5)) < 0.06 * ratio {
+            1.0
+        } else {
+            1.0 - std.num.clamp(
+                3.0 * (gram[top] - peak(gram.view_of(), r - std.num.min(r, 1), r + 2)),
+                0.0, 0.8
+            )
+        }
+        // music counted in threes has no strong double or half, but a strong triple and third
+        let wide = std.num.max(over_rung(row, r, DOUBLE), over_rung(row, r, TRIPLE))
+        let fine = std.num.max(under_rung(row, r, DOUBLE), under_rung(row, r, TRIPLE))
+        let v = std.num.max(row[r], 0.0)
+            + 0.35 * (if r + DOUBLE < RUNGS { wide } else { std.num.max(row[r], 0.0) * 0.5 }) + 0.25 * fine
+        out.push(v * clash * liked(rung(r)))
+    }
+    out
+}
+
+/// The mean of all the scores, rung by rung.
+priv fn whole_of(score: Vec<Vec<f32>>) -> Vec<f32> {
+    let whole: Vec<f32> = Vec.filled(RUNGS, 0.0)
+    for row in score { for r in 0..RUNGS { whole[r] += row[r] / score.len().to_f32() } }
+    whole
+}
+
+/// The rung a listener keeps to, twice a second. `whole` is the mean of all the scores.
+priv fn kept_rungs(score: Vec<Vec<f32>>, whole: Vec<f32>) -> Vec<u64> {
+    // listeners keep the level they found: what works for the whole piece counts everywhere in it
+    let common: Vec<f32> = []
+    for r in 0..RUNGS {
+        let beside = std.num.max(whole[if r > 0 { r - 1 } else { 0 }], whole[std.num.min(r + 1, RUNGS - 1)])
+        common.push(0.6 * std.num.max(whole[r], beside))
+    }
+    // the tempo changes only for a good reason
+    let run: Vec<f32> = Vec.filled(RUNGS, 0.0)
+    let back: Vec<Vec<u64>> = []
+    for row in score {
+        let who = highest(run)
+        let (next, from): (Vec<f32>, Vec<u64>) = ([], [])
+        for r in 0..RUNGS {
+            let (best, b): (f32, u64) = (run[who] - 2.6, who)
+            for q in (if r > 3 { r - 3 } else { 0 })..std.num.min(r + 4, RUNGS) {
+                let v = run[q] - 0.05 * std.f32.abs(q.to_f32() - r.to_f32())
+                if v > best {
+                    best = v
+                    b = q
+                }
+            }
+            next.push(best + (row[r] + common[r]))
+            from.push(b)
+        }
+        run = move next
+        back.push(move from)
+    }
+    let at = highest(run)
+    let way: Vec<u64> = []
+    for k in 0..score.len() {
+        way.push(at)
+        at = back[score.len() - 1 - k][at]
+    }
+    way.reverse()
+    way
+}
+
+/// The first place where a list is highest.
+priv fn highest(x: Vec<f32>) -> u64 {
+    let top: u64 = 0
+    for i in 0..x.len() { if x[i] > x[top] { top = i } }
+    top
+}
+
+/// The exact period near a rung, in seconds, and how sure it is.
+priv fn period_at(gram: Vec<f32>, r: u64) -> (f32, f32) {
+    let y = gram[r]
+    let off = crest(if r > 0 { gram[r - 1] } else { y }, y, if r + 1 < RUNGS { gram[r + 1] } else { y })
+    // a pulse can show at the beat, at its half or third, or at its double or triple
+    let kin = std.num.max(
+        std.num.max(under_rung(gram, r, DOUBLE), under_rung(gram, r, TRIPLE)),
+        std.num.max(over_rung(gram, r, DOUBLE), over_rung(gram, r, TRIPLE))
+    )
+    (0.24 * std.f32.exp((r.to_f32() + off) * 0.02085), std.num.max(y, kin * 0.9))
+}

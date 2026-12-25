@@ -1,0 +1,195 @@
+/// The score as a picture.
+namespace composer
+
+priv const COLOURS: [str; 10] = [
+    "#c8553d", "#2f6f8f", "#d9a441", "#5b8c5a", "#7a5c99", "#b06a8c", "#4a7c7e", "#8f6f4e",
+    "#5568a8", "#8a8a3a"
+]
+
+/// The left edge of the music, and the height of a half step.
+priv const LEFT: f64 = 96.0
+priv const HIGH: f64 = 7.0
+
+/// Where the notes begin, under the title and the names of the sections.
+priv const TOP: f64 = 64.0
+
+priv fn clean(w: str) -> str { w.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;") }
+
+/// Some words at a place. `look` is any further attributes.
+priv fn text(at: (str, str), look: str, words: str) -> str { "<text x=\"${at.0}\" y=\"${at.1}\" $look>$words</text>" }
+
+/// An upright line from `top` down to `foot`.
+priv fn upright(x: f64, top: f64, foot: f64, look: str) -> str {
+    let v = fixed(x, 1)
+    "<line x1=\"$v\" x2=\"$v\" y1=\"${fixed(top, 0)}\" y2=\"${fixed(foot, 0)}\" $look/>"
+}
+
+/// How the page is laid out.
+priv struct Page {
+    priv clock: Clock
+    /// Points to a second, and where second zero falls.
+    priv across: f64
+    priv zero: f64
+    /// The lowest and highest notes.
+    priv lo: i64
+    priv hi: i64
+    /// The height of the notes, and of the rows that show loudness.
+    priv roll: f64
+    priv rows: f64
+}
+
+/// Where a second falls, from left to right.
+priv fn Page.at_second(p: Page, second: f64) -> f64 { second * p.across + p.zero }
+
+/// Where a tick falls, from left to right.
+priv fn Page.at(p: Page, tick: i64) -> f64 { p.at_second(p.clock.time(tick)) }
+
+/// The bottom of the rows.
+priv fn Page.floor(p: Page) -> f64 { TOP + p.roll + p.rows }
+
+/// The line that loudness is measured up from.
+priv fn Page.base(p: Page) -> f64 { TOP + p.roll + p.rows + 92.0 }
+
+/// The score as a picture: time across, pitch up, a colour for each part, cells outlined, chords, seams, cues and the peak marked.
+pub fn Song.svg(s: Song) -> str {
+    let q = s.study()
+    let across = if q.secs() > 90.0 { 12.0f64 } else { 24.0f64 }
+    let (lo, hi): (i64, i64) = (127, 0)
+    for x in q.sounds {
+        lo = least(lo, x.midi)
+        hi = most(hi, x.midi)
+    }
+    if hi < lo {
+        lo = 48
+        hi = 72
+    }
+    let page = Page {
+        clock: q.clock.clone()
+        across
+        zero: LEFT - q.begin * across
+        lo
+        hi
+        roll: (hi - lo + 3).to_f64() * HIGH
+        rows: 14.0 * s.parts.len().to_f64()
+    }
+    let (w, h) = (LEFT + q.secs() * across + 40.0, page.floor() + 146.0)
+    let (wide, tall) = (fixed(w, 0), fixed(h, 0))
+    let font = "font-family=\"Helvetica, Arial, sans-serif\" font-size=\"11\""
+    let out = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"$wide\" height=\"$tall\" viewBox=\"0 0 $wide $tall\" $font>\n"
+    out.push("<rect width=\"100%\" height=\"100%\" fill=\"#fbf9f4\"/>\n")
+    out.push("${text(("$LEFT", "20"), "font-size=\"15\" fill=\"#222\"", clean(s.title))}\n")
+    out.push(s.svg_grid(page, w))
+    out.push(s.svg_notes(q, page))
+    out.push(s.svg_rows(page))
+    out.push(s.svg_loudness(q, page))
+    out.push(s.svg_marks(q, page))
+    let second: i64 = 0
+    while second.to_f64() <= q.secs() {
+        let u = fixed(page.at_second(second.to_f64() + q.begin), 1)
+        out.push("${text((u, fixed(h - 4.0, 0)), "fill=\"#aaa\" font-size=\"9\"", "$second s")}\n")
+        second += 5
+    }
+    "$out</svg>\n"
+}
+
+/// A line for every C, one for every bar, and the names of sections and chords.
+priv fn Song.svg_grid(s: Song, page: Page, w: f64) -> str {
+    let out = ""
+    for y in page.lo..page.hi + 1 {
+        if wrap(y, 12) != 0 { continue }
+        let v = fixed(TOP + (page.hi + 1 - y).to_f64() * HIGH, 1)
+        let end = fixed(w - 40.0, 1)
+        out.push("<line x1=\"$LEFT\" x2=\"$end\" y1=\"$v\" y2=\"$v\" stroke=\"#e2ddd0\"/>")
+        out.push("${text((fixed(LEFT - 26.0, 0), v), "fill=\"#999\"", note_name(y))}\n")
+    }
+    for c in s.sections {
+        for b in 0..c.bars {
+            let x = page.at(c.at + b * c.metre.bar())
+            let stroke = if b == 0 { "#8d8676" } else { "#ece7da" }
+            out.push("${upright(x, TOP, page.floor(), "stroke=\"$stroke\"")}\n")
+        }
+        let look = "fill=\"#444\" font-weight=\"bold\""
+        out.push("${text((fixed(page.at(c.at) + 3.0, 1), "38"), look, clean(c.name))}\n")
+    }
+    for c in s.chords {
+        if c.long < QUARTER { continue }
+        let look = "fill=\"#777\" font-size=\"9\""
+        out.push(
+            "${text((fixed(page.at(c.at) + 2.0, 1), fixed(TOP - 8.0, 0)), look, clean(c.chord.name))}\n"
+        )
+    }
+    out
+}
+
+/// The notes. A lean has a dark edge, a cell the colour of its own.
+priv fn Song.svg_notes(s: Song, q: Study, page: Page) -> str {
+    let out = ""
+    for x in q.sounds {
+        let e = s.notes[x.ev]
+        let (a, z) = (page.at(x.at), page.at(x.end))
+        let y = TOP + (page.hi - x.midi).to_f64() * HIGH + HIGH * 0.5
+        let edge = if e.leans >= 0 {
+            " stroke=\"#111\" stroke-width=\"1.2\""
+        } else if e.cell >= 0 && !e.tone {
+            " stroke=\"${COLOURS[((e.cell + 4) % 10).to_u64()]}\" stroke-width=\"1.4\""
+        } else {
+            ""
+        }
+        let wide = fixed(std.num.max(z - a - 0.8, 1.2), 1)
+        out.push(
+            "<rect x=\"${fixed(a, 1)}\" y=\"${fixed(y, 1)}\" width=\"$wide\" height=\"${fixed(HIGH - 1.0, 1)}\" rx=\"1.5\""
+        )
+        out.push(
+            " fill=\"${COLOURS[x.part % 10]}\" fill-opacity=\"${fixed(0.25 + 0.75 * x.loud, 2)}\"$edge/>\n"
+        )
+    }
+    out
+}
+
+/// One row a part: when it plays and how loud.
+priv fn Song.svg_rows(s: Song, page: Page) -> str {
+    let out = ""
+    for p in 0..s.parts.len() {
+        let y = TOP + page.roll + 8.0 + 14.0 * p.to_f64()
+        let colour = COLOURS[p % 10].clone()
+        out.push("${text(("6", fixed(y + 9.0, 0)), "fill=\"$colour\"", clean(s.parts[p].name))}\n")
+        for e in s.notes {
+            if e.part != p || e.voice != 0 { continue }
+            let (a, z) = (page.at(e.at), page.at(e.end()))
+            let tall = 2.0 + 9.0 * e.loud
+            out.push(
+                "<rect x=\"${fixed(a, 1)}\" y=\"${fixed(y + 6.0 - tall * 0.5, 1)}\" width=\"${fixed(std.num.max(z - a - 0.6, 1.0), 1)}\""
+            )
+            out.push(" height=\"${fixed(tall, 1)}\" fill=\"$colour\" fill-opacity=\"0.7\"/>\n")
+        }
+    }
+    out
+}
+
+/// Loudness of the whole, as a line.
+priv fn Song.svg_loudness(s: Song, q: Study, page: Page) -> str {
+    let points = ""
+    let t = q.from
+    while t < q.to {
+        let beat = s.sections[s.section_at(t)].metre.beat()
+        points.push("${fixed(page.at(t), 1)},${fixed(page.base() - 62.0 * s.level_at(t, t + beat), 1)} ")
+        t += beat
+    }
+    let curve = "<polyline points=\"$points\" fill=\"none\" stroke=\"#444\" stroke-width=\"1.5\"/>"
+    "$curve${text(("6", fixed(page.base() - 20.0, 0)), "fill=\"#444\"", "loudness")}\n"
+}
+
+/// The peak and the cues.
+priv fn Song.svg_marks(s: Song, q: Study, page: Page) -> str {
+    let base = page.base()
+    let peak = page.at(q.peak)
+    let out = upright(peak, TOP, base, "stroke=\"#c8553d\" stroke-dasharray=\"2 3\"")
+    out.push("${text((fixed(peak, 1), fixed(base + 14.0, 0)), "fill=\"#c8553d\"", "peak")}\n")
+    for c in s.cues {
+        let x = page.at_second(c.second)
+        out.push(upright(x, 44.0, base, "stroke=\"#2f6f8f\" stroke-width=\"1.5\""))
+        let words = "${clean(c.name)} ${plain(c.second)} s"
+        out.push("${text((fixed(x, 1), fixed(base + 28.0, 0)), "fill=\"#2f6f8f\"", words)}\n")
+    }
+    out
+}

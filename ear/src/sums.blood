@@ -1,0 +1,128 @@
+/// Small sums on numbers and lists of numbers.
+namespace ear
+
+/// A power in decibels.
+priv fn db(power: f32) -> f32 { 4.3429448 * std.f32.ln(power + 0.00000000000001) }
+
+/// Decibels as a power.
+priv fn undb(d: f32) -> f32 { std.f32.exp(d * 0.23025851) }
+
+/// The logarithm to base two: doublings.
+priv fn ln2(x: f32) -> f32 { std.f32.ln(x) * 1.4426950 }
+
+/// From `a` to `b` by the share `k`.
+priv fn mix(a: f32, b: f32, k: f32) -> f32 { a + (b - a) * k }
+
+/// 0 below `a`, 1 above `b`, a straight line between.
+priv fn ramp(x: f32, a: f32, b: f32) -> f32 { std.num.clamp((x - a) / (b - a), 0.0, 1.0) }
+
+/// The frequency of a note, 69 being the A at 440 Hz.
+priv fn hz(midi: f32) -> f32 { 440.0 * std.f32.exp((midi - 69.0) * 0.057762265) }
+
+/// The note a frequency is, 69 being the A at 440 Hz.
+priv fn midi_of(f: f32) -> f32 { 69.0 + 17.312340 * std.f32.ln(f / 440.0) }
+
+/// The order of two numbers, for sorting.
+priv fn order(a: f32, b: f32) -> std.Ordering {
+    if a < b { std.Ordering.Less } else if a > b { std.Ordering.Greater } else { std.Ordering.Equal }
+}
+
+/// A sorted copy.
+priv fn sorted(x: [f32]) -> Vec<f32> {
+    let y: Vec<f32> = Vec.with_capacity(x.len())
+    for v in x { y.push(v) }
+    y.sort_by(|a, b| order(a, b))
+    y
+}
+
+/// The value a share `q` of the list lies below.
+priv fn rank(x: [f32], q: f32) -> f32 {
+    if x.len() == 0 { return 0.0 }
+    let y = sorted(x)
+    let at = std.num.clamp(q, 0.0, 1.0) * (y.len() - 1).to_f32()
+    let i = at.to_u64()
+    if i + 1 >= y.len() { return y[y.len() - 1] }
+    mix(y[i], y[i + 1], at - i.to_f32())
+}
+
+/// The average.
+priv fn mean(x: [f32]) -> f32 {
+    let s: f64 = 0.0
+    for v in x { s += v.to_f64() }
+    (s / std.num.max(x.len(), 1).to_f64()).to_f32()
+}
+
+/// How far the values typically lie from their average.
+priv fn spread(x: [f32]) -> f32 {
+    let m = mean(x)
+    let s: f64 = 0.0
+    for v in x { s += ((v - m) * (v - m)).to_f64() }
+    std.f64.sqrt(s / std.num.max(x.len(), 1).to_f64()).to_f32()
+}
+
+/// The average from `a` up to `b`.
+priv fn over(x: [f32], a: u64, b: u64) -> f32 {
+    let hi = std.num.min(b, x.len())
+    if a >= hi { return 0.0 }
+    mean(x[a..hi])
+}
+
+/// The highest value from `a` up to `b`.
+priv fn peak(x: [f32], a: u64, b: u64) -> f32 {
+    let m: f32 = -1000000000.0
+    for i in a..std.num.min(b, x.len()) { m = std.num.max(m, x[i]) }
+    m
+}
+
+/// The lowest value from `a` up to `b`.
+priv fn trough(x: [f32], a: u64, b: u64) -> f32 {
+    let m: f32 = 1000000000.0
+    for i in a..std.num.min(b, x.len()) { m = std.num.min(m, x[i]) }
+    m
+}
+
+/// How alike two lists move: 1 the same, 0 nothing to do with each other.
+priv fn alike(a: [f32], b: [f32]) -> f32 {
+    let n = std.num.min(a.len(), b.len())
+    if n < 2 { return 0.0 }
+    let (ma, mb) = (mean(a[0..n]), mean(b[0..n]))
+    let (ab, aa, bb): (f32, f32, f32) = (0.0, 0.0, 0.0)
+    for i in 0..n {
+        let (x, y) = (a[i] - ma, b[i] - mb)
+        ab += x * y
+        aa += x * x
+        bb += y * y
+    }
+    if aa < 0.000000001 || bb < 0.000000001 { return 0.0 }
+    ab / std.f32.sqrt(aa * bb)
+}
+
+/// The angle between two lists of amounts, without taking the middle out.
+priv fn cosine(a: [f32], b: [f32]) -> f32 {
+    let (ab, aa, bb): (f32, f32, f32) = (0.0, 0.0, 0.0)
+    for i in 0..std.num.min(a.len(), b.len()) {
+        ab += a[i] * b[i]
+        aa += a[i] * a[i]
+        bb += b[i] * b[i]
+    }
+    if aa < 0.000000000001 || bb < 0.000000000001 { return 0.0 }
+    ab / std.f32.sqrt(aa * bb)
+}
+
+/// A running middle, `half` steps to each side.
+priv fn smooth(x: [f32], half: u64) -> Vec<f32> {
+    let run: Vec<f64> = Vec.with_capacity(x.len() + 1)
+    let s: f64 = 0.0
+    run.push(0.0)
+    for v in x {
+        s += v.to_f64()
+        run.push(s)
+    }
+    let out: Vec<f32> = Vec.with_capacity(x.len())
+    for i in 0..x.len() {
+        let a = i.saturating_sub(half)
+        let b = std.num.min(i + half + 1, x.len())
+        out.push(((run[b] - run[a]) / (b - a).to_f64()).to_f32())
+    }
+    out
+}

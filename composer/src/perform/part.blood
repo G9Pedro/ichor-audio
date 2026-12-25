@@ -1,0 +1,321 @@
+/// One part of the score, played: when each note comes, how loud, how long, and who takes it.
+namespace composer
+
+/// The players at one desk of a part, who all have the same instrument.
+priv struct Group {
+    /// The part's place in the score.
+    priv part: u64
+    priv style: Style
+    priv desk: Desk
+    priv tool: Tool
+    /// What their streams are called, before the style and the share of the chord.
+    priv name: str
+    /// Their own luck.
+    priv seed: i64
+    priv salt: i64
+    /// The middle of what they play, so that higher notes can lift a little.
+    priv middle: f64
+    /// The first of their streams.
+    priv first: u64
+}
+
+/// A note, and everything about its place that decides how it is played.
+priv struct Moment {
+    priv e: Ev
+    priv index: i64
+    /// The notes around it in the same voice.
+    priv before: Option<Ev>
+    priv after: Option<Ev>
+    /// Whether this is the tune.
+    priv leading: bool
+    /// Whether it must land on a certain second.
+    priv pinned: bool
+    /// The shape of the phrase where it starts and where it ends.
+    priv shape: f64
+    priv close: f64
+    priv weight: i64
+    /// Its place on the clock, in seconds.
+    priv start: f64
+    priv long: f64
+}
+
+/// Plays one part, desk by desk, and adds what they play to `out`.
+priv fn play_part(s: Song, p: u64, stage: Stage, mut out: Vec<Stream>) {
+    let line = s.line_of(p)
+    if line.len() == 0 { return }
+    let part = s.parts[p].clone()
+    let middle = middle_of(line)
+    for d in 0..part.desks.len() {
+        let desk = part.desks[d]
+        let tool = s.tools[desk.tool].clone()
+        let again = [true for k in 0..d if part.desks[k].tool == desk.tool].len() > 0
+        let name = if again { "${part.name}.${tool.name}${d + 1}" } else { "${part.name}.${tool.name}" }
+        let g = Group {
+            part: p, style: part.style, desk, tool, name, seed: s.seed, salt: p.to_i64() * 31 + d.to_i64(),
+            middle, first: out.len()
+        }
+        // where the whole desk has strayed to, which changes slowly
+        let drift: f64 = 0.0
+        for i in 0..line.len() {
+            let m = moment(s, line, i, stage)
+            if m.e.voice == 0 { drift = drift * 0.7 + stage.feel.loose * 0.7 * g.chance(m, 1) }
+            let at = std.num.max(m.start + g.strays(m, stage.feel, drift), 0.0)
+            let (loud, fades) = g.loudness(m, stage.feel)
+            let note = Played {
+                at
+                midi: m.e.midi + (if g.tool.plain_drum() { 0 } else { desk.shift })
+                long: g.lasts(m, at, stage.lifts)
+                loud
+                fades
+                slur: m.e.slur
+                shake: g.shakes(m, stage.feel)
+                tick: m.e.at
+            }
+            g.hand_out(m, note, mut out)
+        }
+    }
+}
+
+/// The middle of a line, in MIDI numbers.
+priv fn middle_of(line: Vec<Ev>) -> f64 {
+    let (sum, count): (f64, f64) = (0.0, 0.0)
+    for e in line {
+        if e.hit == 0 {
+            sum += e.midi.to_f64()
+            count += 1.0
+        }
+    }
+    if count > 0.0 { sum / count } else { 60.0 }
+}
+
+/// Gathers what decides how note `i` of a line is played.
+priv fn moment(s: Song, line: Vec<Ev>, i: u64, stage: Stage) -> Moment {
+    let e = line[i]
+    let start = stage.clock.time(e.at)
+    Moment {
+        e, index: i.to_i64(), before: note_before(line, i), after: note_after(line, i),
+        leading: s.leads(e.part, e.sec), pinned: stage.pins.any({ q => q.tick == e.at }),
+        shape: arch(through(stage.phrases, e.at).1), close: arch(through(stage.phrases, e.end() - 1).1),
+        weight: s.weight(e.at), start, long: stage.clock.time(e.end()) - start
+    }
+}
+
+/// How many notes of its chord are above this one.
+priv fn from_top(e: Ev) -> i64 { e.stack - 1 - e.voice }
+
+/// The last note before this one in the same voice, counted from the top.
+priv fn note_before(line: Vec<Ev>, i: u64) -> Option<Ev> {
+    for back in 1..std.num.min(i, 25) + 1 {
+        let o = line[i - back]
+        if o.at < line[i].at && from_top(o) == from_top(line[i]) { return .Some(o) }
+    }
+    .None
+}
+
+/// The next note after this one in the same voice, counted from the top.
+priv fn note_after(line: Vec<Ev>, i: u64) -> Option<Ev> {
+    for j in i + 1..std.num.min(i + 24, line.len()) {
+        if line[j].at > line[i].at && from_top(line[j]) == from_top(line[i]) { return .Some(line[j]) }
+    }
+    .None
+}
+
+/// Whether it is the last note of a phrase, with room after it.
+priv fn Moment.ends(m: Moment) -> bool {
+    if m.e.breath || m.e.hand { return true }
+    if m.after is .Some(o) { o.at - m.e.end() >= QUARTER / 4 } else { true }
+}
+
+/// Whether the next note is slurred to it.
+priv fn Moment.joins(m: Moment) -> bool { if m.after is .Some(o) { o.slur && o.at == m.e.end() } else { false } }
+
+/// Whether it answers a leaning note.
+priv fn Moment.resolves(m: Moment) -> bool {
+    if m.before is .Some(o) { o.leans >= 0 && size(o.midi - m.e.midi) <= 2 } else { false }
+}
+
+/// How much of the phrase's shape it takes on: a part under the tune stays calmer.
+priv fn Moment.share(m: Moment) -> f64 { if m.leading { 1.0 } else { 0.55 } }
+
+/// A throw for one note. `which` keeps the throws for different things apart.
+priv fn Group.chance(g: Group, m: Moment, which: i64) -> f64 { chance(g.seed, g.salt, m.index, which) }
+
+/// How far from the clock a note starts, in seconds: looser when soft, the tune a little ahead, small notes a little uneven.
+priv fn Group.strays(g: Group, m: Moment, feel: Feel, drift: f64) -> f64 {
+    let e = m.e
+    let calm = 1.3 - 0.7 * e.loud
+    let off: f64 = if m.pinned {
+        0.003 * g.chance(m, 2)
+    } else {
+        (drift + feel.loose * 0.6 * g.chance(m, 2)) * calm
+    }
+    if !m.pinned {
+        if m.leading && g.tool.family != .Drums { off -= feel.lead * (0.6 + 0.6 * e.loud) }
+        if g.tool.name == "bass" || g.tool.name == "tuba" || g.tool.name == "horn" { off -= 0.006 }
+        if e.long <= QUARTER / 4 && !e.run && wrap(e.at, QUARTER / 2) != 0 && m.long < 0.2 {
+            off += feel.uneven * (1.0 + 0.4 * g.chance(m, 3))
+        }
+        if e.leans >= 0 && e.leans == e.at && m.leading { off += 0.010 }
+    }
+    if e.marks.rolled { off += 0.034 * (1.0 - 0.3 * e.loud) * e.voice.to_f64() }
+    off
+}
+
+/// How loud a note starts and is let go: the phrase, the bar, the height, the accents, and never twice the same.
+priv fn Group.loudness(g: Group, m: Moment, feel: Feel) -> (f64, f64) {
+    let (e, share) = (m.e.clone(), m.share())
+    let v = e.loud + 0.030 * feel.swell * share * m.shape * (0.5 + e.loud)
+    let z = e.fades + 0.030 * feel.swell * share * m.close * (0.5 + e.loud)
+    if e.hit == 0 {
+        let lift = within((e.midi.to_f64() - g.middle) / 12.0, -1.0, 1.0) * 0.035 * share
+        v += lift
+        z += lift
+    }
+    let beat = m.beat_weight()
+    v += beat * (0.6 + e.loud)
+    z += beat * (0.6 + e.loud)
+    accents(e, mut v, mut z)
+    if m.resolves() {
+        v -= 0.055
+        z -= 0.085
+    }
+    if e.stack > 1 && g.tool.family == .Keys {
+        v += if e.voice == e.stack - 1 { 0.03 } else if e.voice == 0 { 0.0 } else { -0.035 }
+    }
+    // a note that repeats is played a little louder and softer in turn
+    let twin = if m.before is .Some(o) { o.midi == e.midi && o.end() == e.at } else { false }
+    v += 0.016 * g.chance(m, 4) + (if twin { if m.index % 2 == 0 { 0.014 } else { -0.014 } } else { 0.0 })
+    z += 0.012 * g.chance(m, 5)
+    // the last note of a phrase is let go
+    if m.ends() && g.tool.breath > 0.0 && e.style == .Long && e.fades <= e.loud + 0.01 {
+        z = std.num.min(z, v) * (if m.long > 0.5 { 0.55 } else { 0.8 })
+    }
+    (within(v, 0.03, 1.0), within(z, 0.02, 1.0))
+}
+
+/// What the place in the bar adds. Short notes show the beat more than long ones.
+priv fn Moment.beat_weight(m: Moment) -> f64 {
+    if m.e.long <= QUARTER / 3 {
+        if m.weight >= 2 { 0.045 } else if m.weight == 1 { -0.005 } else { -0.035 }
+    } else {
+        if m.weight == 3 { 0.015 } else if m.weight == 2 { 0.0 } else { -0.015 }
+    }
+}
+
+/// What the marks on a note do to how loud it starts, `v`, and is let go, `z`.
+priv fn accents(e: Ev, mut v: f64, mut z: f64) {
+    if e.marks.accent {
+        v += 0.11 * (0.7 + e.loud)
+        z += 0.01
+    }
+    if e.marks.strong {
+        v += 0.17 * (0.7 + e.loud)
+        z += 0.03
+    }
+    if e.marks.broad {
+        v += 0.02
+        z += 0.02
+    }
+    if e.marks.ghost {
+        v *= 0.42
+        z *= 0.42
+    }
+    if e.hit == 2 {
+        v += 0.13
+    } else if e.hit == 3 {
+        v *= 0.42
+        z *= 0.42
+    }
+    if e.leans >= 0 {
+        if e.leans == e.at {
+            v += 0.045
+            z += 0.01
+        } else {
+            z += 0.05
+        }
+    }
+}
+
+/// How long a note lasts, in seconds: joined, breathed, bounced or let ring. `at` is when it starts.
+priv fn Group.lasts(g: Group, m: Moment, at: f64, lifts: Vec<(f64, f64)>) -> f64 {
+    let (e, long) = (m.e.clone(), m.long)
+    let len = long
+    if e.style == .Short || e.marks.short {
+        len = std.num.min(long * 0.52, 0.17 + 0.05 * e.loud)
+    } else if e.style == .Long && g.tool.breath > 0.0 {
+        if !m.joins() { len = long - m.gap() }
+        if e.hand { len += 0.12 }
+    }
+    if m.resolves() && !m.ends() && !m.joins() { len *= 0.94 }
+    // the lift belongs to everyone
+    for (from, to) in lifts { if at < from && at + len > from && m.start < to - 0.001 { len = from - at } }
+    std.num.max(len, 0.03)
+}
+
+/// The air a player leaves after a note that is not joined to the next, in seconds.
+priv fn Moment.gap(m: Moment) -> f64 {
+    if m.ends() {
+        return if m.e.breath || m.e.hand {
+            within(m.long * 0.20, 0.03, 0.26)
+        } else {
+            within(m.long * 0.05, 0.0, 0.08)
+        }
+    }
+    let same = if m.after is .Some(o) { o.midi == m.e.midi && o.at == m.e.end() } else { false }
+    let share = if m.e.marks.broad { 0.02 } else if same { 0.16 } else { 0.07 }
+    within(m.long * share, 0.012, if same { 0.09 } else { 0.05 })
+}
+
+/// How much a note shakes: long notes of the strings and winds do, more when loud and in the tune.
+priv fn Group.shakes(g: Group, m: Moment, feel: Feel) -> f64 {
+    let (e, family) = (m.e.clone(), g.tool.family)
+    if e.style != .Long || (family != .Strings && family != .Woods && family != .Brass) { return 0.0 }
+    let own = match g.tool.name {
+        _ if family == .Strings => 1.0
+        "flute" => 0.8
+        "oboe" | "bassoon" => 0.6
+        "trumpet" => 0.35
+        _ => 0.1
+    }
+    let shake = own * feel.shake * (0.45 + 0.65 * e.loud) * within((m.long - 0.12) / 0.6, 0.0, 1.0) * (
+        if m.leading { 1.15 } else { 0.8 }
+    )
+    if e.leans >= 0 { shake *= 1.2 }
+    if e.warmth > 0 { shake = shake * 1.25 + 0.1 * own } else if e.warmth < 0 { shake = 0.0 }
+    within(shake, 0.0, 1.5)
+}
+
+/// Gives a note to a stand: one stand for one line, more when a chord is shared out.
+priv fn Group.hand_out(g: Group, m: Moment, played: Played, mut out: Vec<Stream>) {
+    let e = m.e
+    let split = e.stack > 1 && (g.tool.single() || g.tool.family == .Strings)
+    let id = if e.style != g.style { "${g.name}.${e.style.word()}" } else { g.name.clone() }
+    let seats = g.desk.seats
+    if split {
+        id = "$id.${from_top(e) + 1}of${e.stack}"
+        seats = most(1, seats / e.stack + (if from_top(e) < seats % e.stack { 1 } else { 0 }))
+    }
+    let q = out.len()
+    for k in g.first..out.len() { if out[k].id == id { q = k } }
+    if q == out.len() {
+        out.push(Stream { id, tool: g.tool.name.clone(), style: e.style, seats, part: g.part, notes: [] })
+    }
+    let note = played
+    if (g.tool.breath > 0.0 && e.style == .Long || g.tool.single()) && out[q].notes.len() > 0 {
+        // one line, one note at a time: a slur meets the next note exactly
+        let l = out[q].notes.len() - 1
+        let last = out[q].notes[l]
+        if note.at <= last.at { note.at = last.at + 0.02 }
+        if note.slur && note.at - last.at - last.long < 0.12 {
+            out[q].notes[l].long = note.at - last.at
+        } else {
+            if last.at + last.long > note.at {
+                out[q].notes[l].long = std.num.max(note.at - last.at - 0.004, 0.01)
+            }
+            note.slur = false
+        }
+    } else {
+        note.slur = false
+    }
+    out[q].notes.push(note)
+}

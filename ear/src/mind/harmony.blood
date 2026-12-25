@@ -1,0 +1,83 @@
+/// Harmony over time: the key at each moment, how far from it things are, and how much they grate.
+namespace ear
+
+/// Running sums of the twelve pitch classes, one row more than there are steps, so that any stretch is one row less another.
+priv struct Sums { priv rows: Vec<Vec<f64>> }
+
+/// Adds up the pitch classes, louder and clearer moments counting for more.
+priv fn sums_of(h: Nerve, t: Tones) -> Sums {
+    let run = Sums { rows: [Vec.filled(12, 0.0)] }
+    for i in 0..h.steps {
+        let r = run.rows[i].clone()
+        for c in 0..12u64 { r[c] += pitch_weight(h, t, i, c).to_f64() }
+        run.rows.push(move r)
+    }
+    run
+}
+
+/// How much pitch class `c` counts at step `i`.
+priv fn pitch_weight(h: Nerve, t: Tones, i: u64, c: u64) -> f32 {
+    (t.chroma[i][c] + 0.15 * t.bass[i][c]) * std.f32.sqrt(h.sone[i]) * t.pitched[i]
+}
+
+/// The pitch classes from step `a` up to `b`.
+priv fn stretch(s: Sums, a: u64, b: u64) -> Vec<f32> { [(s.rows[b][c] - s.rows[a][c]).to_f32() for c in 0..12u64] }
+
+/// The pitch classes over `half` steps to each side of `m`.
+priv fn around(s: Sums, m: u64, half: u64) -> Vec<f32> {
+    let b = std.num.min(m + half + 1, s.rows.len() - 1)
+    stretch(s, std.num.min(m.saturating_sub(half), b), b)
+}
+
+/// The same as a point in tonal space.
+priv fn spot(s: Sums, m: u64, half: u64) -> Vec<f32> { tonal(scaled(around(s, m, half).view_of()).view_of()) }
+
+/// The key a listener would keep to, every five steps. `fits` says how well every key fits there.
+priv fn kept_keys(fits: Vec<Vec<f32>>) -> Vec<u64> {
+    let best: Vec<f32> = Vec.filled(24, 0.0)
+    let back: Vec<Vec<u64>> = []
+    for row in fits {
+        let who = highest(best)
+        let (next, from): (Vec<f32>, Vec<u64>) = ([], [])
+        for k in 0..24u64 {
+            // a new key has to be a good deal better before anybody believes it
+            let (stay, go) = (best[k], best[who] - 1.6)
+            next.push(std.num.max(stay, go) + row[k])
+            from.push(if stay >= go { k } else { who })
+        }
+        best = move next
+        back.push(move from)
+    }
+    let at = highest(best)
+    let path: Vec<u64> = []
+    for q in 0..fits.len() {
+        path.push(at)
+        at = back[fits.len() - 1 - q][at]
+    }
+    path.reverse()
+    path
+}
+
+/// Writes down the key, how far the harmony is from it, how fast it moves, and how much it grates.
+priv fn read_harmony(mut m: Mind, h: Nerve, t: Tones, run: Sums) needs { std.tasks.Tasks } {
+    let n = h.steps
+    let sum: Vec<f32> = Vec.filled(12, 0.0)
+    for i in 0..n { for c in 0..12u64 { sum[c] += pitch_weight(h, t, i, c) } }
+    m.home = Key.of(sum.view_of())
+    let spots = [i * 5 for i in 0..(n / 5 + 1)]
+    let fits = std.tasks.par_map_dynamic(spots.view_of(), 8, |at| key_fits(around(run, at, 70).view_of()))
+    let path = kept_keys(fits)
+    let grate = smooth(t.grate.view_of(), 2)
+    for i in 0..n {
+        let j = std.num.min((i + 2) / 5, path.len() - 1)
+        m.key.push(path[j].to_u8())
+        m.key_fit.push(fits[j][path[j]])
+        let sure = ramp(t.pitched[i], 0.1, 0.4) * (if h.sone[i] > 0.5 { 1.0f32 } else { 0.0 })
+        m.away.push(apart(spot(run, i, 6).view_of(), spot(run, i, 90).view_of()) * sure)
+        let (was, now) = (spot(run, i.saturating_sub(8), 5), spot(run, std.num.min(i + 8, n), 5))
+        m.turning.push(apart(was.view_of(), now.view_of()) * sure)
+        // more notes grate more; what counts is how much beyond that
+        let clash = ramp(grate[i], 0.10 + 0.05 * m.voices[i], 0.50 + 0.07 * m.voices[i])
+        m.bite.push(std.num.clamp(0.75 * clash * sure + 0.25 * ramp(h.rough[i], 0.3, 2.5), 0.0, 1.0))
+    }
+}

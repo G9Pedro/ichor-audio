@@ -1,0 +1,50 @@
+/// The registers: where in the ear the sound is.
+namespace ear
+
+/// Seven stretches of the ear with the names people use for them, and where each ends in Hz.
+priv const REGISTERS: u64 = 7
+priv const REGISTER_NAMES: [str; 7] = [
+    "sub", "bass", "low middle", "middle", "upper middle", "presence", "air"
+]
+priv const REGISTER_TOP: [f32; 7] = [60.0, 150.0, 400.0, 1000.0, 2500.0, 5000.0, 99999.0]
+
+/// How many bands two critical bands wide the ear is cut into, where only the colour matters.
+priv const BANDS: u64 = 19
+
+/// The register a frequency lies in.
+priv fn register_of(f: f32) -> u64 {
+    let r: u64 = 0
+    while r < 6 && f > REGISTER_TOP[r] { r += 1 }
+    r
+}
+
+/// Writes down, step by step, how loudness is shared out along the ear.
+priv fn read_registers(mut m: Mind, h: Nerve) {
+    let places = [Place.new(k) for k in 0..PLACES]
+    for i in 0..h.steps {
+        let near: Vec<f32> = Vec.filled(PLACES, 0.0)
+        for g in (i * STEP)..((i + 1) * STEP) {
+            for k in 0..PLACES { near[k] += h.sones[g * PLACES + k] * 0.1 }
+        }
+        let share: Vec<f32> = Vec.filled(REGISTERS, 0.0)
+        let whole: f32 = 0.0
+        for k in 0..PLACES {
+            share[register_of(places[k].f)] += near[k]
+            whole += near[k]
+        }
+        for v in mut share { v = v / std.num.max(whole, 0.001) }
+        // how wide a stretch of the ear is in use, and where its middle is
+        let (sum, low, high, middle): (f32, f32, f32, f32) = (0.0, 0.0, 0.0, 0.0)
+        for k in 0..PLACES {
+            let was = sum
+            sum += near[k] / std.num.max(whole, 0.001)
+            middle += near[k] * places[k].cam
+            if was < 0.08 && sum >= 0.08 { low = places[k].cam }
+            if was < 0.92 && sum >= 0.92 { high = places[k].cam }
+        }
+        m.span.push(if whole > 0.3 { high - low } else { 0.0 })
+        m.height.push(middle / std.num.max(whole, 0.001))
+        m.share.push(move share)
+        m.bands.push([near[q * 4] + near[q * 4 + 1] + near[q * 4 + 2] + near[q * 4 + 3] for q in 0..BANDS])
+    }
+}

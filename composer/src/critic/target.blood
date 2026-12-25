@@ -1,0 +1,155 @@
+/// The target: what the author wants a listener to feel, and whether the usual means are there.
+namespace composer
+
+/// Tears, rage and love each have means that usually bring them.
+priv fn check_target(mut s: Song, q: Study) {
+    if q.secs() < 20.0 { return }
+    match s.target {
+        "tears" => check_tears(mut s, q)
+        "rage" => check_rage(mut s, q)
+        "love" => check_love(mut s, q)
+        _ => {}
+    }
+}
+
+/// How many of these means are there, and what to say about the ones that are not.
+priv fn tally(means: Vec<(bool, str)>) -> (i64, str) {
+    let (have, lacks): (i64, Vec<str>) = (0, [])
+    for (there, what) in means { if there { have += 1 } else { lacks.push(what.clone()) } }
+    (have, "missing: ${std.text.join(lacks, "; ")}")
+}
+
+/// Leaning notes at the top of every part, and how many of them give way upward.
+priv fn Song.leans(s: Song) -> (i64, i64) {
+    let (leans, up): (i64, i64) = (0, 0)
+    for p in 0..s.parts.len() {
+        let line = s.voice_line(p, 0)
+        for i in 0..line.len() {
+            let e = line[i]
+            if e.leans >= 0 || (s.leads(p, e.sec) && s.stands(line, i) == .Lean) {
+                leans += 1
+                if i + 1 < line.len() && line[i + 1].midi > e.midi { up += 1 }
+            }
+        }
+    }
+    (leans, up)
+}
+
+/// Notes of the tune that belong to one player.
+priv fn Song.solo_notes(s: Song, q: Study) -> u64 { [true for e in q.tune if plays_alone(s, e.part)].len() }
+
+/// Whether there is a minor chord, and whether a major one arrives on a downbeat after it.
+priv fn Song.light_after_dark(s: Song) -> (bool, bool) {
+    let (minor, major): (bool, bool) = (false, false)
+    for c in s.chords {
+        if c.chord.tones[1] == 3 { minor = true }
+        if c.chord.tones[1] == 4 && minor && s.weight(c.at) == 3 { major = true }
+    }
+    (minor, major)
+}
+
+/// Phrases of the tune that end lower than they start.
+priv fn Study.falling_phrases(q: Study) -> u64 {
+    let falls: u64 = 0
+    for f in q.phrases {
+        let sung = [e.midi for e in q.tune if e.at >= f.from && e.at < f.to]
+        if sung.len() > 0 && sung[sung.len() - 1] < sung[0] { falls += 1 }
+    }
+    falls
+}
+
+priv fn check_tears(mut s: Song, q: Study) {
+    let fastest: f64 = 0.0
+    for c in s.sections { fastest = std.num.max(fastest, c.tempo) }
+    let (leans, _) = s.leans()
+    let (minor, major) = s.light_after_dark()
+    let (have, missing) = tally(
+        [
+            (fastest < 77.0, "a slow beat, under 76")
+            (leans >= 3, "three or more leaning notes")
+            (s.solo_notes(q) > 6, "a voice alone")
+            (q.falling_phrases() * 2 >= q.phrases.len(), "phrases that end lower than they start")
+            (major, "one warm major arrival after the minor")
+        ]
+    )
+    if have < 3 {
+        s.fault_all(
+            .Hint, "T01 for tears",
+            "this is meant for tears and has $have of the five things that bring them",
+            missing
+        )
+    }
+    if !major && minor {
+        s.fault_all(
+            .Warning, "T05 only grief",
+            "it is dark from end to end, with no major chord on a downbeat: grief without love is gloom",
+            "let the light in once: the relative major, or a Picardy third"
+        )
+    }
+}
+
+priv fn check_rage(mut s: Song, q: Study) {
+    let (low, short): (u64, u64) = (0, 0)
+    for x in q.sounds {
+        if x.midi < 60 { low += 1 }
+        let e = s.notes[x.ev]
+        if e.style == .Short || e.style == .Pluck || e.marks.short || e.marks.strong || e.marks.accent {
+            short += 1
+        }
+    }
+    let crash = s.chords.any(
+        {
+            c => (c.chord.tones[6] == 6 || c.chord.tones[2] == 6 || c.chord.tones[5] == 1)
+                && s.level_at(c.at, c.at + c.long) > 0.68
+        }
+    )
+    let (have, missing) = tally(
+        [
+            (low * 2 >= q.sounds.len(), "half the notes below middle C")
+            (short * 2 >= q.sounds.len(), "short, bitten attacks")
+            (crash, "a half step or tritone held loud")
+            (s.lift_ticks().len() > 0 || everyone_stops(s, q, 0.2), "one full silence")
+        ]
+    )
+    if have < 3 {
+        s.fault_all(
+            .Hint, "T02 for rage",
+            "this is meant for rage and has $have of the four things that carry it",
+            missing
+        )
+    }
+    let (hot, n): (i64, i64) = (0, 0)
+    for c in s.sections {
+        for b in 0..c.bars {
+            n += 1
+            if s.level_at(c.at + b * c.metre.bar(), c.at + (b + 1) * c.metre.bar()) > 0.85 { hot += 1 }
+        }
+    }
+    if hot * 10 > n * 4 {
+        s.fault_all(
+            .Warning, "T04 only loud",
+            "$hot of $n bars are at the top of the lungs: constant shouting is only loud",
+            "hold it in for most of the piece; rage is what is behind the door"
+        )
+    }
+}
+
+priv fn check_love(mut s: Song, q: Study) {
+    let (_, up) = s.leans()
+    let warm = [true for e in q.tune if e.midi >= 55 && e.midi <= 76].len()
+    let (have, missing) = tally(
+        [
+            (s.sections.any({ c => c.lead.len() > 1 }), "two voices singing together or answering")
+            (up >= 1, "a lean that resolves upward")
+            (warm * 10 >= q.tune.len() * 7, "a tune in the warm middle, G3 to E5")
+            (s.solo_notes(q) > 3, "a moment with one player alone")
+        ]
+    )
+    if have < 3 {
+        s.fault_all(
+            .Hint, "T03 for love",
+            "this is meant for love and has $have of the four things that bring people close",
+            missing
+        )
+    }
+}

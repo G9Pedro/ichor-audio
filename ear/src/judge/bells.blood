@@ -1,0 +1,89 @@
+/// Bells and subs: two sounds this listener was asked to look out for, found in long spectra.
+namespace ear
+
+/// How many samples a spectrum covers here: a third of a second.
+priv const LONG_LOOK: u64 = 16384
+
+/// Looks for things that ring like a struck bell: many partials that start together, hold their pitch, die away
+/// slowly and belong to no harmonic series. Gives the time of each and how sure it is.
+priv fn ringing(s: Sound, d: Heard) -> Vec<(f32, f32)> needs { std.tasks.Tasks } {
+    let x = s.middle()
+    let f = Fourier.new(LONG_LOOK)
+    let gains = [Place.new(k).gain_db for k in 0..PLACES]
+    let big = [o for o in d.pulse.onsets if o.jump > 2.0 && o.rise < 60.0 && o.at + 1.6 < d.seconds]
+    let found = std.tasks.par_map_dynamic(big.view_of(), 1, |o| {
+        let looks = [
+            partials(f.look(x.view_of(), sample(o.at + later)).view_of(), LONG_LOOK, gains.view_of(), 48)
+            for later in [-0.20f32, 0.22, 0.70, 1.30]
+        ]
+        (o.at, bell_like(looks[0], looks[1], looks[2], looks[3]))
+    })
+    [(t, v) for (t, v) in found if v > 0.30]
+}
+
+/// How much of a hit rings like a bell, from its partials before it, just after it, and twice later.
+priv fn bell_like(before: Vec<Partial>, now: Vec<Partial>, soon: Vec<Partial>, late: Vec<Partial>) -> f32 {
+    let left: Vec<Partial> = []
+    let (all, held): (f32, f32) = (0.0, 0.0)
+    for p in now {
+        all += p.w
+        if p.f < 90.0 || p.f > 4000.0 { continue }
+        if level_near(before, p.f, 0.012) > p.db - 8.0 { continue }
+        let (m, e) = (level_near(soon, p.f, 0.0035), level_near(late, p.f, 0.0035))
+        // dies away, but slowly, and never swells
+        if m < p.db - 22.0 || m > p.db - 0.8 || e > m - 0.8 || e < p.db - 40.0 { continue }
+        held += p.w
+        left.push(p)
+    }
+    if left.len() < 4 || held < 0.35 * all { return 0.0 }
+    // whatever a few harmonic notes can account for is not a bell
+    let sum: f32 = 0.0
+    for p in left { sum += p.w }
+    let free = sum
+    for n in notes_in(left.view_of(), 4, 0.35) {
+        let own: f32 = 0.0
+        let many: u32 = 0
+        for p in left {
+            let r = p.f / hz(n.midi)
+            let k = std.f32.floor(r + 0.5)
+            if k >= 1.0 && k < 13.0 && std.f32.abs(17.31234 * std.f32.ln(r / k)) < 0.25 {
+                own += p.w
+                many += 1
+            }
+        }
+        if many >= 3 { free -= own }
+    }
+    held / all * std.num.clamp(free / sum, 0.0, 1.0)
+}
+
+/// The level of the strongest partial within a share `near` of a frequency, -100 when there is none.
+priv fn level_near(list: Vec<Partial>, f: f32, near: f32) -> f32 {
+    let level: f32 = -100.0
+    for q in list { if std.f32.abs(q.f / f - 1.0) < near { level = std.num.max(level, q.db) } }
+    level
+}
+
+/// Where there is a sub: step by step, is there more than 76 dB below 41 Hz? 40 Hz is only just heard at 51 dB; this is
+/// felt in the chest or lost on small speakers. It must also come near what lies in the octave above.
+priv fn deep_steps(s: Sound, d: Heard) -> Vec<bool> needs { std.tasks.Tasks } {
+    let h: view Nerve = d.nerve
+    let x = s.middle()
+    let f = Fourier.new(LONG_LOOK)
+    let all = [i for i in 0..h.steps]
+    std.tasks.par_map_dynamic(all.view_of(), 8, |i| {
+        // worth a look only when the lowest places stir
+        let low: f32 = 0.0
+        for k in 0..8u64 { low = std.num.max(low, h.level[i * PLACES + k]) }
+        if low < 70.0 { return false }
+        let mag = f.look(x.view_of(), i * 2400 + 1200)
+        let (deep, next): (f32, f32) = (0.0, 0.0)
+        for k in 5..14u64 { deep += mag[k] * mag[k] }
+        for k in 14..31u64 { next += mag[k] * mag[k] }
+        // the window spreads a tone over bins that add up to one and a half times its peak
+        let (a, b) = (db(deep / 1.5) + FULL_SCALE_DB, db(next / 1.5) + FULL_SCALE_DB)
+        a > 76.0 && a > b - 6.0
+    })
+}
+
+/// The sample at a time in seconds.
+priv fn sample(t: f32) -> u64 { (std.num.max(t, 0.0) * RATE).to_u64() }

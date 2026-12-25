@@ -1,0 +1,307 @@
+/// The tune: whether somebody could sing it, remember it, and want it to go on.
+namespace composer
+
+/// Width, steps, the top note, rhythm, sequences and leans.
+priv fn check_tune(mut s: Song, q: Study) {
+    if q.lyrical { check_width(mut s, q) }
+    check_steps(mut s, q)
+    check_top(mut s, q)
+    for k in 0..s.sections.len() { check_rhythm(mut s, q, k) }
+    check_sequences(mut s, q)
+    check_pickups(mut s, q)
+    check_leans(mut s, q)
+}
+
+/// Phrases wider than a voice.
+priv fn check_width(mut s: Song, q: Study) {
+    for f in q.phrases {
+        let (lo, hi, first): (i64, i64, Option<Ev>) = (200, 0, .None)
+        for e in q.tune {
+            if e.at >= f.from && e.at < f.to && !e.run {
+                lo = least(lo, e.midi)
+                hi = most(hi, e.midi)
+                if first.is_none() { first = .Some(e) }
+            }
+        }
+        if hi - lo <= 19 { continue }
+        if first is .Some(e) {
+            let span = "${note_name(lo)} to ${note_name(hi)}, ${hi - lo} half steps"
+            s.fault(
+                .Error, "M01 too wide", e,
+                "this phrase runs from $span: no voice could hold it, so nobody will hum it",
+                "keep a phrase inside a tenth, and save the reach for one note"
+            )
+        }
+    }
+}
+
+/// Steps and leaps, and what comes after a leap.
+priv fn check_steps(mut s: Song, q: Study) {
+    let t = q.tune
+    let (small, big, runs_on, moves): (i64, i64, i64, i64) = (0, 0, 0, 0)
+    let runaway: Option<Ev> = .None
+    for i in 1..t.len() {
+        if t[i].at - t[i - 1].end() > QUARTER || t[i].part != t[i - 1].part || t[i].run { continue }
+        let d = t[i].midi - t[i - 1].midi
+        if d == 0 { continue }
+        moves += 1
+        if size(d) <= 2 { small += 1 }
+        if size(d) >= 7 && i + 1 < t.len() && t[i + 1].at - t[i].end() <= QUARTER {
+            big += 1
+            let n = t[i + 1].midi - t[i].midi
+            if (n > 0) == (d > 0) && size(n) > 2 {
+                runs_on += 1
+                if runaway.is_none() { runaway = .Some(t[i + 1]) }
+            }
+        }
+        if q.lyrical && !t[i - 1].marks.lean && t[i].leans < 0 { check_leap(mut s, t, i) }
+    }
+    if moves >= 12 && q.lyrical {
+        let share = small * 100 / moves
+        if share < 50 {
+            s.fault_all(
+                .Warning, "M02 all leaps",
+                "only $share percent of the tune moves by step: it is an exercise in chords, not a song",
+                "join the leaps with steps; a good tune is half to nine tenths steps"
+            )
+        } else if share > 90 {
+            s.fault_all(
+                .Warning, "M02 all steps",
+                "$share percent of the tune moves by step: it walks and never reaches",
+                "give each phrase one leap that means something, up to its best note"
+            )
+        }
+    }
+    if big < 3 || runs_on * 4 <= big { return }
+    if runaway is .Some(e) {
+        s.fault(
+            .Warning, "M03 leap runs on", e,
+            "after a big leap the tune keeps going the same way $runs_on times out of $big: it reaches and never comes back",
+            "answer a reach with a step the other way"
+        )
+    }
+}
+
+/// A leap that is hard to sing. A tritone or a seventh is fine if it turns back at once.
+priv fn check_leap(mut s: Song, t: Vec<Ev>, i: u64) {
+    let d = t[i].midi - t[i - 1].midi
+    let what = match size(d) {
+        6 => "a tritone"
+        10 | 11 => "a seventh"
+        n if n > 12 => "a leap of $n half steps"
+        _ => return
+    }
+    if i + 1 < t.len() {
+        let n = t[i + 1].midi - t[i].midi
+        if size(n) <= 2 && (n > 0) != (d > 0) { return }
+    }
+    s.fault(
+        .Warning, "M13 hard to sing", t[i],
+        "$what from ${s.name_of(t[i - 1])} to ${s.name_of(t[i])}, and it does not turn back: a singer would miss it",
+        "follow it with a step the other way, or fill it with a note between"
+    )
+}
+
+/// The best note of the tune, and where it is spent.
+priv fn check_top(mut s: Song, q: Study) {
+    if q.secs() < 20.0 { return }
+    let top: i64 = 0
+    for e in q.tune { if !e.run { top = most(top, e.midi) } }
+    // the peak is the bar it falls in, with the bar before and the bar after
+    let c = s.sections[s.section_at(q.peak)].clone()
+    let bar = c.metre.bar()
+    let from = q.peak - wrap(q.peak - c.at, bar) - bar
+    let to = from + 3 * bar
+    let (early, near, peak_top, closest): (i64, bool, i64, Option<Ev>) = (0, false, 0, .None)
+    for e in q.tune {
+        if e.run { continue }
+        if e.at >= from && e.at < to { peak_top = most(peak_top, e.midi) }
+        if e.midi != top { continue }
+        if e.at < from { if s.weight(e.at) >= 2 { early += 1 } } else if e.at < to { near = true }
+        if closest is .Some(b) { if size(e.at - q.peak) >= size(b.at - q.peak) { continue } }
+        closest = .Some(e)
+    }
+    let .Some(e) = closest else { return }
+    if early > 2 && q.secs() < 180.0 {
+        let spent = "has already been heard $early times on strong beats before the peak"
+        s.fault(
+            .Warning, "M04 top note spent", e,
+            "the highest note of the tune, ${note_name(top)}, $spent: when it matters it will be old",
+            "turn earlier phrases back a step or two below it"
+        )
+    }
+    if !near {
+        let reach = if peak_top > 0 { note_name(peak_top) } else { "nothing" }
+        let peak = "the peak of the piece is at ${s.place(q.peak)}, where the tune only reaches $reach"
+        s.fault(
+            .Warning, "M05 top and peak apart", e,
+            "the top of the tune, ${note_name(top)}, is here, and $peak",
+            "bring the highest note to the peak, or say with `peak BAR:BEAT` where you mean the peak to be"
+        )
+    }
+}
+
+/// Rhythm, rests and long notes in the tune of one section.
+priv fn check_rhythm(mut s: Song, q: Study, k: u64) {
+    let c = s.sections[k].clone()
+    let bar = c.metre.bar()
+    let mine = [e.clone() for e in q.tune if e.sec == k && !e.run]
+    if mine.len() < 6 || c.bars < 4 { return }
+    let kinds: Vec<i64> = []
+    for e in mine { if !kinds.contains(e.long) { kinds.push(e.long) } }
+    if kinds.len() < 3 && q.lyrical && c.bars >= 6 && !s.has_style("hymn") {
+        let lengths = "${kinds.len()} length${if kinds.len() > 1 { "s" } else { "" }} of note"
+        s.fault(
+            .Warning, "M06 even notes", mine[0],
+            "the tune of `${c.name}` uses only $lengths: it ticks",
+            "lengthen the notes that matter and hurry the ones that lead to them"
+        )
+    }
+    if !s.has_style("dance") && !s.has_style("hymn") && !s.has_style("minimal") {
+        check_same_bars(mut s, c, mine)
+    }
+    // somebody has to breathe
+    let sung: i64 = 0
+    for e in mine { sung += e.long - (if e.breath { QUARTER / 4 } else { 0 }) }
+    if c.bars >= 16 && sung * 100 > 92 * c.bars * bar && !mine.any({ e => e.breath }) {
+        s.fault(
+            .Warning, "M11 nobody breathes", mine[0],
+            "the tune sounds for ${sung * 100 / (c.bars * bar)} percent of `${c.name}` with no breath anywhere",
+            "put a rest or a breath `,` at the end of each phrase"
+        )
+    }
+    if q.lyrical && c.bars >= 8 && !mine.any({ e => q.long(e) >= 1.4 }) {
+        let cost = "nobody can sing on one while the harmony moves under it"
+        s.fault(
+            .Hint, "M09 no long note", mine[0],
+            "no note of the tune in `${c.name}` lasts even a second and a half, so $cost",
+            "hold one note over a change of chord"
+        )
+    }
+}
+
+/// Three bars running with the same rhythm.
+priv fn check_same_bars(mut s: Song, c: Section, line: Vec<Ev>) {
+    let bar = c.metre.bar()
+    let (run, before): (i64, str) = (1, "")
+    for b in 0..c.bars {
+        let from = c.at + b * bar
+        let print = ""
+        for e in line { if e.at >= from && e.at < from + bar { print.push("${e.at - from}:${e.long} ") } }
+        run = if print == before && print.len() > 7 { run + 1 } else { 1 }
+        if run > 2 {
+            s.fault_at(
+                .Warning, "M07 same rhythm", from,
+                "the tune has the same rhythm three bars running: by the third the ear has filed it away",
+                "keep two alike and break the third: hold a note, start late, or run through the bar line"
+            )
+            return
+        }
+        before = print
+    }
+}
+
+/// The same step of a sequence once too often.
+priv fn check_sequences(mut s: Song, q: Study) {
+    let ids: Vec<i64> = []
+    for e in q.tune { if e.statement >= 0 && !ids.contains(e.statement) { ids.push(e.statement) } }
+    let (run, first_before, by_before, shape_before): (i64, i64, i64, str) = (1, 0, 0, "")
+    for id in ids {
+        let mine = [e.clone() for e in q.tune if e.statement == id]
+        let shape = ""
+        for i in 1..mine.len() {
+            shape.push("${mine[i].pitch.step - mine[i - 1].pitch.step}/${mine[i].at - mine[i - 1].at} ")
+        }
+        let by = mine[0].pitch.step - first_before
+        if shape == shape_before && by != 0 && mine.len() > 2 && (run == 1 || by == by_before) {
+            run += 1
+            by_before = by
+            if run == 3 {
+                s.fault(
+                    .Warning, "M08 third time the same", mine[0],
+                    "the figure climbs its stairs a third time with nothing changed: twice sets a path, the third must leave it",
+                    "break the third off early, stretch it, or send it somewhere else: call+2[1..3]"
+                )
+            }
+        } else {
+            run = 1
+        }
+        shape_before = shape
+        first_before = mine[0].pitch.step
+    }
+}
+
+/// Where phrases begin: on the first beat, after a pickup, or late.
+priv fn check_pickups(mut s: Song, q: Study) {
+    if !q.lyrical || s.has_style("hymn") { return }
+    let (on, n): (i64, i64) = (0, 0)
+    for f in q.phrases {
+        let early = f.from - s.sections[f.sec].metre.bar() / 2
+        for e in q.tune {
+            if e.at < early || e.at >= f.to || (e.at < f.from && !q.gap_before(e)) { continue }
+            n += 1
+            if s.weight(e.at) == 3 { on += 1 }
+            break
+        }
+    }
+    if n >= 4 && on == n {
+        s.fault_all(
+            .Warning, "M10 all on one",
+            "all $n phrases of the tune begin on the first beat, like a reading lesson",
+            "start some before the bar with a pickup, some after it with a rest"
+        )
+    }
+}
+
+/// Whether there is a rest before a note of the tune.
+priv fn Study.gap_before(q: Study, e: Ev) -> bool {
+    let end: i64 = q.from - QUARTER
+    for t in q.tune {
+        if t.at < e.at { end = most(end, if t.breath { t.end() - QUARTER / 4 } else { t.end() }) }
+    }
+    e.at - end >= QUARTER / 4
+}
+
+/// How much the tune leans, which is where tears live.
+priv fn check_leans(mut s: Song, q: Study) {
+    if !q.lyrical || s.has_style("hymn") { return }
+    let (leans, inside, strong, bars): (i64, i64, i64, i64) = (0, 0, 0, 0)
+    for p in 0..s.parts.len() {
+        let line = s.voice_line(p, 0)
+        for i in 0..line.len() {
+            let e = line[i]
+            if !s.leads(p, e.sec) || e.run { continue }
+            let how = s.stands(line, i)
+            if e.leans >= 0 || how == .Lean { leans += 1 }
+            if s.weight(e.at) >= 2 {
+                strong += 1
+                if how == .Chord && e.leans < 0 { inside += 1 }
+            }
+        }
+    }
+    for c in s.sections { if c.lead.len() > 0 { bars += c.bars } }
+    if bars >= 8 && leans * 8 < bars * 2 - 7 {
+        let count = "$leans time${if leans == 1 { "" } else { "s" }} in $bars bars"
+        s.fault_all(
+            .Warning, "H01 too few leans",
+            "the tune leans $count: it always agrees with its chords, so there is nothing to give way",
+            "on two strong beats in every eight bars, put the note a step above or below the chord tone, mark it ~ and let it fall in: (2q~ 1q)"
+        )
+    }
+    if strong < 16 { return }
+    let share = inside * 100 / strong
+    if inside * 100 > 92 * strong {
+        s.fault_all(
+            .Warning, "H02 always agrees",
+            "$share percent of the tune's strong beats are chord notes",
+            "let a few arrive a step off and resolve"
+        )
+    }
+    if inside * 100 < 45 * strong {
+        s.fault_all(
+            .Warning, "H03 never agrees",
+            "only $share percent of the tune's strong beats belong to the chord: when every note leans, none does",
+            "let most strong beats rest on chord notes"
+        )
+    }
+}

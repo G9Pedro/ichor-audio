@@ -1,0 +1,179 @@
+/// From a spectrum to its clear peaks, and from those to notes, pitch classes and how much they grate.
+namespace ear
+
+/// One clear peak of a spectrum: its frequency, its weight to an ear, and its level in dB SPL.
+@derive(Copy)
+priv struct Partial { priv f: f32, priv w: f32, priv db: f32 }
+
+/// The clear peaks of a spectrum of `n` points, strongest first, weighed by how loud they are to an ear: `places` is what
+/// the ear adds at every place, in decibels. At most `keep` of them are given back.
+priv fn partials(mag: [f32], n: u64, places: [f32], keep: u64) -> Vec<Partial> {
+    let out: Vec<Partial> = []
+    let bin = RATE / n.to_f32()
+    let top = std.num.min((8000.0 / bin).to_u64(), mag.len() - 14)
+    // a running average, to tell a peak from the slope of noise it sits on
+    let run: Vec<f32> = [0.0]
+    let s: f32 = 0.0
+    for i in 0..(top + 14) {
+        s += mag[i]
+        run.push(s)
+    }
+    let best: f32 = 0.0
+    for i in 5..top {
+        let m = mag[i]
+        if m <= mag[i - 1] || m < mag[i + 1] || m <= mag[i - 2] || m < mag[i + 2] { continue }
+        let a = if i > 12 { i - 12 } else { 0 }
+        let around = (run[i + 13] - run[a] - (run[i + 3] - run[i - 2])) / (i + 13 - a - 5).to_f32()
+        if m < around * 2.2 { continue }
+        let (x, y, z) = (
+            std.f32.ln(mag[i - 1] + 0.000000001), std.f32.ln(m + 0.000000001),
+            std.f32.ln(mag[i + 1] + 0.000000001)
+        )
+        let d = crest(x, y, z)
+        let f = (i.to_f32() + d) * bin
+        if f < 30.0 { continue }
+        let p = place_of(f)
+        let k = std.num.min(p.to_u64(), PLACES - 2)
+        let heard = 8.6858896 * (y - 0.25 * (x - z) * d) + FULL_SCALE_DB
+            + mix(places[k], places[k + 1], p - k.to_f32())
+        if heard < 12.0 { continue }
+        best = std.num.max(best, heard)
+        out.push(Partial { f, w: std.f32.exp(heard * 0.0690776), db: heard })
+    }
+    out.sort_by(|a, b| order(b.w, a.w))
+    let kept = [p for p in out if p.db > best - 42.0]
+    kept.truncate(keep)
+    kept
+}
+
+/// Pitch candidates run from about 38 Hz to 2.1 kHz, five to a semitone.
+priv const LADDER: u64 = 350
+priv const LADDER_LOW: f32 = 27.0
+
+/// How strongly every candidate is heard: the sum of the partials that would be its harmonics.
+priv fn ladder(parts: [Partial]) -> Vec<f32> {
+    let s: Vec<f32> = Vec.filled(LADDER, 0.0)
+    for p in parts {
+        if p.w <= 0.0 { continue }
+        let g: f32 = 1.0
+        for h in 1..11u32 {
+            let at = (midi_of(p.f / h.to_f32()) - LADDER_LOW) * 5.0
+            if at < 0.0 { break }
+            let c = (at + 0.5).to_u64()
+            for k in (if c > 2 { c - 2 } else { 0 })..std.num.min(c + 3, LADDER) {
+                let off = (k.to_f32() - at) / 2.5
+                if off > -1.0 && off < 1.0 {
+                    let v = std.f32.cos(off * PI * 0.5)
+                    s[k] += p.w * g * v * v
+                }
+            }
+            g *= 0.82
+        }
+    }
+    s
+}
+
+/// The harmonics of one note among the partials: how strong each is, and which partial it is. Harmonic 0 is not used.
+priv struct Harmonics { priv weight: Vec<f32>, priv who: Vec<Option<u64>> }
+
+/// Finds the partials that are the first sixteen harmonics of `f`.
+priv fn harmonics_of(parts: Vec<Partial>, f: f32) -> Harmonics {
+    let out = Harmonics { weight: Vec.filled(17, 0.0), who: Vec.filled(17, .None) }
+    for i in 0..parts.len() {
+        let p = parts[i]
+        let h = std.f32.floor(p.f / f + 0.5)
+        if h < 1.0 || h > 16.0 || p.w <= 0.0 { continue }
+        if std.f32.abs(17.31234 * std.f32.ln(p.f / (h * f))) > 0.45 { continue }
+        let j = h.to_u64()
+        if p.w > out.weight[j] {
+            out.weight[j] = p.w
+            out.who[j] = .Some(i)
+        }
+    }
+    out
+}
+
+/// The notes in a list of partials, strongest first, down to a share `least` of the first. Each one found is taken out
+/// before looking for the next.
+priv fn notes_in(parts: [Partial], most: u64, least: f32) -> Vec<Pitch> {
+    let left = [p for p in parts]
+    let out: Vec<Pitch> = []
+    let first: f32 = 0.0
+    while out.len() < most {
+        let s = ladder(left.view_of())
+        let k = highest(s)
+        let v = s[k]
+        if first == 0.0 { first = v }
+        if v <= 0.0 || v < first * least { break }
+        let h = harmonics_of(left, hz(LADDER_LOW + k.to_f32() * 0.2))
+        // the lower harmonics say exactly where the note is
+        let (sum, middle): (f32, f32) = (0.0, 0.0)
+        for j in 1..9u64 {
+            if h.who[j] is .Some(i) {
+                let g = h.weight[j] / j.to_f32()
+                sum += g
+                middle += g * (midi_of(left[i].f / j.to_f32()))
+            }
+        }
+        if sum <= 0.0 { break }
+        // two partials at least, one of them near the bottom, unless it is a lone pure tone
+        let real = h.weight[1] > 0.0 || (h.weight[2] > 0.0 && h.weight[3] > 0.0)
+        if real { out.push(Pitch { midi: middle / sum, strength: v }) }
+        // take out no more of each partial than its neighbours suggest belongs to this note
+        for j in 1..17u64 {
+            let .Some(i) = h.who[j] else { continue }
+            let w = h.weight[j]
+            let below = if j > 1 { h.weight[j - 1] } else { w }
+            let above = if j < 16 { h.weight[j + 1] } else { 0.0 }
+            let own = std.num.max((below + w + above) / 3.0, w * 0.35)
+            left[i].w = if real { std.num.max(w - own * 1.15, 0.0) } else { 0.0 }
+        }
+    }
+    out
+}
+
+/// How much a set of partials grates, 0 for none: the sum over pairs of the Plomp and Levelt curve.
+priv fn grating(parts: [Partial]) -> f32 {
+    let (s, whole): (f32, f32) = (0.0, 0.0)
+    let n = std.num.min(parts.len(), 30)
+    for i in 0..n {
+        whole += parts[i].w * parts[i].w
+        for j in (i + 1)..n {
+            let (lo, hi) = if parts[i].f < parts[j].f {
+                (parts[i].f, parts[j].f)
+            } else {
+                (parts[j].f, parts[i].f)
+            }
+            let x = 0.24 / (0.0207 * lo + 18.96) * (hi - lo)
+            if x > 1.6 { continue }
+            s += parts[i].w * parts[j].w * (std.f32.exp(-3.5 * x) - std.f32.exp(-5.75 * x)) * 5.5
+        }
+    }
+    if whole <= 0.0 { 0.0 } else { s / whole }
+}
+
+/// The twelve pitch classes in a list of partials, C first. `off` is how far the players' A lies from 440, in semitones.
+priv fn chroma_of(parts: [Partial], off: f32) -> Vec<f32> {
+    let c: Vec<f32> = Vec.filled(12, 0.0)
+    for p in parts {
+        if p.f < 50.0 || p.f > 5000.0 { continue }
+        let g: f32 = 1.0
+        for h in 1..6u32 {
+            let m = midi_of(p.f / h.to_f32()) - off
+            if m < 24.0 { break }
+            let near = std.f32.floor(m + 0.5)
+            let d = (m - near) / 0.5
+            let v = std.f32.cos(d * PI * 0.5)
+            c[near.to_u64() % 12] += p.w * g * v * v
+            g *= 0.5
+        }
+    }
+    c
+}
+
+/// The same amounts, adding up to 1.
+priv fn scaled(c: [f32]) -> Vec<f32> {
+    let s: f32 = 0.0
+    for v in c { s += v }
+    [if s > 0.0 { v / s } else { 0.0f32 } for v in c]
+}

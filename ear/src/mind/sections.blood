@@ -1,0 +1,101 @@
+/// The parts of a piece: a new one begins where the before and the after are each like themselves and not like each other.
+namespace ear
+
+/// A part of the piece that hangs together.
+@derive(Copy)
+pub struct Section {
+    /// Where it begins and ends, in seconds.
+    pub from: f32
+    pub to: f32
+    /// Its average loudness in sones, its key, its tempo, and how clear its pulse is.
+    pub sone: f32
+    pub key: Key
+    pub tempo: f32
+    pub clear: f32
+    /// Its average sharpness in acum and roughness in asper.
+    pub sharp: f32
+    pub rough: f32
+}
+
+/// How many half seconds to each side are compared.
+priv const REACH: u64 = 6
+
+/// How unlike two moments are, both given in half seconds.
+priv fn half_gap(memory: Memory, i: u64, j: u64) -> f32 {
+    let (u, v) = far(memory.moments[i * 2], memory.moments[j * 2])
+    0.65 * u / memory.usual_look + 0.35 * v / memory.usual_notes
+}
+
+/// How much newer the after is than the before, every half second.
+priv fn novelty_of(memory: Memory) -> Vec<f32> {
+    let half = memory.moments.len() / 2
+    let out: Vec<f32> = []
+    for i in 0..half {
+        let (within, across, a, b): (f32, f32, f32, f32) = (0.0, 0.0, 0.0, 0.0)
+        for x in 1..(REACH + 1) {
+            for y in 1..(REACH + 1) {
+                let g = std.f32.exp(-((x * x + y * y).to_f32()) / 30.0)
+                // two before, two after, and one of each, half a second apart
+                if i >= x && i >= y && x != y {
+                    within += g * half_gap(memory, i - x, i - y)
+                    a += g
+                }
+                if i + x <= half && i + y <= half && x != y {
+                    within += g * half_gap(memory, i + x - 1, i + y - 1)
+                    a += g
+                }
+                if i >= x && i + y <= half {
+                    across += g * half_gap(memory, i - x, i + y - 1)
+                    b += g
+                }
+            }
+        }
+        out.push(if a > 0.0 && b > 0.0 { std.num.max(across / b - within / a, 0.0) } else { 0.0 })
+    }
+    out
+}
+
+/// Where the parts begin and end, in seconds, from the start of the piece to its end.
+priv fn cuts_of(m: Mind, novelty: Vec<f32>, steps: u64) -> Vec<f32> {
+    let end = steps.to_f32() / PACE
+    let cuts: Vec<f32> = [0.0]
+    for i in 3..novelty.len().saturating_sub(3) {
+        if novelty[i] < 0.30 || novelty[i] < peak(novelty.view_of(), i.saturating_sub(5), i + 6) {
+            continue
+        }
+        // the exact place: the biggest change of loudness and tone within half a second
+        let (at, most): (u64, f32) = (i * 10, 0.0)
+        for j in (i * 10 - 10)..std.num.min(i * 10 + 11, steps - 4) {
+            let d: f32 = 0.0
+            for q in 0..BANDS {
+                let e = std.f32.sqrt(m.bands[j + 2][q]) - std.f32.sqrt(m.bands[j - 2][q])
+                d += e * e
+            }
+            if d > most {
+                most = d
+                at = j
+            }
+        }
+        let second = at.to_f32() / PACE
+        if second - cuts[cuts.len() - 1] >= 2.0 && end - second >= 1.5 { cuts.push(second) }
+    }
+    cuts.push(end)
+    cuts
+}
+
+/// Writes down where the parts are and what each is like.
+priv fn read_sections(mut m: Mind, h: Nerve, p: Pulse, run: Sums, memory: Memory) {
+    let n = h.steps
+    let novelty = novelty_of(memory)
+    for i in 0..n { m.novelty.push(novelty[std.num.min(i / 10, novelty.len() - 1)]) }
+    let cuts = cuts_of(m, novelty, n)
+    for i in 1..cuts.len() {
+        let (a, b) = ((cuts[i - 1] * PACE).to_u64(), std.num.min((cuts[i] * PACE).to_u64(), n))
+        m.sections.push(Section {
+            from: cuts[i - 1], to: cuts[i], sone: over(h.sone.view_of(), a, b),
+            key: Key.of(stretch(run, a, b).view_of()), tempo: rank(p.tempo[a..b], 0.5),
+            clear: over(p.clear.view_of(), a, b), sharp: over(h.sharp.view_of(), a, b),
+            rough: over(h.rough.view_of(), a, b)
+        })
+    }
+}

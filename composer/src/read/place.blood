@@ -1,0 +1,213 @@
+/// Puts lines of music into the score, bar by bar, and checks that every bar is full.
+namespace composer
+
+/// A part on its way through a section.
+priv struct Line {
+    priv part: u64
+    priv sec: u64
+    /// Whether it goes on by itself from the section before.
+    priv carried: bool
+    /// Notes for `&1 &2 &3`, one row to each chord of the section.
+    priv voicing: Vec<Vec<i64>>
+    /// Whether it starts before its first bar line.
+    priv pickup: bool
+    /// Where the next word goes, and where this bar began.
+    priv at: i64
+    priv bar_at: i64
+    /// What has been written in this bar.
+    priv mine: Vec<Atom> = []
+    /// Whether a cell runs on over the bar line, which it may.
+    priv crossing: bool = false
+}
+
+/// The line and column of the last word, or the section's own line if there is none.
+priv fn end_of(atoms: Vec<Atom>, c: Section) -> (i64, i64) {
+    if atoms.len() == 0 { return (c.line, 1) }
+    (atoms[atoms.len() - 1].line, atoms[atoms.len() - 1].col)
+}
+
+/// Puts a line of atoms into the score. `from` is the bar it starts at, or 0 for the start of the section.
+priv fn place(mut b: Builder, p: u64, n: u64, atoms: Vec<Atom>, from: i64, carried: bool) {
+    let c = b.song.sections[n].clone()
+    let bar = c.metre.bar()
+    let end = c.at + c.bars * bar
+    let start = c.at + (if from > 1 { from - 1 } else { 0 }) * bar
+    let at = start - pickup_of(atoms, bar)
+    if at < start || from > 0 {
+        let to = if from > 0 { least(end, start + length_of(atoms, bar, end - start)) } else { start }
+        let (line, col) = if atoms.len() > 0 { (atoms[0].line, atoms[0].col) } else { (c.line, 1i64) }
+        clear(mut b, p, at, to, from > 0, line, col)
+    }
+    let voices = most(highest_voice(atoms), highest_voice(b.memory[p].tail))
+    let voicing = if voices > 0 { voice_chords(mut b, p, n, voices) } else { [] }
+    let l = Line { part: p, sec: n, carried, voicing, pickup: at < start, at, bar_at: start }
+    let kept = false
+    for a in atoms {
+        match a.what {
+            .Bar => close_bar(mut b, mut l, a.line, a.col, false)
+            .Keep => {
+                kept = true
+                if b.memory[p].tail.len() == 0 {
+                    b.song.wrong(
+                        a.line, a.col, c.name, "`...` has no bar to keep going",
+                        "write one full bar before it"
+                    )
+                } else {
+                    while l.at < end { play_tail(mut b, mut l) }
+                    l.bar_at = l.at
+                }
+            }
+            .Again => {
+                if b.memory[p].tail.len() == 0 {
+                    b.song.wrong(
+                        a.line, a.col, c.name, "% has no bar to repeat",
+                        "write one full bar before it"
+                    )
+                } else {
+                    for _ in 0..a.value.to_i64() { play_tail(mut b, mut l) }
+                    l.bar_at = l.at
+                }
+            }
+            .Rest if a.long < 0 => {
+                if l.at != l.bar_at {
+                    b.song.wrong(
+                        a.line, a.col, c.name,
+                        "R rests for whole bars, and this bar has already begun",
+                        "use rq, rh and so on inside a bar"
+                    )
+                }
+                l.at = l.bar_at + bar * a.value.to_i64()
+                l.bar_at = l.at
+                b.memory[p].joined = false
+                b.memory[p].tail = []
+            }
+            _ => {
+                if a.long > 0 || a.what == .Rest { l.mine.push(a.clone()) }
+                lay(mut b, mut l, a)
+                if a.cell >= 0 && a.what != .Rest && l.at > l.bar_at + bar { l.crossing = true }
+            }
+        }
+    }
+    let (line, col) = end_of(atoms, c)
+    close_bar(mut b, mut l, line, col, true)
+    let name = b.song.parts[p].name.clone()
+    if l.at < end && !kept && from == 0 {
+        let left = floor_div(end - l.at, bar)
+        b.song.wrong(
+            line, 1, c.name,
+            "`$name` stops after ${c.bars - left} of ${c.bars} bars",
+            "write R*$left to rest, or ... to keep the last bar going"
+        )
+    }
+    if l.at > end {
+        let (has, room) = (floor_div(l.at - start + bar - 1, bar), floor_div(end - start, bar))
+        b.song.wrong(
+            line, 1, c.name,
+            "`$name` has $has bars and there is room for $room",
+            "take some away, or make the section longer"
+        )
+    }
+}
+
+/// How long the notes before the first bar line last, if they are shorter than a bar. Those are a pickup.
+priv fn pickup_of(atoms: Vec<Atom>, bar: i64) -> i64 {
+    let lead: i64 = 0
+    for a in atoms {
+        if a.what == .Bar { return if lead < bar { lead } else { 0 } }
+        if a.long < 0 || a.what == .Again || a.what == .Keep { return 0 }
+        lead += a.long
+    }
+    0
+}
+
+/// The highest `&` voice anybody asks for, or 0.
+priv fn highest_voice(atoms: Vec<Atom>) -> i64 {
+    let top: i64 = 0
+    for a in atoms {
+        for t in a.tones { if t is .Voice { which, .. } { top = most(top, which) } }
+    }
+    top
+}
+
+/// Plays the last full bar once more.
+priv fn play_tail(mut b: Builder, mut l: Line) {
+    let tail = b.memory[l.part].tail.clone()
+    for a in tail { lay(mut b, mut l, a) }
+}
+
+/// Checks the bar that ends here and starts the next one. `last` says that the line is over.
+priv fn close_bar(mut b: Builder, mut l: Line, line: i64, col: i64, last: bool) {
+    let c = b.song.sections[l.sec].clone()
+    let bar = c.metre.bar()
+    let got = l.at - l.bar_at
+    if got == 0 {
+        if l.pickup { l.mine = [] }
+        return
+    }
+    if got < 0 || (last && l.mine.len() == 0) { return }
+    if got == bar || (got % bar == 0 && l.crossing) {
+        if l.mine.len() > 0 {
+            b.memory[l.part].tail = l.mine.clone()
+            b.memory[l.part].tail_long = got
+        }
+        l.bar_at = l.at
+    } else {
+        let k = floor_div(l.bar_at - c.at, bar) + 1
+        let part = b.song.parts[l.part].name.clone()
+        let metre = "${c.metre.top}/${c.metre.under}"
+        let over = got - bar
+        let left = long_word(size(over))
+        b.song.wrong(
+            line, col, "${c.name} bar $k",
+            "bar $k of `$part` holds ${quarters(got)}, but a $metre bar holds ${quarters(bar)}",
+            if over > 0 {
+                "take away $left, or move the bar line"
+            } else {
+                "add $left: hold the last note with _$left or rest with r$left"
+            }
+        )
+        l.bar_at += bar * most(1, floor_div(got + bar - 1, bar))
+        l.at = l.bar_at
+    }
+    l.mine = []
+    l.crossing = false
+}
+
+/// Roughly how long a line of atoms will last.
+priv fn length_of(atoms: Vec<Atom>, bar: i64, room: i64) -> i64 {
+    let (t, first): (i64, bool) = (0, true)
+    for a in atoms {
+        match a.what {
+            .Bar => {
+                // what stands before the first bar line is a pickup and takes no room
+                if first && t < bar { t = 0 }
+                first = false
+            }
+            .Keep => return room
+            .Again => { t += bar * a.value.to_i64() }
+            _ => { t += if a.long < 0 { bar * a.value.to_i64() } else { a.long } }
+        }
+    }
+    t
+}
+
+/// Makes room for a pickup, or for a line written over a copied one, which is what `over` says.
+priv fn clear(mut b: Builder, p: u64, from: i64, to: i64, over: bool, line: i64, col: i64) {
+    let hit: Option<i64> = .None
+    for e in mut b.song.notes {
+        if e.part != p || e.dead { continue }
+        if e.at >= from && e.at < to {
+            if over { e.dead = true } else { hit = .Some(e.at) }
+        } else if e.at < from && e.end() > from {
+            e.long = from - e.at
+        }
+    }
+    if over { b.memory[p].swells = [w for w in b.memory[p].swells if w.at < from || w.at >= to] }
+    if hit is .Some(at) {
+        b.song.wrong(
+            line, col, b.song.place(at),
+            "this pickup lands on notes `${b.song.parts[p].name}` is already playing",
+            "end the bar before it with a rest as long as the pickup"
+        )
+    }
+}

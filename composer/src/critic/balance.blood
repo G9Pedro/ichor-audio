@@ -1,0 +1,278 @@
+/// Balance and colour: whether the tune can be heard, how much goes on at once, and who is in the room.
+namespace composer
+
+/// How much of the sound one group makes. Loudness 0 to 1 is taken as forty decibels.
+priv fn Song.power(s: Song, x: Sound, stack: i64) -> f64 {
+    let t = s.tools[x.tool].clone()
+    let weigh = t.soft + (t.loud - t.soft) * within((x.loud - 0.2) / 0.6, 0.0, 1.0)
+    let players = if t.single() || t.family == .Strings { x.seats.to_f64() / stack.to_f64() } else { 1.0 }
+    weigh * players * std.f64.pow(10.0, 4.0 * (x.loud + x.fades) * 0.5)
+}
+
+/// Whether the tune can be heard, and who is in the room.
+priv fn check_balance(mut s: Song, q: Study) {
+    for k in 0..s.sections.len() { check_buried(mut s, q, k) }
+    for k in 0..s.sections.len() { check_horns(mut s, k) }
+    check_strands(mut s)
+    check_colours(mut s, q)
+}
+
+/// The tune against everybody in its own octave.
+priv fn check_buried(mut s: Song, q: Study, k: u64) {
+    let (all, buried, worst, worst_by, first): (f64, f64, f64, u64, Option<Ev>) = (0.0, 0.0, 0.0, 0, .None)
+    for t in q.tune {
+        if t.sec != k || t.run { continue }
+        let (mine, other, who) = s.cover(q, t)
+        all += q.long(t)
+        if other > mine * 1.3 {
+            buried += q.long(t)
+            if first.is_none() { first = .Some(t) }
+            if other / mine > worst {
+                worst = other / mine
+                worst_by = who
+            }
+        }
+    }
+    if all <= 1.5 || buried <= all * 0.35 { return }
+    if first is .Some(e) {
+        let db = 4.343 * std.f64.ln(worst)
+        let who = s.parts[worst_by].name.clone()
+        let share = "${fixed(buried / all * 100.0, 0)} percent of `${s.sections[k].name}`"
+        let cover = "mostly `$who`, by up to ${fixed(db, 0)} dB"
+        s.fault(
+            if buried > all * 0.6 && db > 4.0 { .Error } else { .Warning },
+            "I04 buried tune", e,
+            "for $share the tune is covered by players in its own register, $cover: it will not be heard",
+            "move `$who` an octave away, one or two dynamics softer, or give the tune a doubling"
+        )
+    }
+}
+
+/// The power of one note of the tune, the power of what covers it, and the part that covers it most.
+priv fn Song.cover(s: Song, q: Study, t: Ev) -> (f64, f64, u64) {
+    let (mine, lo, hi): (f64, i64, i64) = (0.0, 200, 0)
+    for x in q.sounds {
+        if x.part == t.part && x.at == t.at {
+            mine += s.power(x, 1)
+            lo = least(lo, x.midi)
+            hi = most(hi, x.midi)
+        }
+    }
+    let (other, top, who): (f64, f64, u64) = (0.0, 0.0, 0)
+    for x in q.sounds {
+        if x.at >= t.end() { break }
+        if x.end <= t.at || x.part == t.part || x.role == .Drum || s.leads(x.part, t.sec) { continue }
+        let share = (least(x.end, t.end()) - most(x.at, t.at)).to_f64() / t.long.to_f64()
+        // what lies just under or over a voice covers it; an octave away it does not
+        let near = least(size(x.midi - lo), size(x.midi - hi))
+        if near == 0 && x.at == t.at { continue }
+        if near <= 5 && share > 0.2 {
+            let p = s.power(x, s.notes[x.ev].stack) * share
+            other += p
+            if p > top {
+                top = p
+                who = x.part
+            }
+        }
+    }
+    (mine, other, who)
+}
+
+/// Brass against brass: loud, a horn needs a friend.
+priv fn check_horns(mut s: Song, k: u64) {
+    for e in s.notes {
+        if e.sec != k || e.loud < 0.65 { continue }
+        let d = s.parts[e.part].desks[0]
+        if s.tools[d.tool].name != "horn" { continue }
+        for f in s.notes {
+            if f.at != e.at { continue }
+            let g = s.parts[f.part].desks[0]
+            let n = s.tools[g.tool].name.clone()
+            if (n == "trumpet" || n == "trombone")
+                && f.loud >= e.loud - 0.1
+                && d.seats * f.stack < 2 * g.seats * e.stack
+                && size(f.midi - e.midi) < 13
+            {
+                let horns = plain(d.seats.to_f64() / e.stack.to_f64())
+                let others = plain(g.seats.to_f64() / f.stack.to_f64())
+                let count = "each horn note has only $horns players against $others"
+                s.fault(
+                    .Warning, "I05 weak horns", e,
+                    "loud, one trumpet or trombone covers two horns, and here $count",
+                    "two horns to every note, or mark the ${n}s one dynamic softer"
+                )
+                return
+            }
+        }
+    }
+}
+
+/// How many things ask for attention in each bar.
+priv fn check_strands(mut s: Song) {
+    let run: i64 = 0
+    for c in s.sections.clone() {
+        for b in 0..c.bars {
+            let from = c.at + b * c.metre.bar()
+            let n = s.strands(from, c.metre.bar())
+            run = if n > 3.6 { run + 1 } else { 0 }
+            if run >= 2 || n > 5.0 {
+                s.fault_at(
+                    if n > 5.0 { .Error } else { .Warning }, "D06 too many strands", from,
+                    "about ${plain(n)} things move at once here, each in its own rhythm; a listener can follow three",
+                    "let two of them share a rhythm, hold one still, or let one stop until the next phrase"
+                )
+                return
+            }
+        }
+    }
+}
+
+/// The different rhythms in one bar. Everything that only holds counts as half a strand, and so do the drums.
+priv fn Song.strands(s: Song, from: i64, bar: i64) -> f64 {
+    let prints: Vec<str> = []
+    let (still, drums): (bool, bool) = (false, false)
+    for p in 0..s.parts.len() {
+        let w = ""
+        let (any, slow): (bool, bool) = (false, true)
+        for e in s.notes {
+            if e.part != p || e.end() <= from || e.at >= from + bar { continue }
+            any = true
+            if e.at >= from && !e.run { w.push("${e.at - from} ") }
+            if e.long * 2 < bar { slow = false }
+        }
+        if !any { continue }
+        if s.parts[p].role == .Drum {
+            drums = true
+        } else if slow {
+            still = true
+        } else if !prints.any({ x => x == w || within_print(w, x) || within_print(x, w) }) {
+            // one rhythm inside another is the same thought
+            prints.push(w)
+        }
+    }
+    prints.len().to_f64() + (if still { 0.5 } else { 0.0 }) + (if drums { 0.5 } else { 0.0 })
+}
+
+/// Whether every start in one bar's rhythm is also in the other's.
+priv fn within_print(a: str, b: str) -> bool {
+    if a == "" || b == "" { return false }
+    let all = b.split(" ")
+    for x in a.split(" ") { if x != "" && !all.contains(x) { return false } }
+    true
+}
+
+/// Families and doublings over the whole piece.
+priv fn check_colours(mut s: Song, q: Study) {
+    if q.secs() < 20.0 { return }
+    let beats = every_beat(s)
+    let count = beats.len().to_f64()
+    let (full, entered) = s.families(q, beats)
+    let (thick, solo, sung) = s.doublings(q, beats)
+    if full > count * 0.3 {
+        s.fault_all(
+            .Warning, "I09 always full",
+            "every family plays at once for ${fixed(full / count * 100.0, 0)} percent of the piece: full is only full next to empty",
+            "send one family home for a section, and let it come back when it matters"
+        )
+    }
+    if thick > count * 0.25 {
+        let share = "${fixed(thick / count * 100.0, 0)} percent of the piece"
+        s.fault_all(
+            .Warning, "I06 grey tune",
+            "the tune is doubled by three or more kinds of instrument for $share: mixed that much, colours go grey",
+            "one or two colours on the tune; save the full mix for the peak"
+        )
+    }
+    if q.secs() > 60.0 && solo == 0.0 && sung > 0.0 {
+        s.fault_all(
+            .Hint, "I07 no solo",
+            "nobody ever plays the tune alone: one voice is closer than forty",
+            "give one phrase to a single player"
+        )
+    }
+    if q.secs() > 90.0 && entered.len() >= 4 && !entered.any({ t => t > (q.from + q.to) / 2 }) {
+        s.fault_all(
+            .Hint, "I08 nobody saved",
+            "every family has been heard before half time, so no new colour is left to open the door",
+            "hold one family back until the second half"
+        )
+    }
+}
+
+/// Every beat of the piece, and how long each one is.
+priv fn every_beat(s: Song) -> Vec<(i64, i64)> {
+    let out: Vec<(i64, i64)> = []
+    for c in s.sections {
+        let t = c.at
+        while t < c.at + c.bars * c.metre.bar() {
+            out.push((t, c.metre.beat()))
+            t += c.metre.beat()
+        }
+    }
+    out
+}
+
+/// How many beats have every family playing, when there are three or more, and when each family first comes in.
+priv fn Song.families(s: Song, q: Study, beats: Vec<(i64, i64)>) -> (f64, Vec<i64>) {
+    let kinds: Vec<Family> = []
+    for p in s.parts {
+        for d in p.desks {
+            let f = s.tools[d.tool].family
+            if !kinds.contains(f) { kinds.push(f) }
+        }
+    }
+    let full: f64 = 0.0
+    let entered: Vec<i64> = Vec.filled(kinds.len(), -1)
+    for (t, beat) in beats {
+        let n: u64 = 0
+        for k in 0..kinds.len() {
+            let on = false
+            for x in q.sounds {
+                if x.at > t { break }
+                if x.end > t && s.tools[x.tool].family == kinds[k] { on = true }
+            }
+            if kinds[k] == .Drums {
+                for e in s.notes {
+                    if e.at > t { break }
+                    if e.hit > 0 && e.at + beat > t { on = true }
+                }
+            }
+            if on {
+                n += 1
+                if entered[k] < 0 { entered[k] = t }
+            }
+        }
+        if n == kinds.len() && kinds.len() >= 3 { full += 1.0 }
+    }
+    (full, entered)
+}
+
+/// In how many beats the tune has three or more colours, how many belong to one player, and how many it sounds in.
+priv fn Song.doublings(s: Song, q: Study, beats: Vec<(i64, i64)>) -> (f64, f64, f64) {
+    let (thick, solo, sung): (f64, f64, f64) = (0.0, 0.0, 0.0)
+    for (t, _) in beats {
+        for e in q.tune {
+            if e.at > t || e.end() <= t { continue }
+            sung += 1.0
+            let names: Vec<u64> = []
+            for x in q.sounds {
+                if x.at == e.at
+                    && wrap(x.midi - e.midi, 12) == 0
+                    && (x.part == e.part || s.leads(x.part, e.sec))
+                    && !names.contains(x.tool)
+                {
+                    names.push(x.tool)
+                }
+            }
+            if names.len() >= 3 { thick += 1.0 }
+            if plays_alone(s, e.part) { solo += 1.0 }
+            break
+        }
+    }
+    (thick, solo, sung)
+}
+
+/// Whether a part is one player.
+priv fn plays_alone(s: Song, part: u64) -> bool {
+    s.parts[part].desks.len() == 1 && s.parts[part].desks[0].seats == 1
+}

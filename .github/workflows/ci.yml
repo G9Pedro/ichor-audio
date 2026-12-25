@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Runs on main are never cancelled. A new push to a pull request replaces its older run.
+jobs:
+  hygiene:
+    name: Hygiene gate
+    runs-on: ubuntu-latest
+    concurrency:
+      group: ${{ github.workflow }}-hygiene-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Check hygiene rules
+        run: sh .github/scripts/hygiene.sh
+
+  blood:
+    name: Blood (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    concurrency:
+      group: ${{ github.workflow }}-blood-${{ matrix.os }}-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - macos-15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      # Reads the version from workspace.blood, checks the download against its published checksum, and caches it.
+      - name: Install Blood
+        uses: anomalyco/blood/.github/actions/setup-blood@0d07ddcf89721ce27cff19f8a346029fc0f28937 # v0.0.22
+
+      - name: Fetch packages
+        run: blood pkg fetch
+
+      - name: Check
+        run: blood check
+
+      # The orchestra still has findings. Add it here once it has none.
+      - name: Lint
+        run: blood lint composer ear command
+
+      # Some tests listen to many seconds of sound, and a runner has few cores.
+      - name: Test
+        run: blood test --timeout 300
+
+      - name: Build
+        run: blood build ichor.main --release -o ichor
+
+      - name: Check a song
+        run: ./ichor check orchestra/songs/second-cup.song

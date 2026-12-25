@@ -1,23 +1,44 @@
+/// Keys, note names and chord symbols.
 namespace composer
-test "names and numbers" {
-    let .Some(d) = read_key("D", "minor") else { assert false; return }
+
+test "a key names its notes and finds their numbers" {
+    let .Some(d) = read_key("D", "minor") else {
+        assert false
+        return
+    }
     assert d.midi(Pitch { step: 28, alter: 0 }) == 62
     assert d.name(d.read(0, 1, 5)) == "C#5"
     assert d.midi(d.read(0, 1, 5)) == 73
     assert d.name(d.read(6, -1, 3)) == "Bb3"
     assert d.name(d.spell(73)) == "C#5"
     assert d.name(d.spell(60)) == "C4"
-    let .Some(b) = read_key("Bb", "major") else { assert false; return }
+    let .Some(b) = read_key("Bb", "major") else {
+        assert false
+        return
+    }
     assert b.midi(Pitch { step: 28, alter: 0 }) == 70
     assert b.name(b.read(1, 0, 4)) == "D4"
     assert b.midi(b.read(1, 0, 4)) == 62
 }
-test "chords" {
-    let .Some(d) = read_key("D", "minor") else { assert false; return }
-    let .Some(a) = read_chord("A7/C#", d) else { assert false; return }
+
+test "chord symbols and numerals are read in their key" {
+    let .Some(d) = read_key("D", "minor") else {
+        assert false
+        return
+    }
+    let .Some(a) = read_chord("A7/C#", d) else {
+        assert false
+        return
+    }
     assert a.bass == 1 && a.holds(73) && a.holds(67) && !a.holds(62)
-    let .Some(v) = read_chord("V7", d) else { assert false; return }
+    let .Some(v) = read_chord("V7", d) else {
+        assert false
+        return
+    }
     assert v.root == 9 && v.holds(61)
-    let .Some(n) = read_chord("bII", d) else { assert false; return }
+    let .Some(n) = read_chord("bII", d) else {
+        assert false
+        return
+    }
     assert n.root == 3
 }

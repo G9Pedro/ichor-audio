@@ -1,0 +1,8 @@
+* text=auto
+*.sh text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.blood text eol=lf
+*.song text eol=lf
+*.desk text eol=lf
+habits/*.txt text eol=lf

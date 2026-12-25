@@ -9,6 +9,7 @@ You need [Blood](https://github.com/anomalyco/blood) 0.0.22.
 ```
 git clone https://github.com/G9Pedro/ichor-audio
 cd ichor-audio
+blood pkg fetch
 blood build ichor.main --release -o ichor
 
 ./ichor check orchestra/songs/second-cup.song
@@ -35,6 +36,19 @@ Each is its own package, so a program can use one without the others. `ichor com
 ## What to trust
 
 The ear reports what listeners tend to notice. It cannot tell whether a tune is good or whether anybody will be moved. Its scores missed audible distortion once. If a person says something sounds wrong, believe the person.
+
+## Helping
+
+A clear issue is the best help. If something sounds wrong, say so in your own words; you do not need to know why. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to report, how the parts fit, and how to add an instrument, a rule or a listening check.
+
+These are the weak spots we know of:
+
+- A solo violin or cello is good, but not yet a great soloist. Brass at its very softest is too even.
+- Tuba and oboe were set by hand, with no recordings to compare them with. There are no voices and no guitar.
+- The critic knows tonal harmony only, and a dull tune can pass every rule.
+- The ear counts too few lines when parts sound alike, can miss a bell inside a full chord, and once missed distortion that anybody could hear.
+- The orchestra's code is harder to read than the rest, and the linter still has things to say about it.
+- It has mostly been used on one kind of computer, a Mac with Apple silicon. Reports from Linux are very welcome.
 
 ## Licence
 

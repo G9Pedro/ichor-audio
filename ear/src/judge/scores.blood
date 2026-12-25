@@ -1,0 +1,109 @@
+/// What works, and the scores. The bounds are where each thing starts and stops mattering, not fitted to any set of
+/// pieces.
+namespace ear
+
+/// What is worth keeping.
+priv fn what_works(d: Heard, q: Facts) -> Vec<str> {
+    let m: view Mind = d.mind
+    let good: Vec<str> = []
+    if q.carried > 0.5 {
+        good.push(
+            "One pulse carries it: near ${ones(d.pulse.main)} a minute, clearness ${hundredths(q.clear)}."
+        )
+    }
+    if q.tone_gap < 2.6 && m.sections.len() > 1 {
+        let moves = "tone moves only ${tenths(q.tone_gap)} dB a band between them"
+        good.push("The parts are made of the same stuff: $moves.")
+    }
+    if q.comes_back > 0.5 {
+        good.push("Ideas come back: ${percent(q.comes_back)} of passages return in another part.")
+    }
+    let front = mean(m.front.view_of())
+    if front > 0.6 { good.push("There is nearly always something to follow (${hundredths(front)} of 1).") }
+    if q.crowded < 0.03 { good.push("It leaves room: never more than can be followed.") }
+    if q.range > 12.0 { good.push("It has a floor and a peak, ${ones(q.range)} phon apart.") }
+    if q.settles > 0.75 && mean(m.bite.view_of()) > 0.15 {
+        good.push("Its dissonance is let go: ${percent(q.settles)} of clashes ease within two seconds.")
+    }
+    good
+}
+
+/// One score, `value` from 0 to 1 becoming 0 to 100.
+priv fn score(name: str, value: f32, trust: f32, from: str) -> Score {
+    Score { name: name.clone(), value: std.num.clamp(value, 0.0, 1.0) * 100.0, trust, from: from.clone() }
+}
+
+/// Every score, with what it stands on.
+priv fn all_scores(d: Heard, q: Facts) -> Vec<Score> {
+    let m: view Mind = d.mind
+    let front = ramp(mean(m.front.view_of()), 0.2, 0.75) * (1.0 - 0.5 * q.adrift)
+    let room = (1.0 - ramp(mean(m.crowd.view_of()), 0.05, 0.6)) * (1.0 - 0.6 * ramp(q.crowded, 0.0, 0.6))
+    let arc = 0.60 * ramp(q.range, 3.0, 14.0) + 0.20 * ramp(q.top_at, 0.2, 0.6)
+        + 0.20 * ramp(q.breath, 0.0, 0.05)
+    let loops = 1.0 - 0.8 * ramp(q.looped, 0.3, 1.0)
+    let fresh = ramp(q.surprise, 0.05, 0.25) * (1.0 - ramp(q.surprise, 0.6, 1.0)) * loops
+    let hands = (1.0 - ramp(q.gridded, 0.18, 0.55)) * (1.0 - ramp(q.copies, 0.05, 0.6))
+    let sure_of_hands: f32 = if d.pulse.onsets.len() < 12 { 0.0 } else { 0.35 }
+    [
+        score(
+            "cohesion", cohesion(d, q), 0.6,
+            "one pulse, one tone, one key, level seams, ideas that return"
+        ),
+        score(
+            "pulse", ramp(q.clear, 0.05, 0.85), 0.8,
+            "how surely a foot would tap; free music can score low and be fine"
+        ),
+        score("foreground", front, 0.6, "is there always one thing to follow"),
+        score("room", room, 0.65, "few enough things at once"),
+        score("arc", arc, 0.7, "a floor, a peak, and breaths"),
+        score("freshness", fresh, 0.5, "neither a loop nor chance"),
+        score("harmony", harmony(d, q), 0.5, "a key that holds and clashes that resolve"),
+        score("ease", ease(q), 0.6, "how long before the ear tires"),
+        score("mix", mix_score(d, q), 0.6, "mud, subs, balance, width, clipping"),
+        score(
+            "hands", hands, sure_of_hands,
+            "do the starts vary as people's do; left out of the total when it is a groove"
+        )
+    ]
+}
+
+priv fn cohesion(d: Heard, q: Facts) -> f32 {
+    let seams = std.num.max(d.mind.sections.len(), 2).to_f32() - 1.0
+    0.30 * ramp(q.carried, 0.0, 0.7) + 0.25 * (1.0 - ramp(q.tone_gap, 1.5, 6.0))
+        + 0.15 * (1.0 - std.num.min(q.key_jumps / seams, 1.0))
+        + 0.10 * (1.0 - ramp(std.f32.abs(q.seam), 10.0, 25.0)) + 0.20 * ramp(q.comes_back, 0.1, 0.7)
+}
+
+priv fn harmony(d: Heard, q: Facts) -> f32 {
+    let fits = ramp(mean(d.mind.key_fit.view_of()), 0.45, 0.85)
+    // noise has no key, however well it seems to fit one
+    let notes = ramp(mean(d.tones.pitched.view_of()), 0.05, 0.25)
+    notes * (if q.settles < 0.0 { fits } else { 0.5 * fits + 0.5 * ramp(q.settles, 0.2, 0.8) })
+}
+
+priv fn ease(q: Facts) -> f32 {
+    (1.0 - 0.5 * ramp(q.hard, 0.18, 0.35)) * (1.0 - 0.5 * ramp(q.sharp, 1.6, 2.6)) * (1.0 - 0.3 * ramp(q.rough, 1.0, 3.0)) * (
+        1.0 - 0.4 * ramp(q.breathless, 25.0, 90.0)
+    )
+}
+
+priv fn mix_score(d: Heard, q: Facts) -> f32 {
+    (1.0 - 0.5 * ramp(q.low + q.thick, 0.38, 0.65)) * (1.0 - 0.4 * ramp(q.subs / d.seconds, 0.1, 0.8)) * (
+        1.0 - 0.3 * ramp(std.f32.abs(q.lean), 0.12, 0.4)
+    ) * (1.0 - 0.2 * ramp(q.wide, 0.75, 0.95)) * (1.0 - 0.2 * (1.0 - ramp(q.wide, 0.02, 0.12))) * (1.0 - 0.6 * ramp(q.clipped, 0.0, 20.0))
+}
+
+/// All scores as one. Cohesion and a clear foreground count twice; hands do not count in a groove.
+priv fn overall(scores: Vec<Score>, groove: bool) -> f32 {
+    let (sum, all): (f32, f32) = (0.0, 0.0)
+    for s in scores {
+        let w: f32 = match s.name {
+            "hands" => if groove || s.trust == 0.0 { 0.0 } else { 1.0 }
+            "cohesion" | "foreground" => 2.0
+            _ => 1.0
+        }
+        sum += s.value * w
+        all += w
+    }
+    sum / all
+}

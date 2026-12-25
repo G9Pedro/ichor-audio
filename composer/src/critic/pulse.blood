@@ -1,0 +1,168 @@
+/// The pulse: motors, drums and the floor under them, and the low notes this desk will not write.
+namespace composer
+
+/// Everything about the beat, and then the hums and bells.
+priv fn check_pulse(mut s: Song, q: Study) {
+    // music that is meant to repeat is allowed to
+    let easy = s.has_style("dance") || s.has_style("minimal") || s.has_style("groove")
+    if !easy {
+        check_motors(mut s, q)
+        check_drumming(mut s)
+    }
+    for c in s.sections.clone() { check_floor(mut s, c) }
+    if !easy { check_density(mut s) }
+    check_hum(mut s, q)
+    check_tolling(mut s, q)
+}
+
+/// Even notes that run on with nothing to break them.
+priv fn check_motors(mut s: Song, q: Study) {
+    for p in 0..s.parts.len() {
+        let line = s.line_of(p)
+        if line.len() < 2 || s.parts[p].role == .Tune { continue }
+        let from = line[0].at
+        for i in 1..line.len() {
+            let (a, b) = (line[i - 1], line[i])
+            if b.at == a.at { continue }
+            let on = b.at == a.end()
+                && b.long == a.long
+                && b.long <= QUARTER / 2
+                && !b.marks.accent
+                && !b.marks.strong
+                && !b.marks.ghost
+                && b.hit != 2
+                && b.hit != 3
+            if !on { from = b.at }
+            if on && q.clock.time(b.end()) - q.clock.time(from) > 8.0 {
+                let run = "for more than eight seconds in even notes, with no rest and no accent"
+                s.fault(
+                    .Warning, "R01 bare motor", b,
+                    "`${s.parts[p].name}` has been running $run: a sewing machine",
+                    "leave a hole in the figure (.), lean on one note in each group (>), or stop it for a beat"
+                )
+                break
+            }
+        }
+    }
+}
+
+/// A drum on every beat.
+priv fn check_drumming(mut s: Song) {
+    let run: i64 = 0
+    for c in s.sections.clone() {
+        let (bar, beat) = (c.metre.bar(), c.metre.beat())
+        for b in 0..c.bars {
+            let from = c.at + b * bar
+            let all = for x in 0..bar / beat {
+                if !s.notes.any({ e => s.parts[e.part].role == .Drum && e.at == from + x * beat }) {
+                    break false
+                }
+            } else {
+                true
+            }
+            run = if all { run + 1 } else { 0 }
+            if run > 8 {
+                s.fault_at(
+                    .Warning, "R02 no holes", from,
+                    "a drum has struck every single beat for nine bars",
+                    "take some away: the listener fills the holes, and that is what makes them move"
+                )
+                return
+            }
+        }
+    }
+}
+
+/// The floor: somebody low on the first beat, when there is a pulse to hold up.
+priv fn check_floor(mut s: Song, c: Section) {
+    let bar = c.metre.bar()
+    let driven = s.notes.any(
+        {
+            e => e.at >= c.at
+                && e.at < c.at + c.bars * bar
+                && (s.parts[e.part].role == .Drum || s.parts[e.part].role == .Engine)
+        }
+    )
+    if !driven { return }
+    let lost: i64 = 0
+    for b in 0..c.bars {
+        let from = c.at + b * bar
+        let down = s.notes.any({ e => e.at == from })
+        let any = s.notes.any({ e => e.at >= from && e.at < from + bar })
+        lost = if !down && any { lost + 1 } else { 0 }
+        if lost >= 2 {
+            s.fault_at(
+                .Warning, "R05 lost floor", from,
+                "nobody plays the first beat for the second bar running, so the pulse drifts away",
+                "let one low player mark the downbeat, even softly"
+            )
+            return
+        }
+    }
+}
+
+/// The same number of notes in every bar.
+priv fn check_density(mut s: Song) {
+    let counts: Vec<f64> = []
+    for c in s.sections {
+        let bar = c.metre.bar()
+        for b in 0..c.bars {
+            let from = c.at + b * bar
+            counts.push([true for e in s.notes if e.at >= from && e.at < from + bar].len().to_f64())
+        }
+    }
+    let from: u64 = 0
+    for i in 1..counts.len() {
+        if apart(counts[i], counts[from]) > 0.1 * counts[from] { from = i }
+        if i - from >= 15 {
+            s.fault_all(
+                .Warning, "R04 even density",
+                "sixteen bars in a row hold the same number of notes: the texture is wallpaper",
+                "thin it out before something important, and fill it after"
+            )
+            return
+        }
+    }
+}
+
+/// What this desk will not write: deep hums.
+priv fn check_hum(mut s: Song, q: Study) {
+    for x in q.sounds {
+        let e = s.notes[x.ev]
+        if x.midi < 33 && q.long(e) > 0.9 && x.loud > 0.25 {
+            s.fault(
+                .Warning, "K01 deep hum", e,
+                "${note_name(x.midi)} held for ${plain(q.long(e))} s shakes the floor and says nothing",
+                "play it an octave higher, or short"
+            )
+            return
+        }
+    }
+}
+
+/// And tolling bells: a loud low note that comes back at the same distance.
+priv fn check_tolling(mut s: Song, q: Study) {
+    let (toll, last, gap): (i64, i64, i64) = (0, -1000000, 0)
+    for e in s.notes {
+        let t = s.tools[s.parts[e.part].desks[0].tool].clone()
+        if (t.name != "piano" && t.name != "harp")
+            || e.loud < 0.6
+            || e.midi > 55
+            || q.long(e) < 1.0
+            || e.at == last
+        {
+            continue
+        }
+        toll = if e.at - last == gap { toll + 1 } else { 1 }
+        gap = e.at - last
+        last = e.at
+        if toll >= 3 {
+            s.fault(
+                .Warning, "K02 tolling", e,
+                "a loud low note rings out at the same distance again and again, like a church bell",
+                "break the spacing, damp the notes, or give them to plucked strings"
+            )
+            return
+        }
+    }
+}

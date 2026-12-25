@@ -1,0 +1,231 @@
+/// From sections as they were written to a score: every section gets its place in time, and every part its notes.
+namespace composer
+
+/// What a loudness mark does.
+@derive(Copy, Eq)
+priv enum SwellKind { Level, Grow, Fade }
+
+/// Loudness as it is written: a level, or the start of a hairpin.
+@derive(Copy)
+priv struct Swell {
+    priv at: i64
+    priv kind: SwellKind
+    priv value: f64 = 0.0
+    priv line: i64
+    priv col: i64
+}
+
+/// What a part remembers from one section to the next.
+priv struct Memory {
+    /// Its last full bar, and how long that was.
+    priv tail: Vec<Atom> = []
+    priv tail_long: i64 = 0
+    /// Which notes of the score ended where its line stands now.
+    priv last: Vec<u64> = []
+    priv style: Style
+    /// 1 for warm, -1 for cold, 0 for the player's own judgement.
+    priv warmth: i64 = 0
+    priv swells: Vec<Swell> = []
+    /// Inside a slur, and with a note to join on to.
+    priv slurring: bool = false
+    priv joined: bool = false
+    /// The voicing of the last chord it played with others.
+    priv voicing: Vec<i64> = []
+}
+
+/// The score so far, and what is needed to go on.
+priv struct Builder { priv song: Song, priv reader: Reader, priv memory: Vec<Memory> }
+
+/// Builds the score out of all its sections.
+priv fn build(move song: Song, rough: Vec<Rough>) -> Song {
+    let memory = [Memory { style: p.style } for p in song.parts]
+    let reader = Reader { key: song.key, cells: song.cells.clone() }
+    read_cells(mut reader)
+    song.cells = reader.cells.clone()
+    let b = Builder { song: move song, reader: move reader, memory: move memory }
+    let (at, tempo) = (0i64, b.song.tempo)
+    let done: Vec<Rough> = []
+    for written in rough {
+        let r = written.clone()
+        if r.sec.like != "" {
+            let found = false
+            for o in done {
+                if o.sec.name == r.sec.like {
+                    follow_section(mut r, o)
+                    found = true
+                }
+            }
+            if !found {
+                b.song.wrong(
+                    r.sec.line, 1, r.sec.name,
+                    "there is no section called `${r.sec.like}` before this one",
+                    "a section can only be like one written above it"
+                )
+            }
+        }
+        r.sec.at = at
+        if r.own_tempo { tempo = r.sec.tempo } else { r.sec.tempo = tempo }
+        b.section(mut r)
+        at += r.sec.bars * r.sec.metre.bar()
+        // the next section goes on at the tempo this one ends in
+        for m in b.song.marks { if m.kind == .Tempo && m.at >= r.sec.at { tempo = m.amount } }
+        done.push(r)
+    }
+    settle_loudness(mut b)
+    let Builder { song: out, reader: used, .. } = move b
+    out.turns = used.turns.clone()
+    for m in used.remarks { out.say(m.level, m.rule, m.line, m.col, m.place, m.says, m.fix) }
+    out
+}
+
+/// Reads every cell once by itself, so a mistake shows even if nobody uses it.
+priv fn read_cells(mut reader: Reader) {
+    for i in 0..reader.cells.len() {
+        let c = reader.cells[i].clone()
+        reader.long = QUARTER
+        let atoms = read_music(mut reader, c.text, c.line, c.col)
+        if atoms.len() == 0 {
+            complain(mut reader, c.line, c.col, "this cell is empty", "write its notes after the =")
+        }
+        let (steps, longs) = shape_of(atoms)
+        reader.cells[i].steps = steps
+        reader.cells[i].longs = longs
+    }
+}
+
+/// The steps between the notes of a cell, and the length of each. A cell with chord tones in it has no fixed shape.
+priv fn shape_of(atoms: Vec<Atom>) -> (Vec<i64>, Vec<i64>) {
+    let (steps, longs): (Vec<i64>, Vec<i64>) = ([], [])
+    let last: Option<i64> = .None
+    for a in atoms {
+        if a.what == .Hold && longs.len() > 0 {
+            longs[longs.len() - 1] += a.long
+            continue
+        }
+        if a.what != .Note || a.tones.len() == 0 { continue }
+        let now = match a.tones[a.tones.len() - 1] {
+            .Fixed { step } => step
+            .Degree { step } => step
+            _ => { return ([], []) }
+        }
+        if last is .Some(l) { steps.push(now - l) }
+        longs.push(a.long)
+        last = .Some(now)
+    }
+    (steps, longs)
+}
+
+/// Takes from another section whatever this one does not say for itself.
+priv fn follow_section(mut r: Rough, o: Rough) {
+    let raws = [x.clone() for x in o.raws if !r.raws.any({ m => m.name == x.name && m.bar == 0 })]
+    for m in r.raws { raws.push(m.clone()) }
+    r.raws = raws
+    if r.chords.len() == 0 { r.chords = o.chords.clone() }
+    if !r.has_bars {
+        r.sec.bars = o.sec.bars
+        r.has_bars = true
+    }
+    if !r.own_key { r.sec.key = o.sec.key }
+    if !r.own_metre { r.sec.metre = o.sec.metre }
+    if !r.marks.any({ m => m.words[0].text == "lead" }) {
+        for m in o.marks {
+            if m.words[0].text == "lead" { r.marks.push(Mark { words: m.words.clone(), line: o.sec.line }) }
+        }
+    }
+    if r.sec.phrases.len() == 0 { r.sec.phrases = o.sec.phrases.clone() }
+    if r.sec.pulse.len() == 0 { r.sec.pulse = o.sec.pulse.clone() }
+}
+
+/// Adds one section: its chords, its marks, and then the parts in the order they were declared.
+priv fn Builder.section(mut b: Builder, mut r: Rough) {
+    let n = b.song.sections.len()
+    b.reader.key = r.sec.key
+    b.reader.place = r.sec.name.clone()
+    let (spans, bars) = read_chord_lines(mut b.song, r, n)
+    if !r.has_bars { r.sec.bars = bars }
+    if r.sec.bars < 1 {
+        b.song.wrong(
+            r.sec.line, 1, r.sec.name, "this section has no length",
+            "write: section ${r.sec.name} bars 8"
+        )
+        r.sec.bars = 1
+    }
+    if bars == 0 {
+        b.song.wrong(
+            r.sec.line, 1, r.sec.name,
+            "this section names no chords, so nothing can be checked against them",
+            "add a line: chords | Dm | Gm | A7 | Dm |   (or | - | for bare unison)"
+        )
+    } else if bars != r.sec.bars {
+        b.song.wrong(
+            r.chords[0].line, 1, r.sec.name,
+            "the chords fill $bars bars and the section has ${r.sec.bars}",
+            if bars < r.sec.bars {
+                "add the missing bars; % repeats a bar and ... keeps the last one going"
+            } else {
+                "take away ${bars - r.sec.bars} or make the section longer"
+            }
+        )
+    }
+    for x in spans { b.song.chords.push(x.clone()) }
+    b.song.sections.push(r.sec.clone())
+    read_marks_in_time(mut b.song, r, n)
+    for p in 0..b.song.parts.len() { b.part(r, p, n) }
+}
+
+/// Everything one part does in a section.
+priv fn Builder.part(mut b: Builder, r: Rough, p: u64, n: u64) {
+    let name = b.song.parts[p].name.clone()
+    let written = false
+    let i: u64 = 0
+    while i < r.raws.len() {
+        let raw = r.raws[i].clone()
+        i += 1
+        if raw.name != name { continue }
+        if raw.text.trim() == "rest" {
+            written = true
+            b.memory[p].tail = []
+            continue
+        }
+        b.reader.long = QUARTER
+        let atoms = read_music(mut b.reader, raw.text, raw.line, raw.col)
+        // lines that carry on from each other are one line
+        while i < r.raws.len()
+            && r.raws[i].name == name
+            && (r.raws[i].bar == -1 || (raw.bar == 0 && r.raws[i].bar == 0))
+        {
+            let next = r.raws[i].clone()
+            for a in read_music(mut b.reader, next.text, next.line, next.col) { atoms.push(a.clone()) }
+            i += 1
+        }
+        if raw.bar > 1 && !written { b.memory[p].tail = [] }
+        place(mut b, p, n, atoms, raw.bar, false)
+        written = true
+    }
+    if written { return }
+    let m = b.memory[p].clone()
+    if !r.others_rest && m.tail.len() > 0 && m.tail_long == r.sec.metre.bar() && carries(m.tail) {
+        // nobody said stop, so the strand goes on
+        let line = r.sec.line
+        let atoms: Vec<Atom> = [Atom { what: .Bar, tones: [], line, col: 1 }, Atom {
+            what: .Keep
+            tones: []
+            line
+            col: 1
+        }]
+        place(mut b, p, n, atoms, 0, true)
+    } else {
+        b.memory[p].tail = []
+    }
+}
+
+/// Whether a bar can be played again over any chord: strokes, rests and chord tones only.
+priv fn carries(tail: Vec<Atom>) -> bool {
+    let some = false
+    for a in tail {
+        if a.what != .Hit && a.what != .Note { continue }
+        some = true
+        for t in a.tones { match t { .Degree { .. } | .Fixed { .. } => return false, _ => {} } }
+    }
+    some
+}

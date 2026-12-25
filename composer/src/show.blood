@@ -1,125 +1,219 @@
 /// Ways to look at a score for somebody who cannot hear it.
 namespace composer
 
-fn pad(w: str, n: u64) -> str { let out = w.clone(); let k: u64 = 0; for _c in w.chars() { k += 1 }; while k < n { out.push(" "); k += 1 }; out }
-fn width(w: str) -> u64 { let k: u64 = 0; for _c in w.chars() { k += 1 }; k }
+/// The text, or nothing.
+priv fn when(yes: bool, w: str) -> str { if yes { w.clone() } else { "" } }
 
-/// Every bar of the piece: its first tick, its section, and its number there.
-fn Song.bars(s: Song) -> Vec<(i64, u64, i64)> {
-    let out: Vec<(i64, u64, i64)> = []
-    for k in 0..s.sections.len() { let c = s.sections[k]; for b in 0..c.bars { out.push((c.at + b * c.metre.bar(), k, b + 1)) } }
+/// How many characters wide a text is.
+priv fn width(w: str) -> u64 {
+    let n: u64 = 0
+    for _ in w.chars() { n += 1 }
+    n
+}
+
+/// The text with blanks after it, up to a width.
+priv fn pad(w: str, n: u64) -> str {
+    let out = w.clone()
+    let k = width(w)
+    while k < n {
+        out.push(" ")
+        k += 1
+    }
+    out
+}
+
+/// One bar of the piece: its first tick, the tick after its last, and its number in its section.
+@derive(Copy)
+priv struct Bar { priv at: i64, priv end: i64, priv number: i64 }
+
+/// Every bar of the piece. The last one runs to the end of the music.
+priv fn Song.bars(s: Song) -> Vec<Bar> {
+    let out: Vec<Bar> = []
+    for c in s.sections {
+        let bar = c.metre.bar()
+        for b in 0..c.bars {
+            out.push(Bar { at: c.at + b * bar, end: c.at + (b + 1) * bar, number: b + 1 })
+        }
+    }
     out
 }
 
 /// One note as it would be written.
-fn Song.written(s: Song, e: Ev) -> str {
-    let mark = "${if e.leans >= 0 { "~" } else { "" }}${if e.marks.accent { ">" } else { "" }}${if e.marks.strong { "^" } else { "" }}${if e.breath { " ," } else { "" }}"
-    if e.hit > 0 { return "${if e.hit == 2 { "X" } else if e.hit == 3 { "o" } else { "x" }}${long_word(e.long)}$mark" }
+priv fn Song.written(s: Song, e: Ev) -> str {
     let l = long_word(e.long)
-    "${if e.slur { "-" } else { "" }}${s.name_of(e)}${if l.contains(" ") { "(${plain(e.long.to_f64() / QUARTER.to_f64())}q)" } else { l }}$mark"
+    let mark = "${when(e.leans >= 0, "~")}${when(e.marks.accent, ">")}${when(e.marks.strong, "^")}${when(e.breath, " ,")}"
+    if e.hit > 0 { return "${if e.hit == 2 { "X" } else if e.hit == 3 { "o" } else { "x" }}$l$mark" }
+    // a length with no letter of its own is counted in quarters
+    if l.contains(" ") { l = "(${plain(e.long.to_f64() / QUARTER.to_f64())}q)" }
+    "${when(e.slur, "-")}${s.name_of(e)}$l$mark"
 }
+
+/// The letters cells go by in the map.
+priv const CELL_LETTERS: [str; 8] = ["A", "B", "C", "D", "E", "F", "G", "H"]
 
 /// The whole piece as text: a map of who plays when, the tune as a picture, and every bar as an engraver would lay it out.
 pub fn Song.show(s: Song) -> str {
-    let out = std.bytes.Bytes.new()
-    let clock = s.written_clock().pinned(s.pins())
-    let (from, to) = s.edges()
-    let bars = s.bars()
-    out.push_str("${s.title}   ${s.key.words()}   ${plain(s.tempo)} beats a minute   ${plain(clock.time(to) - clock.time(from))} s   feel ${s.feel}   hall ${s.hall}\n\n")
-    let peak: i64 = -1
     let q = s.study()
-    peak = q.peak
-    // the map: one column a bar
+    let facts = "${plain(s.tempo)} beats a minute   ${plain(q.secs())} s   feel ${s.feel}   hall ${s.hall}"
+    let out = "${s.title}   ${s.key.words()}   $facts\n\n"
     let wide: u64 = 8
     for p in s.parts { wide = std.num.max(wide, p.name.len() + 1) }
-    let (row_sec, row_cue): (str, str) = (pad("", wide), pad("", wide))
-    for i in 0..bars.len() {
-        let end = if i + 1 < bars.len() { bars[i + 1].0 } else { to }
-        row_sec.push(if bars[i].2 == 1 { "|" } else { " " })
-        let mark = if peak >= bars[i].0 && peak < end { "^" } else { " " }
-        for c in s.cues { let t = c.second; if t >= clock.time(bars[i].0) - 0.03 && t < clock.time(end) - 0.03 { mark = "!" } }
-        row_cue.push(mark)
-    }
-    out.push_str("who plays when: one column a bar, darker is louder, a letter where a cell is stated, ^ the peak, ! a cue\n$row_sec\n")
-    for p in 0..s.parts.len() {
-        let row = pad(s.parts[p].name, wide)
-        for i in 0..bars.len() {
-            let end = if i + 1 < bars.len() { bars[i + 1].0 } else { to }
-            let (loud, cell): (f64, i64) = (0.0, -1)
-            for e in s.notes { if e.part == p && e.at < end && e.end() > bars[i].0 { loud = std.num.max(loud, e.loud); if e.at >= bars[i].0 && e.cell >= 0 && !e.tone { cell = e.cell } } }
-            row.push(if loud == 0.0 { " " } else if cell >= 0 { ["A", "B", "C", "D", "E", "F", "G", "H"][(cell % 8).to_u64()] } else if loud < 0.2 { "." } else if loud < 0.35 { ":" } else if loud < 0.55 { "+" } else if loud < 0.8 { "#" } else { "@" })
-        }
-        out.push_str("$row\n")
-    }
-    out.push_str("$row_cue\n")
-    for i in 0..s.cells.len() { out.push_str("${["A", "B", "C", "D", "E", "F", "G", "H"][i % 8]} = ${s.cells[i].name}   ") }
-    out.push_str("\n\n")
+    out.push(s.map(q, wide))
     for k in 0..s.sections.len() {
         let c = s.sections[k].clone()
-        let bar = c.metre.bar()
-        out.push_str("---- ${c.name}   ${c.bars} bars of ${c.metre.top}/${c.metre.under}   ${plain(clock.time(c.at))} to ${plain(clock.time(c.at + c.bars * bar))} s   ${c.key.words()}   ${plain(c.tempo)} a minute${if c.about == "" { "" } else { "   ${c.about}" }}\n")
-        out.push_str(s.contour(q, k))
+        let from = q.clock.time(c.at)
+        let to = q.clock.time(c.at + c.bars * c.metre.bar())
+        let measures = "${c.bars} bars of ${c.metre.top}/${c.metre.under}   ${plain(from)} to ${plain(to)} s"
+        let about = when(c.about != "", "   ${c.about}")
+        out.push("---- ${c.name}   $measures   ${c.key.words()}   ${plain(c.tempo)} a minute$about\n")
+        out.push(s.contour(q, k))
         let b: i64 = 0
         while b < c.bars {
-            let n = least(4, c.bars - b)
-            // columns as wide as their widest bar
-            let table: Vec<Vec<str>> = []
-            let names: Vec<str> = []
-            let chords: Vec<str> = []
-            for x in b..b + n { let w = ""; for h in s.chords { if h.at >= c.at + x * bar && h.at < c.at + (x + 1) * bar { w.push("${h.chord.name} ") } }; chords.push("${x + 1}: $w") }
-            table.push(chords); names.push("")
-            for p in 0..s.parts.len() {
-                let row: Vec<str> = []
-                let any = false
-                for x in b..b + n {
-                    let (t0, t1) = (c.at + x * bar, c.at + (x + 1) * bar)
-                    let w = ""
-                    let was: f64 = -1.0
-                    let count: i64 = 0
-                    let i: u64 = 0
-                    while i < s.notes.len() && s.notes[i].at < t1 {
-                        let e = s.notes[i]
-                        i += 1
-                        if e.part != p || e.end() <= t0 { continue }
-                        if e.at < t0 { if w == "" && e.end() > t0 { w.push("_ ") ; any = true }; continue }
-                        any = true; count += 1
-                        if count > 14 { if count == 15 { w.push("... ") }; continue }
-                        if e.voice > 0 { w = "${w[0..w.len() - 1].clone()}+${s.written(e)} "; continue }
-                        if apart(e.loud, was) > 0.09 { w.push("${dynamic(e.loud)} "); was = e.loud }
-                        w.push("${s.written(e)} ")
-                    }
-                    row.push(if w == "" { "." } else { w })
-                }
-                if any { table.push(row); names.push(s.parts[p].name.clone()) }
-            }
-            for r in 0..table.len() {
-                let line = pad(names[r], wide)
-                for x in 0..n.to_u64() { let w: u64 = 0; for row in table { w = std.num.max(w, width(row[x])) }; line.push("| ${pad(table[r][x], w)}") }
-                out.push_str("$line|\n")
-            }
-            out.push_str("\n")
-            b += n
+            out.push("${s.system(c, b, least(4, c.bars - b), wide)}\n")
+            b += 4
         }
     }
-    out.to_str() catch { _ => "" }
+    out
+}
+
+/// Who plays when: one column a bar.
+priv fn Song.map(s: Song, q: Study, wide: u64) -> str {
+    let bars = s.bars()
+    let (seams, cues): (str, str) = (pad("", wide), pad("", wide))
+    for b in bars {
+        seams.push(if b.number == 1 { "|" } else { " " })
+        let (from, to) = (q.clock.time(b.at) - 0.03, q.clock.time(b.end) - 0.03)
+        cues.push(
+            if s.cues.any({ c => c.second >= from && c.second < to }) {
+                "!"
+            } else if q.peak >= b.at && q.peak < b.end {
+                "^"
+            } else {
+                " "
+            }
+        )
+    }
+    let key = "darker is louder, a letter where a cell is stated, ^ the peak, ! a cue"
+    let out = "who plays when: one column a bar, $key\n$seams\n"
+    for p in 0..s.parts.len() {
+        out.push(pad(s.parts[p].name, wide))
+        for b in bars { out.push(s.shade(p, b)) }
+        out.push("\n")
+    }
+    out.push("$cues\n")
+    for i in 0..s.cells.len() { out.push("${CELL_LETTERS[i % 8]} = ${s.cells[i].name}   ") }
+    "$out\n\n"
+}
+
+/// One part in one bar, as one character.
+priv fn Song.shade(s: Song, part: u64, b: Bar) -> str {
+    let (loud, cell): (f64, i64) = (0.0, -1)
+    for e in s.notes {
+        if e.part == part && e.at < b.end && e.end() > b.at {
+            loud = std.num.max(loud, e.loud)
+            if e.at >= b.at && e.cell >= 0 && !e.tone { cell = e.cell }
+        }
+    }
+    if loud == 0.0 {
+        " "
+    } else if cell >= 0 {
+        CELL_LETTERS[(cell % 8).to_u64()].clone()
+    } else if loud < 0.2 {
+        "."
+    } else if loud < 0.35 {
+        ":"
+    } else if loud < 0.55 {
+        "+"
+    } else if loud < 0.8 {
+        "#"
+    } else {
+        "@"
+    }
+}
+
+/// A few bars side by side, one line for each part that plays, in columns as wide as their widest bar.
+priv fn Song.system(s: Song, c: Section, first: i64, n: i64, wide: u64) -> str {
+    let bar = c.metre.bar()
+    let starts = [c.at + x * bar for x in first..first + n]
+    let chords: Vec<str> = []
+    for t in starts {
+        let names = [h.chord.name.clone() for h in s.chords if h.at >= t && h.at < t + bar]
+        let row = "${(t - c.at) / bar + 1}: "
+        for w in names { row.push("$w ") }
+        chords.push(row)
+    }
+    let table: Vec<(str, Vec<str>)> = [("", chords)]
+    for p in 0..s.parts.len() {
+        let row = [s.bar_words(p, t, t + bar) for t in starts]
+        if row.any({ w => w != "" }) { table.push((s.parts[p].name.clone(), row)) }
+    }
+    let out = ""
+    for (name, row) in table {
+        out.push(pad(name, wide))
+        for x in 0..row.len() {
+            let w: u64 = 1
+            for (_, other) in table { w = std.num.max(w, width(other[x])) }
+            out.push("| ${pad(if row[x] == "" { "." } else { row[x].clone() }, w)}")
+        }
+        out.push("|\n")
+    }
+    out
+}
+
+/// What one part plays between two ticks, as it would be written. Empty if it plays nothing.
+priv fn Song.bar_words(s: Song, part: u64, from: i64, to: i64) -> str {
+    let (w, was, count): (str, f64, i64) = ("", -1.0, 0)
+    for e in s.notes {
+        if e.at >= to { break }
+        if e.part != part || e.end() <= from { continue }
+        if e.at < from {
+            if w == "" { w.push("_ ") }
+            continue
+        }
+        count += 1
+        if count > 14 {
+            if count == 15 { w.push("... ") }
+            continue
+        }
+        if e.voice > 0 {
+            w = "${w[0..w.len() - 1].clone()}+${s.written(e)} "
+            continue
+        }
+        if apart(e.loud, was) > 0.09 {
+            w.push("${dynamic(e.loud)} ")
+            was = e.loud
+        }
+        w.push("${s.written(e)} ")
+    }
+    w
 }
 
 /// The tune of a section as a picture: up is up, one column to every half beat.
-fn Song.contour(s: Song, q: Study, k: u64) -> str {
+priv fn Song.contour(s: Song, q: Study, k: u64) -> str {
     let c = s.sections[k].clone()
     let bar = c.metre.bar()
     let (lo, hi): (i64, i64) = (1000, -1000)
-    for e in q.tune { if e.sec == k { let y = e.midi; lo = least(lo, y); hi = most(hi, y) } }
+    for e in q.tune {
+        if e.sec == k {
+            lo = least(lo, e.midi)
+            hi = most(hi, e.midi)
+        }
+    }
     if hi < lo { return "" }
     let step = if c.bars > 16 { c.metre.beat() } else { most(c.metre.beat() / 2, QUARTER / 2) }
     let out = "\n"
     let y = hi
     while y >= lo {
-        let row = "${pad(note_name(y), 5)}"
+        let row = pad(note_name(y), 5)
         let (t, used): (i64, bool) = (c.at, false)
         while t < c.at + c.bars * bar {
             let g = if wrap(t - c.at, bar) == 0 { "|" } else { " " }
-            for e in q.tune { if e.sec == k && e.midi == y && e.at < t + step && e.end() > t { g = if e.at >= t { if e.leans >= 0 { "~" } else { "o" } } else { "-" }; used = true } }
+            for e in q.tune {
+                if e.sec == k && e.midi == y && e.at < t + step && e.end() > t {
+                    g = if e.at >= t { if e.leans >= 0 { "~" } else { "o" } } else { "-" }
+                    used = true
+                }
+            }
             row.push(g)
             t += step
         }
@@ -139,11 +233,29 @@ pub fn Song.reduce(s: Song) -> str {
         for b in 0..c.bars {
             let (t0, t1) = (c.at + b * c.metre.bar(), c.at + (b + 1) * c.metre.bar())
             let (tune, chords, bass): (str, str, str) = ("", "", "")
-            for e in q.tune { if e.at < t1 && e.end() > t0 { if e.at < t0 { tune.push("_ ") } else { tune.push("${c.key.name(e.pitch)}${long_word(e.long).replace(" quarters", "q")}${if e.leans >= 0 { "~" } else { "" }} ") } } }
+            for e in q.tune {
+                if e.at < t1 && e.end() > t0 {
+                    if e.at < t0 {
+                        tune.push("_ ")
+                    } else {
+                        let long = long_word(e.long).replace(" quarters", "q")
+                        tune.push("${c.key.name(e.pitch)}$long${when(e.leans >= 0, "~")} ")
+                    }
+                }
+            }
             for h in s.chords { if h.at >= t0 && h.at < t1 { chords.push("${h.chord.name} ") } }
             let last: i64 = -1
             let t = t0
-            while t < t1 { let (low, _next) = low_pair(q, t); if low is .Some(x) { if x.midi != last { let e = s.notes[x.ev]; bass.push("${note_name(x.midi)}${if e.at < t0 { "_" } else { "" }} "); last = x.midi } }; t += c.metre.beat() }
+            while t < t1 {
+                if low_pair(q, t) is .Some((x, _)) {
+                    if x.midi != last {
+                        let e = s.notes[x.ev]
+                        bass.push("${note_name(x.midi)}${when(e.at < t0, "_")} ")
+                        last = x.midi
+                    }
+                }
+                t += c.metre.beat()
+            }
             out.push("${pad("${b + 1}", 4)}${pad(tune, 34)}  ${pad(chords, 16)}  $bass\n")
         }
     }
@@ -152,98 +264,98 @@ pub fn Song.reduce(s: Song) -> str {
 
 /// One part's line in words, a phrase at a time.
 pub fn Song.hum(s: Song, name: str) -> str {
-    let found = s.part_named(name)
-    let .Some(p) = found else { return "There is no part called `$name`. The parts are: ${std.text.join([x.name.clone() for x in s.parts], ", ")}\n" }
+    let .Some(p) = s.part_named(name) else {
+        let names = std.text.join([x.name.clone() for x in s.parts], ", ")
+        return "There is no part called `$name`. The parts are: $names\n"
+    }
     let line = s.voice_line(p, 0)
     if line.len() == 0 { return "`$name` plays no pitched notes.\n" }
     let q = s.study()
-    let out = ""
-    let start: u64 = 0
-    let n: i64 = 1
     let (lo, hi): (i64, i64) = (200, 0)
-    for e in line { lo = least(lo, e.midi); hi = most(hi, e.midi) }
-    out.push("`$name` moves between ${note_name(lo)} and ${note_name(hi)}.\n")
+    for e in line {
+        lo = least(lo, e.midi)
+        hi = most(hi, e.midi)
+    }
+    let out = "`$name` moves between ${note_name(lo)} and ${note_name(hi)}.\n"
+    let (start, n): (u64, i64) = (0, 1)
     for i in 0..line.len() {
         let e = line[i]
-        let last = i + 1 == line.len()
-        let ends = last || e.breath || e.hand || line[i + 1].at - e.end() >= QUARTER / 2 || (i - start >= 15)
+        let ends = i + 1 == line.len()
+            || e.breath
+            || e.hand
+            || line[i + 1].at - e.end() >= QUARTER / 2
+            || i - start >= 15
         if !ends { continue }
-        let a = line[start]
-        let w = "${n}. ${s.place(a.at)}, ${dynamic(a.loud)}: starts on ${s.name_of(a)}, ${s.chord_word(a)}"
-        let j = start
-        while j < i {
-            j += 1
-            let (x, y) = (line[j - 1], line[j])
-            let d = y.midi - x.midi
-            // a run of steps the same way is one gesture
-            let k = j
-            while k < i && size(d) > 0 && size(d) <= 2 && line[k].leans < 0 && size(line[k + 1].midi - line[k].midi) <= 2 && line[k + 1].midi != line[k].midi && (line[k + 1].midi > line[k].midi) == (d > 0) && line[k + 1].leans < 0 { k += 1 }
-            let far = line[k]
-            if x.leans >= 0 && size(d) > 0 && size(d) <= 2 { w.push(", resolves ${if d > 0 { "up" } else { "down" }} ${step_words(d)} to ${s.name_of(y)}, ${s.chord_word(y)}") ; continue }
-            if k > j { w.push(", ${if d > 0 { "climbs" } else { "falls" }} by step to ${s.name_of(far)}, ${s.chord_word(far)}"); j = k; continue }
-            let go = if d == 0 { "stays on" } else if d > 0 { if size(d) >= 7 { "reaches up ${step_words(d)} to" } else { "rises ${step_words(d)} to" } } else { if size(d) >= 7 { "drops ${step_words(d)} to" } else { "falls ${step_words(d)} to" } }
-            w.push(", $go ${s.name_of(y)}")
-            if y.leans >= 0 { let ch = s.chord_at(y.leans); if ch is .Some(z) { w.push(", leaning on the ${s.chords[z].chord.calls(y.midi)} of ${s.chords[z].chord.name}") } }
-            else if q.long(y) > 1.2 { w.push(" and holds it for ${plain(q.long(y))} s") }
-        }
-        w.push(if e.hand { ", and hands the line over" } else if e.breath { ", breathes" } else { "" })
-        w.push(".\n")
-        out.push(w)
-        n += 1; start = i + 1
+        let end = if e.hand { ", and hands the line over" } else { when(e.breath, ", breathes") }
+        out.push("$n. ${s.hum_phrase(q, line, start, i)}$end.\n")
+        n += 1
+        start = i + 1
     }
     out
 }
-fn Song.chord_word(s: Song, e: Ev) -> str { let k = s.chord_at(e.at); let .Some(i) = k else { return "with no chord" }; let c = s.chords[i].chord.clone(); if c.empty { "alone" } else { "the ${c.calls(e.midi)} of ${c.name}" } }
 
-const COLOURS: [str; 10] = ["#c8553d", "#2f6f8f", "#d9a441", "#5b8c5a", "#7a5c99", "#b06a8c", "#4a7c7e", "#8f6f4e", "#5568a8", "#8a8a3a"]
-fn clean(w: str) -> str { w.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;") }
+/// The notes of a line from one to another, as gestures.
+priv fn Song.hum_phrase(s: Song, q: Study, line: Vec<Ev>, from: u64, to: u64) -> str {
+    let a = line[from]
+    let w = "${s.place(a.at)}, ${dynamic(a.loud)}: starts on ${s.name_of(a)}, ${s.chord_word(a)}"
+    let j = from
+    while j < to {
+        j += 1
+        let (x, y) = (line[j - 1], line[j])
+        let d = y.midi - x.midi
+        if x.leans >= 0 && size(d) > 0 && size(d) <= 2 {
+            let way = if d > 0 { "up" } else { "down" }
+            w.push(", resolves $way ${step_words(d)} to ${s.name_of(y)}, ${s.chord_word(y)}")
+            continue
+        }
+        let k = steps_on(line, j, to)
+        if k > j {
+            let way = if d > 0 { "climbs" } else { "falls" }
+            w.push(", $way by step to ${s.name_of(line[k])}, ${s.chord_word(line[k])}")
+            j = k
+            continue
+        }
+        let go = if d == 0 {
+            "stays on"
+        } else if d > 0 {
+            "${if size(d) >= 7 { "reaches up" } else { "rises" }} ${step_words(d)} to"
+        } else {
+            "${if size(d) >= 7 { "drops" } else { "falls" }} ${step_words(d)} to"
+        }
+        w.push(", $go ${s.name_of(y)}")
+        if y.leans >= 0 {
+            if s.chord_at(y.leans) is .Some(z) {
+                let c = s.chords[z].chord.clone()
+                w.push(", leaning on the ${c.calls(y.midi)} of ${c.name}")
+            }
+        } else if q.long(y) > 1.2 {
+            w.push(" and holds it for ${plain(q.long(y))} s")
+        }
+    }
+    w
+}
 
-/// The score as a picture: time across, pitch up, a colour for each part, cells outlined, chords, seams, cues and the peak marked.
-pub fn Song.svg(s: Song) -> str {
-    let q = s.study()
-    let across = if q.secs() > 90.0 { 12.0f64 } else { 24.0f64 }
-    let (left, high) = (96.0f64, 7.0f64)
-    let (lo, hi): (i64, i64) = (127, 0)
-    for x in q.sounds { lo = least(lo, x.midi); hi = most(hi, x.midi) }
-    if hi < lo { lo = 48; hi = 72 }
-    let (w, roll) = (left + q.secs() * across + 40.0, (hi - lo + 3).to_f64() * high)
-    let (top, drums) = (64.0f64, 14.0 * s.parts.len().to_f64())
-    let h = top + roll + drums + 146.0
-    let x_of = left - q.begin * across
-    let out = std.bytes.Bytes.new()
-    out.push_str("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${fixed(w, 0)}\" height=\"${fixed(h, 0)}\" viewBox=\"0 0 ${fixed(w, 0)} ${fixed(h, 0)}\" font-family=\"Helvetica, Arial, sans-serif\" font-size=\"11\">\n<rect width=\"100%\" height=\"100%\" fill=\"#fbf9f4\"/>\n")
-    out.push_str("<text x=\"$left\" y=\"20\" font-size=\"15\" fill=\"#222\">${clean(s.title)}</text>\n")
-    for y in lo..hi + 1 { if wrap(y, 12) == 0 { let v = fixed(top + (hi + 1 - y).to_f64() * high, 1); out.push_str("<line x1=\"$left\" x2=\"${fixed(w - 40.0, 1)}\" y1=\"$v\" y2=\"$v\" stroke=\"#e2ddd0\"/><text x=\"${fixed(left - 26.0, 0)}\" y=\"$v\" fill=\"#999\">${note_name(y)}</text>\n") } }
-    for c in s.sections {
-        let a = q.clock.time(c.at) * across + x_of
-        for b in 0..c.bars { let v = fixed(q.clock.time(c.at + b * c.metre.bar()) * across + x_of, 1); out.push_str("<line x1=\"$v\" x2=\"$v\" y1=\"${fixed(top, 0)}\" y2=\"${fixed(top + roll + drums, 0)}\" stroke=\"${if b == 0 { "#8d8676" } else { "#ece7da" }}\"/>\n") }
-        out.push_str("<text x=\"${fixed(a + 3.0, 1)}\" y=\"38\" fill=\"#444\" font-weight=\"bold\">${clean(c.name)}</text>\n")
+/// The end of a run of steps that sets out with note `j`: steps the same way are one gesture.
+priv fn steps_on(line: Vec<Ev>, j: u64, to: u64) -> u64 {
+    let d = line[j].midi - line[j - 1].midi
+    let k = j
+    while k < to
+        && size(d) > 0
+        && size(d) <= 2
+        && line[k].leans < 0
+        && size(line[k + 1].midi - line[k].midi) <= 2
+        && line[k + 1].midi != line[k].midi
+        && (line[k + 1].midi > line[k].midi) == (d > 0)
+        && line[k + 1].leans < 0
+    {
+        k += 1
     }
-    for c in s.chords { if c.long >= QUARTER { out.push_str("<text x=\"${fixed(q.clock.time(c.at) * across + x_of + 2.0, 1)}\" y=\"${fixed(top - 8.0, 0)}\" fill=\"#777\" font-size=\"9\">${clean(c.chord.name)}</text>\n") } }
-    for x in q.sounds {
-        let e = s.notes[x.ev]
-        let (a, z) = (q.clock.time(x.at) * across + x_of, q.clock.time(x.end) * across + x_of)
-        let y = top + (hi - x.midi).to_f64() * high + high * 0.5
-        let edge = if e.leans >= 0 { " stroke=\"#111\" stroke-width=\"1.2\"" } else if e.cell >= 0 && !e.tone { " stroke=\"${COLOURS[((e.cell + 4) % 10).to_u64()]}\" stroke-width=\"1.4\"" } else { "" }
-        out.push_str("<rect x=\"${fixed(a, 1)}\" y=\"${fixed(y, 1)}\" width=\"${fixed(std.num.max(z - a - 0.8, 1.2), 1)}\" height=\"${fixed(high - 1.0, 1)}\" rx=\"1.5\" fill=\"${COLOURS[x.part % 10]}\" fill-opacity=\"${fixed(0.25 + 0.75 * x.loud, 2)}\"$edge/>\n")
-    }
-    // one row a part: when it plays and how loud
-    for p in 0..s.parts.len() {
-        let y = top + roll + 8.0 + 14.0 * p.to_f64()
-        out.push_str("<text x=\"6\" y=\"${fixed(y + 9.0, 0)}\" fill=\"${COLOURS[p % 10]}\">${clean(s.parts[p].name)}</text>\n")
-        for e in s.notes { if e.part == p && e.voice == 0 { let (a, z) = (q.clock.time(e.at) * across + x_of, q.clock.time(e.end()) * across + x_of); let t = 2.0 + 9.0 * e.loud; out.push_str("<rect x=\"${fixed(a, 1)}\" y=\"${fixed(y + 6.0 - t * 0.5, 1)}\" width=\"${fixed(std.num.max(z - a - 0.6, 1.0), 1)}\" height=\"${fixed(t, 1)}\" fill=\"${COLOURS[p % 10]}\" fill-opacity=\"0.7\"/>\n") } }
-    }
-    // loudness of the whole, as a line
-    let base = top + roll + drums + 92.0
-    let line = ""
-    let t = q.from
-    while t < q.to { let beat = s.sections[s.section_at(t)].metre.beat(); line.push("${fixed(q.clock.time(t) * across + x_of, 1)},${fixed(base - 62.0 * s.level_at(t, t + beat), 1)} "); t += beat }
-    out.push_str("<polyline points=\"$line\" fill=\"none\" stroke=\"#444\" stroke-width=\"1.5\"/><text x=\"6\" y=\"${fixed(base - 20.0, 0)}\" fill=\"#444\">loudness</text>\n")
-    let v = fixed(q.clock.time(q.peak) * across + x_of, 1)
-    out.push_str("<line x1=\"$v\" x2=\"$v\" y1=\"${fixed(top, 0)}\" y2=\"${fixed(base, 0)}\" stroke=\"#c8553d\" stroke-dasharray=\"2 3\"/><text x=\"$v\" y=\"${fixed(base + 14.0, 0)}\" fill=\"#c8553d\">peak</text>\n")
-    for c in s.cues { let u = fixed(c.second * across + x_of, 1); out.push_str("<line x1=\"$u\" x2=\"$u\" y1=\"44\" y2=\"${fixed(base, 0)}\" stroke=\"#2f6f8f\" stroke-width=\"1.5\"/><text x=\"$u\" y=\"${fixed(base + 28.0, 0)}\" fill=\"#2f6f8f\">${clean(c.name)} ${plain(c.second)} s</text>\n") }
-    let sec: i64 = 0
-    while sec.to_f64() <= q.secs() { let u = fixed((sec.to_f64() + q.begin) * across + x_of, 1); out.push_str("<text x=\"$u\" y=\"${fixed(h - 4.0, 0)}\" fill=\"#aaa\" font-size=\"9\">$sec s</text>\n"); sec += 5 }
-    out.push_str("</svg>\n")
-    out.to_str() catch { _ => "" }
+    k
+}
+
+/// What a note is to its chord.
+priv fn Song.chord_word(s: Song, e: Ev) -> str {
+    let .Some(k) = s.chord_at(e.at) else { return "with no chord" }
+    let c = s.chords[k].chord.clone()
+    if c.empty { "alone" } else { "the ${c.calls(e.midi)} of ${c.name}" }
 }

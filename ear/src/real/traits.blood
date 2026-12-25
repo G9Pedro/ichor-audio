@@ -1,0 +1,137 @@
+/// The traits a listener uses to tell a hand from a machine.
+namespace ear
+
+/// Something measured on each note.
+priv struct Trait {
+    priv name: str
+    priv unit: str
+    /// Counted in doublings, or as it is.
+    priv doublings: bool
+    /// The smallest spread among players to believe in, on that scale.
+    priv least: f32
+    /// What to say when it lies below or above the players.
+    priv low: str
+    priv high: str
+}
+
+/// In the order of [[Touch.v]].
+priv const TRAITS: [Trait; 12] = [
+    Trait {
+        name: "attack"
+        unit: "ms"
+        doublings: true
+        least: 0.30
+        low: "speaks too fast"
+        high: "speaks too slowly"
+    },
+    Trait {
+        name: "scoop into pitch"
+        unit: "cents"
+        doublings: false
+        least: 4.0
+        low: "starts below its pitch more than they do"
+        high: "starts above its pitch more than they do"
+    },
+    Trait {
+        name: "slow pitch drift"
+        unit: "cents"
+        doublings: true
+        least: 0.35
+        low: "holds pitch too still"
+        high: "pitch wanders too far"
+    },
+    Trait {
+        name: "vibrato depth"
+        unit: "cents"
+        doublings: true
+        least: 0.35
+        low: "too little vibrato"
+        high: "too much vibrato"
+    },
+    Trait {
+        name: "vibrato rate"
+        unit: "a second"
+        doublings: false
+        least: 0.5
+        low: "vibrato too slow"
+        high: "vibrato too fast"
+    },
+    Trait {
+        name: "flutter in level"
+        unit: "dB"
+        doublings: true
+        least: 0.25
+        low: "level too even"
+        high: "level flutters too much"
+    },
+    Trait {
+        name: "spectral movement"
+        unit: "dB"
+        doublings: true
+        least: 0.25
+        low: "tone too frozen"
+        high: "tone moves too much"
+    },
+    Trait {
+        name: "partials on their own"
+        unit: "of 1"
+        doublings: false
+        least: 0.06
+        low: "partials move as one, like a filter on a wave"
+        high: "partials do not hold together"
+    },
+    Trait {
+        name: "bow or breath noise"
+        unit: "dB under the tone"
+        doublings: false
+        least: 2.0
+        low: "too clean between the partials"
+        high: "too much noise between the partials"
+    },
+    Trait {
+        name: "air above 3 kHz"
+        unit: "dB under the tone"
+        doublings: false
+        least: 2.0
+        low: "too little air"
+        high: "too much air"
+    },
+    Trait {
+        name: "brightness"
+        unit: "partials"
+        doublings: true
+        least: 0.15
+        low: "too dull"
+        high: "too bright"
+    },
+    Trait {
+        name: "fade"
+        unit: "dB a second"
+        doublings: false
+        least: 1.5
+        low: "dies away faster"
+        high: "grows where they fade"
+    }
+]
+
+// where each trait stands in the list
+priv const ATTACK: u64 = 0
+priv const SCOOP: u64 = 1
+priv const DRIFT: u64 = 2
+priv const VIBRATO_DEPTH: u64 = 3
+priv const VIBRATO_RATE: u64 = 4
+priv const FLUTTER: u64 = 5
+priv const MOVEMENT: u64 = 6
+priv const LOOSENESS: u64 = 7
+priv const NOISE: u64 = 8
+priv const AIR: u64 = 9
+priv const BRIGHTNESS: u64 = 10
+priv const FADE: u64 = 11
+
+/// What a trait reads when it could not be measured on a note.
+priv const NONE: f32 = -9999.0
+
+/// A trait on the scale it is counted on, and back.
+priv fn scale_of(k: u64, v: f32) -> f32 { if TRAITS[k].doublings { ln2(std.num.max(v, 0.0001)) } else { v } }
+
+priv fn unscale(k: u64, v: f32) -> f32 { if TRAITS[k].doublings { std.f32.exp(v * 0.6931472) } else { v } }

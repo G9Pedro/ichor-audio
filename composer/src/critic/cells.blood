@@ -1,0 +1,296 @@
+/// The cells: whether the piece is made of a few thoughts that come back changed.
+namespace composer
+
+/// What happened to a cell, in one word for each kind of change.
+priv fn turn_kind(w: str) -> str {
+    if w.contains(".inv") {
+        "upside down"
+    } else if w.contains(".retro") {
+        "backwards"
+    } else if w.contains(".aug") {
+        "slower"
+    } else if w.contains(".dim") {
+        "faster"
+    } else if w.contains(".to") {
+        "new ending"
+    } else if w.contains("[") {
+        "cut"
+    } else if w.contains(".seq") {
+        "sequence"
+    } else if w.contains(".fit") {
+        "new chord"
+    } else if w.contains("+") || w.contains("-") {
+        "moved"
+    } else {
+        "plain"
+    }
+}
+
+/// Finds cells that were written out by hand, by their steps and their rhythm: moved, upside down, slower or faster.
+pub fn Song.hear_cells(mut s: Song) {
+    // statements the reader numbered stay well below this
+    let next: i64 = 1000000
+    for c in 0..s.cells.len() {
+        let cell = s.cells[c].clone()
+        let n = cell.longs.len()
+        if n < 3 { continue }
+        let flat = cell.steps.all({ d => d == 0 })
+        for p in 0..s.parts.len() {
+            let line: Vec<u64> = []
+            for i in 0..s.notes.len() {
+                let e = s.notes[i]
+                if e.part == p && e.voice == e.stack - 1 && (e.hit == 0 || flat) { line.push(i) }
+            }
+            let i: u64 = 0
+            while i + n <= line.len() {
+                let .Some(upright) = s.shaped_like(cell, line, i, flat) else {
+                    i += 1
+                    continue
+                }
+                let long = s.notes[line[i]].long
+                let turn = if !upright {
+                    ".inv"
+                } else if long > cell.longs[0] {
+                    ".aug"
+                } else if long < cell.longs[0] {
+                    ".dim"
+                } else {
+                    "+0"
+                }
+                s.turns.push("${cell.name}$turn")
+                for j in i..i + n {
+                    s.notes[line[j]].cell = c.to_i64()
+                    s.notes[line[j]].turn = s.turns.len().to_i64() - 1
+                    s.notes[line[j]].statement = next
+                }
+                next += 1
+                i += n
+            }
+        }
+    }
+}
+
+/// Whether the notes from `i` on have the steps and the rhythm of a cell: true for upright, false for upside down.
+priv fn Song.shaped_like(s: Song, cell: Cell, line: Vec<u64>, i: u64, flat: bool) -> Option<bool> {
+    let first = s.notes[line[i]]
+    let n = cell.longs.len()
+    let (up, down): (bool, bool) = (true, true)
+    for j in 0..n {
+        let e = s.notes[line[i + j]]
+        // rhythm: every note in the same proportion, the last one free to be held or cut
+        if e.cell >= 0 || (j + 1 < n && e.long * cell.longs[0] != first.long * cell.longs[j]) {
+            return .None
+        }
+        if j > 0 {
+            let b = s.notes[line[i + j - 1]]
+            if e.at - b.end() > 0 && e.at - b.at != b.long { return .None }
+            let d = if flat { 0 } else { e.pitch.step - b.pitch.step }
+            if d != cell.steps[j - 1] { up = false }
+            if d != 0 - cell.steps[j - 1] { down = false }
+        }
+    }
+    if up { .Some(true) } else if down { .Some(false) } else { .None }
+}
+
+/// Whether a section holds the cell: written as one, or found by its shape, either way up.
+priv fn Song.holds_cell(s: Song, sec: u64, cell: i64, shape: Vec<i64>) -> bool {
+    if s.notes.any({ e => e.sec == sec && e.cell == cell }) { return true }
+    // three notes on one pitch are found by rhythm alone, never by shape
+    if shape.len() < 2 || shape.all({ d => d == 0 }) { return false }
+    for p in 0..s.parts.len() {
+        let line = [
+            e.clone() for e in s.notes if e.part == p
+                && e.sec == sec
+                && e.voice == e.stack - 1
+                && e.hit == 0
+        ]
+        if line.len() <= shape.len() { continue }
+        for i in 0..line.len() - shape.len() {
+            for way in [1i64, -1] {
+                let same = for j in 0..shape.len() {
+                    if line[i + j + 1].pitch.step - line[i + j].pitch.step != shape[j] * way { break false }
+                } else {
+                    true
+                }
+                if same { return true }
+            }
+        }
+    }
+    false
+}
+
+/// What holds the piece together, and what keeps its sections apart.
+priv fn check_unity(mut s: Song, q: Study) {
+    if s.cells.len() > 0 {
+        check_cells(mut s, q)
+    } else if q.secs() > 20.0 && !s.has_style("hymn") && !s.has_style("minimal") {
+        s.fault_all(
+            .Warning, "U00 no cell",
+            "the piece names no motif, so nothing holds it together that the desk can see",
+            "take three to six notes that matter, write cell NAME = ..., and build the parts from it"
+        )
+    }
+    check_contrast(mut s, q)
+    check_copies(mut s)
+}
+
+/// The cell stated most often is the thought of the piece. How often that is comes with it.
+priv fn Song.main_cell(s: Song) -> (u64, u64) {
+    let (home, best): (u64, u64) = (0, 0)
+    for c in 0..s.cells.len() {
+        let ids: Vec<i64> = []
+        for e in s.notes {
+            if e.cell == c.to_i64() && !e.tone && !ids.contains(e.statement) { ids.push(e.statement) }
+        }
+        if ids.len() > best {
+            best = ids.len()
+            home = c
+        }
+    }
+    (home, best)
+}
+
+/// Whether the main cell is everywhere, whether it grows, and whether the tune is made of cells at all.
+priv fn check_cells(mut s: Song, q: Study) {
+    let (home, times) = s.main_cell()
+    let (name, shape) = (s.cells[home].name.clone(), s.cells[home].steps.clone())
+    let n: u64 = 0
+    let missing: Vec<str> = []
+    for k in 0..s.sections.len() {
+        if s.sections[k].bars < 2 { continue }
+        n += 1
+        if !s.holds_cell(k, home.to_i64(), shape) { missing.push(s.sections[k].name.clone()) }
+    }
+    if times > 0 && n > 1 && (n - missing.len()) * 4 < n * 3 {
+        let list = std.text.join(missing, ", ")
+        s.fault_all(
+            .Error, "U01 cell missing",
+            "the cell `$name` is absent from $list, written or by ear: the piece forgets what it was about",
+            "let it in quietly: in the bass, slower (.aug), upside down (.inv), or its first notes only ([1..3])"
+        )
+    }
+    let kinds: Vec<str> = []
+    for e in s.notes {
+        if e.cell == home.to_i64() && e.turn >= 0 {
+            let k = turn_kind(s.turns[e.turn.to_u64()])
+            if k != "plain" && !kinds.contains(k) { kinds.push(k) }
+        }
+    }
+    if q.secs() > 60.0 && kinds.len() < 3 {
+        let ways = "${kinds.len()} way${if kinds.len() == 1 { "" } else { "s" }}"
+        s.fault_all(
+            .Warning, "U02 cell never grows",
+            "in ${fixed(q.secs(), 0)} s the cell `$name` is changed in only $ways: it repeats and does not grow",
+            "turn it: .inv .aug .to(1) [1..3] +2, or put a new chord under it"
+        )
+    }
+    let (own, all) = ([true for e in q.tune if e.cell >= 0].len(), q.tune.len())
+    if all >= 24 && own * 5 < all {
+        s.fault_all(
+            .Warning, "U03 wandering",
+            "only ${own * 100 / all} percent of the tune is built from a cell: the rest is new ideas, one after another",
+            "build the next phrase from the last one"
+        )
+    }
+    for c in 0..s.cells.len() {
+        if s.notes.any({ e => e.cell == c.to_i64() }) { continue }
+        s.say(
+            .Hint, "U05 unused cell", s.cells[c].line, 1, "",
+            "the cell `${s.cells[c].name}` is never played", "use it or remove it"
+        )
+    }
+}
+
+/// What a section is like to somebody who is not counting.
+priv struct Texture {
+    /// Notes a second.
+    priv busy: f64
+    /// Height and loudness, averaged over everything that sounds.
+    priv high: f64
+    priv loud: f64
+    priv families: Vec<Family>
+    priv shortest: i64
+}
+
+/// The texture of a section, or nothing if no pitch sounds in it.
+priv fn Song.texture(s: Song, q: Study, k: u64) -> Option<Texture> {
+    let c = s.sections[k].clone()
+    let end = c.at + c.bars * c.metre.bar()
+    let (high, loud, total): (f64, f64, f64) = (0.0, 0.0, 0.0)
+    let families: Vec<Family> = []
+    for x in q.sounds {
+        if x.at < c.at || x.at >= end { continue }
+        let long = (x.end - x.at).to_f64()
+        high += x.midi.to_f64() * long
+        loud += x.loud * long
+        total += long
+        let f = s.tools[x.tool].family
+        if !families.contains(f) { families.push(f) }
+    }
+    let (count, shortest): (f64, i64) = (0.0, 1000000)
+    for e in s.notes {
+        if e.sec != k { continue }
+        count += 1.0
+        shortest = least(shortest, e.long)
+        if e.hit > 0 && !families.contains(.Drums) { families.push(.Drums) }
+    }
+    if total <= 0.0 { return .None }
+    let secs = q.clock.time(end) - q.clock.time(c.at)
+    .Some(Texture { busy: count / secs, high: high / total, loud: loud / total, families, shortest })
+}
+
+/// In how many ways two textures clearly differ.
+priv fn Texture.differs(a: Texture, b: Texture) -> i64 {
+    let d: i64 = 0
+    if apart(a.busy, b.busy) > 0.25 * std.num.max(b.busy, a.busy) { d += 1 }
+    if apart(a.high, b.high) >= 5.0 { d += 1 }
+    if apart(a.loud, b.loud) >= 0.15 { d += 1 }
+    if a.families.len() != b.families.len() || a.families.any({ f => !b.families.contains(f) }) { d += 1 }
+    if a.shortest != b.shortest { d += 1 }
+    d
+}
+
+/// Neighbours must differ in something.
+priv fn check_contrast(mut s: Song, q: Study) {
+    let last: Option<Texture> = .None
+    for k in 0..s.sections.len() {
+        let .Some(now) = s.texture(q, k) else { continue }
+        if last is .Some(b) {
+            let (c, before) = (s.sections[k].clone(), s.sections[k - 1].clone())
+            let d = now.differs(b)
+            if c.key.home() != before.key.home() || c.key.minor != before.key.minor { d += 1 }
+            if d < 2 && c.bars >= 4 {
+                let same = "as busy, as high, as loud, as quick and as coloured as `${before.name}`"
+                s.fault_at(
+                    if d == 0 { .Error } else { .Warning }, "U04 no contrast", c.at,
+                    "`${c.name}` is $same: it all sounds the same",
+                    "change two of these clearly: how many notes, how high, how loud, who plays, the shortest note"
+                )
+            }
+        }
+        last = .Some(now)
+    }
+}
+
+/// A return that is only a copy.
+priv fn check_copies(mut s: Song) {
+    for k in 0..s.sections.len() {
+        for j in 0..k {
+            let (a, b) = (s.sections[j].clone(), s.sections[k].clone())
+            let bar = a.metre.bar()
+            if a.bars != b.bars || a.bars < 2 || bar != b.metre.bar() { continue }
+            let same = for x in 0..a.bars {
+                if s.bar_print(a.at + x * bar, bar) != s.bar_print(b.at + x * bar, bar) { break false }
+            } else {
+                true
+            }
+            if same {
+                s.fault_at(
+                    if k == j + 1 { .Error } else { .Warning }, "P10 plain copy", b.at,
+                    "`${b.name}` is `${a.name}` again, note for note and just as loud",
+                    "bring it back changed: fewer notes, another player, a new chord under the same tune"
+                )
+            }
+        }
+    }
+}

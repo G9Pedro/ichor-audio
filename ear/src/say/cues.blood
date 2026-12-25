@@ -1,0 +1,74 @@
+/// Cues: moments from outside the music, and whether the music meets them.
+namespace ear
+
+/// A named moment from outside the music: a cut, a title, a landing.
+pub struct Cue { pub at: f32, pub name: str }
+
+/// Reads cues, one a line: seconds or minutes:seconds, then a name. Lines starting with # are skipped, and so is anything
+/// that does not start with a time.
+pub fn cues_from(text: str) -> Vec<Cue> {
+    let out: Vec<Cue> = []
+    for line in text.lines() {
+        let l = line.trim().replace(",", " ").replace("\t", " ")
+        if l.is_empty() || l.starts_with("#") { continue }
+        let time = l.split(" ")[0].clone()
+        let .Some(at) = seconds_in(time) else { continue }
+        out.push(Cue { at, name: l[time.len()..l.len()].trim().clone() })
+    }
+    out.sort_by(|a, b| order(a.at, b.at))
+    out
+}
+
+/// A time written as seconds or as minutes:seconds.
+priv fn seconds_in(text: str) -> Option<f32> {
+    let s: f64 = 0.0
+    for part in text.split(":") {
+        let v = std.num.parse_f64(part) catch { std.Malformed { .. } => { return .None } }
+        s = s * 60.0 + v
+    }
+    .Some(s.to_f32())
+}
+
+/// Says how a cue is met.
+priv fn say_cue(d: Heard, c: Cue) -> str {
+    if c.at >= d.seconds { return "the sound is over by then" }
+    let h: view Nerve = d.nerve
+    // the strongest start near the cue, nearness counting too
+    let (best, top): (Option<Onset>, f32) = (.None, 0.0)
+    for o in d.pulse.onsets {
+        let e = o.at - c.at
+        let v = o.salience * std.f32.exp(-e * e / 0.045)
+        if std.f32.abs(e) < 0.45 && v > top {
+            top = v
+            best = .Some(o)
+        }
+    }
+    let a = std.num.min((c.at * PACE).to_u64(), h.steps - 1)
+    let step = phon_step(
+        over(h.sone.view_of(), a.saturating_sub(10), std.num.max(a, 1)),
+        over(h.sone.view_of(), a + 1, a + 9)
+    )
+    let start = if best is .Some(o) {
+        if top < 0.05 { NO_START } else { say_start(o, o.at - c.at) }
+    } else {
+        NO_START
+    }
+    "$start; loudness ${if step >= 0.0 { "up" } else { "down" }} ${ones(std.f32.abs(step))} phon"
+}
+
+priv const NO_START: str = "nothing starts here"
+
+/// Says how a start that comes `late` seconds after a cue sits with it.
+priv fn say_start(o: Onset, late: f32) -> str {
+    let how = if std.f32.abs(late) < 0.045 {
+        "lands on it"
+    } else if late < 0.0 {
+        "sound comes early"
+    } else if late < 0.125 {
+        "a little late, still together"
+    } else {
+        "sound comes late"
+    }
+    let size = if o.salience > 1.0 { "big" } else if o.salience > 0.35 { "clear" } else { "small" }
+    "$how (${ones(late * 1000.0)} ms), a $size start, ${ones(o.rise)} ms to speak"
+}

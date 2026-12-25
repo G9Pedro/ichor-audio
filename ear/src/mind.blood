@@ -7,28 +7,14 @@
 /// Panksepp 1995, Guhn 2007, Grewe 2007, and, for harmony that surprises, Cheung 2019.
 namespace ear
 
-pub const REGISTERS: u64 = 7
-const REGISTER_NAMES: [str; 7] = ["sub", "bass", "low middle", "middle", "upper middle", "presence", "air"]
-const REGISTER_TOP: [f32; 7] = [60.0, 150.0, 400.0, 1000.0, 2500.0, 5000.0, 99999.0]
-
-/// A part of the piece that hangs together.
-@derive(Copy)
-pub struct Section { pub from: f32, pub to: f32, pub sone: f32, pub key: Key, pub tempo: f32, pub clear: f32, pub sharp: f32, pub rough: f32 }
-
-@derive(Copy)
-pub enum Why { Burst, Entry, Opening, Release, Hush, Harmony, Climb, Soar }
-/// A reason a listener might shiver, when, and how strongly it is there (0 to 1).
-@derive(Copy)
-pub struct Trigger { pub at: f32, pub why: Why, pub strength: f32, pub size: f32 }
-
-/// Lists are by step.
+/// What a listener makes of a recording. Lists are by step.
 pub struct Mind {
     /// Loudness share of each register: `share[step][register]`.
     pub share: Vec<Vec<f32>>
     /// Lines that move on their own, about 0 to 6; notes sounding; and 0 to 1 for how far that is past what can be followed.
     pub strands: Vec<f32>, pub voices: Vec<f32>, pub crowd: Vec<f32>
-    /// What leads: 0 nothing, 1 a line of notes, 2 the beat, 3 a held or washing texture; and how clearly, 0 to 1.
-    pub leads: Vec<u8>, pub front: Vec<f32>
+    /// What leads, and how clearly, 0 to 1.
+    pub leads: Vec<Lead>, pub front: Vec<f32>
     /// Which register pulls the ear.
     pub focus: Vec<u8>
     /// The key at each moment (as in [[Key]]), how well it fits, and how far the harmony is from it.
@@ -37,13 +23,16 @@ pub struct Mind {
     pub turning: Vec<f32>
     /// Dissonance from beating and grating partials together, 0 to 1.
     pub bite: Vec<f32>
+    /// How tense it is, 0 at rest and 1 as tight as it gets.
     pub tension: Vec<f32>
     /// 0 when the moment was to be expected from what came before, 1 when it is as unlike it as any two moments; and
     /// the harmony's part of that.
     pub surprise: Vec<f32>, pub turn: Vec<f32>
     /// 1 when this passage has been heard before almost exactly.
     pub known: Vec<f32>
+    /// How much newer what follows is than what came before.
     pub novelty: Vec<f32>
+    /// The chance of a shiver, 0 to 1, and the reasons for one.
     pub chill: Vec<f32>
     pub triggers: Vec<Trigger>
     pub sections: Vec<Section>
@@ -57,361 +46,56 @@ pub struct Mind {
     pub home: Key
 }
 
-fn register_of(f: f32) -> u64 { let r: u64 = 0; while r < 6 && f > REGISTER_TOP[r] { r += 1 }; r }
-
-/// How many strands start things on their own, over two seconds around a glance.
-fn strands_at(rise: Vec<Vec<f32>>, i: u64) -> f32 {
-    let n = rise[0].len()
-    let (a, b) = (if i > 40 { i - 40 } else { 0 }, std.num.min(i + 41, n))
-    if b < a + 20 { return 0.0 }
-    let m: Vec<f32> = []
-    for r in rise { m.push(mean(r[a..b])) }
-    let (tr, all): (f32, f32) = (0.0, 0.0)
-    for p in 0..rise.len() {
-        for q in p..rise.len() {
-            let s: f32 = 0.0
-            for j in a..b { s += (rise[p][j] - m[p]) * (rise[q][j] - m[q]) }
-            if p == q { tr += s; all += s * s } else { all += 2.0 * s * s }
-        }
+/// Puts everything together. Each part leans on what the ones before it wrote down.
+priv fn Mind.make(h: Nerve, t: Tones, p: Pulse) -> Mind needs { std.tasks.Tasks } {
+    let m = Mind {
+        share: [], strands: [], voices: [], crowd: [], leads: [], front: [], focus: [], key: [],
+        key_fit: [], away: [], turning: [], bite: [], tension: [], surprise: [], turn: [], known: [],
+        novelty: [], chill: [], triggers: [], sections: [], bands: [], span: [], height: [], variety: 0.0,
+        wander: 0.0, home: Key { which: 0, fit: 0.0, lead: 0.0 }
     }
-    if all <= 0.000000001 { 0.0 } else { tr * tr / all }
+    let run = sums_of(h, t)
+    let kick = kicks_by_step(h, p)
+    read_registers(mut m, h)
+    read_strands(mut m, h, t, p)
+    read_harmony(mut m, h, t, run)
+    read_leads(mut m, h, t, p, kick)
+    let memory = memorise(mut m, h, run, kick)
+    read_surprise(mut m, h, t, memory)
+    read_sections(mut m, h, p, run, memory)
+    m.tension = tension_of(h, p, m)
+    m.triggers = find_triggers(h, t, p, m)
+    m.chill = chill_of(m, h.steps)
+    m
 }
 
-/// One moment for remembering by: what it sounds like and what notes are in it.
-struct Moment { look: Vec<f32>, notes: Vec<f32> }
-fn far(a: Moment, b: Moment) -> (f32, f32) {
-    let (s, t): (f32, f32) = (0.0, 0.0)
-    for i in 0..a.look.len() { let d = a.look[i] - b.look[i]; s += d * d }
-    for i in 0..12u64 { let d = a.notes[i] - b.notes[i]; t += d * d }
-    (std.f32.sqrt(s), std.f32.sqrt(t))
-}
-
-/// Puts everything together.
-pub fn Mind.make(h: Nerve, t: Tones, p: Pulse) -> Mind needs { std.tasks.Tasks } {
-    let n = h.steps
-    let places: Vec<Place> = []
-    for k in 0..PLACES { places.push(Place.new(k)) }
-    let out = Mind { share: [], strands: [], voices: [], crowd: [], leads: [], front: [], focus: [], key: [], key_fit: [], away: [], turning: [], bite: [], tension: [], surprise: [], turn: [], known: [], novelty: [], chill: [], triggers: [], sections: [], bands: [], span: [], height: [], variety: 0.0, wander: 0.0, home: Key { which: 0, fit: 0.0, lead: 0.0 } }
-    // ---- registers, step by step
-    let span: Vec<f32> = []
-    let height: Vec<f32> = []
-    let bands: Vec<Vec<f32>> = []
-    for i in 0..n {
-        let near: Vec<f32> = Vec.filled(PLACES, 0.0)
-        for g in (i * STEP)..((i + 1) * STEP) { for k in 0..PLACES { near[k] += h.sones[g * PLACES + k] * 0.1 } }
-        let s: Vec<f32> = Vec.filled(REGISTERS, 0.0)
-        let whole: f32 = 0.0
-        for k in 0..PLACES { s[register_of(places[k].f)] += near[k]; whole += near[k] }
-        for r in 0..REGISTERS { s[r] = s[r] / std.num.max(whole, 0.001) }
-        // how wide a stretch of the ear is in use, and where its middle is
-        let (c, lo, hi, m): (f32, f32, f32, f32) = (0.0, 0.0, 0.0, 0.0)
-        for k in 0..PLACES { let was = c; c += near[k] / std.num.max(whole, 0.001); m += near[k] * places[k].cam; if was < 0.08 && c >= 0.08 { lo = places[k].cam }; if was < 0.92 && c >= 0.92 { hi = places[k].cam } }
-        span.push(if whole > 0.3 { hi - lo } else { 0.0 }); height.push(m / std.num.max(whole, 0.001))
-        out.share.push(move s)
-        let b: Vec<f32> = []
-        for q in 0..19u64 { b.push(near[q * 4] + near[q * 4 + 1] + near[q * 4 + 2] + near[q * 4 + 3]) }
-        bands.push(move b)
-    }
-    // ---- strands
-    let rise: Vec<Vec<f32>> = []
-    for q in 0..10u64 {
-        let r: Vec<f32> = []
-        let fast: f32 = 0.0
-        for g in 0..h.glances {
-            let s: f32 = 0.0
-            if g >= 4 { for k in (q * PLACES / 10)..((q + 1) * PLACES / 10) { s += std.num.max(h.sones[g * PLACES + k] - h.sones[(g - 4) * PLACES + k], 0.0) } }
-            fast += s
-            // forty a second, squashed so a quiet strand beside a loud one still counts
-            if g % 5 == 4 { r.push(std.f32.sqrt(fast * 0.2)); fast = 0.0 }
-        }
-        rise.push(smooth(r.view_of(), 1))
-    }
-    let all: Vec<u64> = []
-    for i in 0..n { all.push(i) }
-    let strands = std.tasks.par_map_dynamic(all.view_of(), 16, |i| strands_at(rise, i * 2 + 1))
-    let count: Vec<f32> = []
-    for i in 0..n { count.push(if h.sone[i] > 0.3 { t.notes[i].len().to_f32() * ramp(t.pitched[i], 0.15, 0.5) } else { 0.0 }) }
-    out.voices = smooth(count.view_of(), 5)
-    for i in 0..n {
-        let s = if h.sone[i] > 0.3 { std.num.max(strands[i], 1.0) } else { 0.0 }
-        out.strands.push(s)
-        out.crowd.push(std.num.clamp(0.55 * ramp(s, 2.2, 4.5) + 0.25 * ramp(out.voices[i], 3.5, 6.5) + 0.30 * ramp(p.busy[i], 6.0, 14.0), 0.0, 1.0))
-    }
-    // ---- key
-    let sum: Vec<f32> = Vec.filled(12, 0.0)
-    let run: Vec<Vec<f64>> = [[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]]
-    for i in 0..n {
-        let r = run[i].clone()
-        for c in 0..12u64 { let v = (t.chroma[i][c] + 0.15 * t.bass[i][c]) * std.f32.sqrt(h.sone[i]) * t.pitched[i]; sum[c] += v; r[c] += v.to_f64() }
-        run.push(move r)
-    }
-    out.home = Key.of(sum.view_of())
-    let spots: Vec<u64> = []
-    for i in 0..(n / 5 + 1) { spots.push(i * 5) }
-    let fits = std.tasks.par_map_dynamic(spots.view_of(), 8, |m| { let c = around(run, m, 70); key_fits(c.view_of()) })
-    let best: Vec<f32> = Vec.filled(24, 0.0)
-    let back: Vec<Vec<u8>> = []
-    for i in 0..fits.len() {
-        let who: u64 = 0
-        for k in 0..24u64 { if best[k] > best[who] { who = k } }
-        let next: Vec<f32> = []
-        let from: Vec<u8> = []
-        for k in 0..24u64 { let stay = best[k]; let go = best[who] - 1.6; next.push(std.num.max(stay, go) + fits[i][k]); from.push(if stay >= go { k.to_u8() } else { who.to_u8() }) }
-        best = move next
-        back.push(move from)
-    }
-    let at: u64 = 0
-    for k in 0..24u64 { if best[k] > best[at] { at = k } }
-    let path: Vec<u8> = Vec.filled(fits.len(), 0u8)
-    for q in 0..fits.len() { let i = fits.len() - 1 - q; path[i] = at.to_u8(); at = back[i][at].to_u64() }
-    let grate = smooth(t.grate.view_of(), 2)
-    for i in 0..n {
-        let j = std.num.min((i + 2) / 5, path.len() - 1)
-        out.key.push(path[j]); out.key_fit.push(fits[j][path[j].to_u64()])
-        let (here, place) = (scaled(around(run, i, 6).view_of()), scaled(around(run, i, 90).view_of()))
-        let sure = ramp(t.pitched[i], 0.1, 0.4) * (if h.sone[i] > 0.5 { 1.0f32 } else { 0.0 })
-        out.away.push(apart(tonal(here.view_of()).view_of(), tonal(place.view_of()).view_of()) * sure)
-        let (was, is_) = (scaled(around(run, i - std.num.min(i, 8), 5).view_of()), scaled(around(run, std.num.min(i + 8, n), 5).view_of()))
-        out.turning.push(apart(tonal(was.view_of()).view_of(), tonal(is_.view_of()).view_of()) * sure)
-        // more notes grate more; what counts is how much beyond that
-        out.bite.push(std.num.clamp(0.75 * ramp(grate[i], 0.10 + 0.05 * out.voices[i], 0.50 + 0.07 * out.voices[i]) * sure + 0.25 * ramp(h.rough[i], 0.3, 2.5), 0.0, 1.0))
-    }
-    // ---- what leads
-    let change = smooth(p.flux.view_of(), 20)
-    let kick: Vec<f32> = []
-    for i in 0..n { kick.push(change[i * STEP + 5] / (h.sone[i] + 1.0)) }
-    let held: Vec<f32> = []
-    for i in 0..n { held.push(if t.line[i] > 0.0 { t.lead[i] } else { 0.0 }) }
-    let steady = smooth(held.view_of(), 8)
-    for i in 0..n {
-        if h.sone[i] < 0.5 { out.leads.push(0u8); out.front.push(0.0); out.focus.push(3u8); continue }
-        // a line stands out when it holds a good share of the pitch (four equal parts have a quarter each), lies above the middle and is not buried in noise
-        let line = ramp(steady[i], 0.22, 0.65) * ramp(t.pitched[i], 0.1, 0.6) * (0.65 + 0.35 * ramp(t.line[i], 48.0, 67.0)) * (1.0 - 0.4 * out.crowd[i])
-        let beat = p.clear[i] * ramp(kick[i], 0.004, 0.030) * 0.95
-        let wash = 0.30 * (1.0 - ramp(kick[i], 0.004, 0.030)) + 0.12
-        let v = std.num.max(line, std.num.max(beat, wash))
-        out.leads.push(if v < 0.22 { 0u8 } else if v == line { 1u8 } else if v == beat { 2u8 } else { 3u8 })
-        out.front.push(std.num.clamp(v, 0.0, 1.0))
-        // the ear goes to what is loud and moving
-        let (who, top): (u64, f32) = (3, 0.0)
-        for r in 0..REGISTERS {
-            let was = out.share[if i > 6 { i - 6 } else { 0 }][r] * h.sone[if i > 6 { i - 6 } else { 0 }]
-            let now = out.share[i][r] * h.sone[i]
-            let pull = now * (0.4 + std.num.min(std.f32.abs(now - was) / (was + 0.5), 2.0)) + (if v == line && register_of(hz(t.line[i])) == r { h.sone[i] * 0.3 } else { 0.0f32 })
-            if pull > top { top = pull; who = r }
-        }
-        out.focus.push(who.to_u8())
-    }
-    // ---- memory: four moments a second
-    let quarter = n / 5
-    let moments: Vec<Moment> = []
-    for i in 0..quarter {
-        let look: Vec<f32> = Vec.filled(20, 0.0)
-        for j in (i * 5)..(i * 5 + 5) { for q in 0..19u64 { look[q] += std.f32.sqrt(bands[j][q]) * 0.2 }; look[19] += std.f32.sqrt(kick[j]) * 1.5 }
-        let c = scaled(around(run, i * 5 + 2, 4).view_of())
-        let notes: Vec<f32> = []
-        for v in c { notes.push(std.f32.sqrt(v)) }
-        moments.push(Moment { look: move look, notes: move notes })
-    }
-    // how far apart two moments of this piece usually are
-    let (dl, dn): (Vec<f32>, Vec<f32>) = ([], [])
-    let dice = Dice { s: 77 }
-    for _ in 0..4000u32 {
-        let (a, b) = (((dice.roll() + 1.0) * 0.5 * quarter.to_f32()).to_u64(), ((dice.roll() + 1.0) * 0.5 * quarter.to_f32()).to_u64())
-        if a >= quarter || b >= quarter || a == b { continue }
-        let (x, y) = far(moments[a], moments[b])
-        dl.push(x); dn.push(y)
-    }
-    // a piece that hardly changes must not have its crumbs blown up into surprises
-    let (ul, un) = (std.num.max(rank(dl.view_of(), 0.5), 1.0), std.num.max(rank(dn.view_of(), 0.5), 0.25))
-    out.variety = rank(dl.view_of(), 0.5) / std.num.max(std.f32.sqrt(rank(h.sone.view_of(), 0.5)), 0.5); out.wander = rank(dn.view_of(), 0.5)
-    let quarters: Vec<u64> = []
-    for i in 0..quarter { quarters.push(i) }
-    let guesses = std.tasks.par_map_dynamic(quarters.view_of(), 4, |i| {
-        if i < 2 { return (1.0f32, 1.0f32, 0.0f32) }
-        // the two seconds before now, laid over every earlier stretch of two seconds
-        let reach = std.num.min(i, 8)
-        let near: Vec<(f32, u64)> = []
-        let copy: f32 = 99.0
-        for s in reach..(if i >= 4 { i - 3 } else { 0 }) {
-            let (d, w): (f32, f32) = (0.0, 0.0)
-            for j in 1..(reach + 1) { let (x, y) = far(moments[i - j], moments[s - j]); let g = 1.0 / j.to_f32(); d += g * (0.6 * x / ul + 0.4 * y / un); w += g }
-            near.push((d / w, s))
-            let (x, y) = far(moments[i], moments[s])
-            if i >= s + 8 || s + 4 <= i { copy = std.num.min(copy, 0.5 * d / w + 0.5 * (0.6 * x / ul + 0.4 * y / un)) }
-        }
-        near.sort_by(|a, b| order(a.0, b.0))
-        // expect more of the same, and what followed last time if this has been here before
-        let (sx, sy) = far(moments[i], moments[i - 1])
-        let (ex, ey): (f32, f32) = (sx / ul, sy / un)
-        for q in 0..std.num.min(near.len(), 3) {
-            if near[q].0 > 0.6 { break }
-            let (x, y) = far(moments[i], moments[near[q].1])
-            let doubt = near[q].0 * 0.5
-            ex = std.num.min(ex, x / ul + doubt); ey = std.num.min(ey, y / un + doubt)
-        }
-        (ex, ey, copy)
-    })
-    let (sa, sb, sk): (Vec<f32>, Vec<f32>, Vec<f32>) = ([], [], [])
-    for i in 0..n {
-        let j = std.num.min(i / 5, quarter - 1)
-        let sound_ = ramp(h.sone[i], 0.2, 1.0)
-        sa.push(std.num.clamp(0.6 * guesses[j].0 + 0.4 * guesses[j].1 * sound_, 0.0, 1.5)); sb.push(std.num.clamp(guesses[j].1 * sound_ * ramp(t.pitched[i], 0.1, 0.4), 0.0, 1.5))
-        sk.push(if j < 6 { 0.0 } else { 1.0 - ramp(guesses[j].2, 0.12, 0.55) })
-    }
-    out.surprise = smooth(sa.view_of(), 2); out.turn = smooth(sb.view_of(), 2); out.known = smooth(sk.view_of(), 4)
-    // ---- sections: where the before and the after are each like themselves and not like each other
-    let half = quarter / 2
-    let wide: u64 = 6
-    let nov: Vec<f32> = []
-    for i in 0..half {
-        let (in_, out_, a, b): (f32, f32, f32, f32) = (0.0, 0.0, 0.0, 0.0)
-        for x in 1..(wide + 1) { for y in 1..(wide + 1) {
-            let g = std.f32.exp(-((x * x + y * y).to_f32()) / 30.0)
-            // two before, two after, and one of each, half a second apart
-            if i >= x && i >= y && x != y { let (u, v) = far(moments[(i - x) * 2], moments[(i - y) * 2]); in_ += g * (0.65 * u / ul + 0.35 * v / un); a += g }
-            if i + x <= half && i + y <= half && x != y { let (u, v) = far(moments[(i + x - 1) * 2], moments[(i + y - 1) * 2]); in_ += g * (0.65 * u / ul + 0.35 * v / un); a += g }
-            if i >= x && i + y <= half { let (u, v) = far(moments[(i - x) * 2], moments[(i + y - 1) * 2]); out_ += g * (0.65 * u / ul + 0.35 * v / un); b += g }
-        } }
-        nov.push(if a > 0.0 && b > 0.0 { std.num.max(out_ / b - in_ / a, 0.0) } else { 0.0 })
-    }
-    for i in 0..n { out.novelty.push(nov[std.num.min(i / 10, half - 1)]) }
-    let cuts: Vec<f32> = [0.0]
-    for i in 3..(half - std.num.min(half, 3)) {
-        let a = if i > 5 { i - 5 } else { 0 }
-        if nov[i] < 0.30 || nov[i] < peak(nov.view_of(), a, i + 6) { continue }
-        // the exact place: the biggest change of loudness and tone within half a second
-        let (s, big): (u64, f32) = (i * 10, 0.0)
-        for j in (i * 10 - 10)..std.num.min(i * 10 + 11, n - 4) {
-            let d: f32 = 0.0
-            for q in 0..19u64 { let e = std.f32.sqrt(bands[j + 2][q]) - std.f32.sqrt(bands[j - 2][q]); d += e * e }
-            if d > big { big = d; s = j }
-        }
-        let sec = s.to_f32() / PACE
-        if sec - cuts[cuts.len() - 1] >= 2.0 && n.to_f32() / PACE - sec >= 1.5 { cuts.push(sec) }
-    }
-    cuts.push(n.to_f32() / PACE)
-    for i in 0..(cuts.len() - 1) {
-        let (a, b) = ((cuts[i] * PACE).to_u64(), std.num.min((cuts[i + 1] * PACE).to_u64(), n))
-        let c: Vec<f32> = []
-        for q in 0..12u64 { c.push((run[b][q] - run[a][q]).to_f32()) }
-        let taps: Vec<f32> = []
-        for j in a..b { taps.push(p.tempo[j]) }
-        out.sections.push(Section { from: cuts[i], to: cuts[i + 1], sone: over(h.sone.view_of(), a, b), key: Key.of(c.view_of()), tempo: rank(taps.view_of(), 0.5), clear: over(p.clear.view_of(), a, b), sharp: over(h.sharp.view_of(), a, b), rough: over(h.rough.view_of(), a, b) })
-    }
-    // ---- tension
+/// Tension, step by step: loudness, height, harmony, onset rate and rise together.
+priv fn tension_of(h: Nerve, p: Pulse, m: Mind) -> Vec<f32> {
     let raw: Vec<f32> = []
     let climb = smooth(h.sone.view_of(), 10)
-    for i in 0..n {
+    for i in 0..h.steps {
         let loud = ramp(ln2(std.num.max(h.sone[i], 0.01)), 1.0, 5.8)
-        let j = if i > 40 { i - 40 } else { 0 }
-        let up = ramp(ln2((climb[i] + 0.5) / (climb[j] + 0.5)), 0.1, 1.5)
-        raw.push(0.30 * loud + 0.20 * ramp(out.away[i], 0.10, 0.65) + 0.20 * out.bite[i] + 0.10 * ramp(p.busy[i], 1.0, 12.0) + 0.10 * ramp(height[i], 10.0, 21.0) + 0.10 * up)
+        let up = ramp(ln2((climb[i] + 0.5) / (climb[i.saturating_sub(40)] + 0.5)), 0.1, 1.5)
+        raw.push(
+            0.30 * loud + 0.20 * ramp(m.away[i], 0.10, 0.65) + 0.20 * m.bite[i]
+                + 0.10 * ramp(p.busy[i], 1.0, 12.0) + 0.10 * ramp(m.height[i], 10.0, 21.0) + 0.10 * up
+        )
     }
-    out.tension = smooth(raw.view_of(), 8)
-    out.triggers = shivers(h, t, p, out, span.view_of())
-    // ---- one curve out of the triggers
-    let chance: Vec<f32> = Vec.filled(n, 1.0)
-    for g in out.triggers {
-        let a = (g.at * PACE).to_u64()
-        for i in (if a > 6 { a - 6 } else { 0 })..std.num.min(a + 60, n) {
-            // a shiver comes up within a second and is gone in three
-            let d = (i.to_f32() - a.to_f32()) / PACE
-            let shape = if d < 0.0 { 1.0 + d / 0.3 } else { std.f32.exp(-d / 1.2) }
-            chance[i] *= 1.0 - std.num.clamp(weight_of(g.why) * g.strength * shape, 0.0, 0.95)
-        }
-    }
-    out.bands = move bands; out.span = move span; out.height = move height
-    for i in 0..n { out.chill.push((1.0 - chance[i]) * (1.0 - 0.45 * out.crowd[i])) }
-    out
-}
-
-/// How often studies found each trigger behind a reported shiver, turned into a ceiling. Rough by nature.
-fn weight_of(w: Why) -> f32 { match w { .Burst => 0.28, .Entry => 0.22, .Opening => 0.14, .Release => 0.20, .Hush => 0.26, .Harmony => 0.20, .Climb => 0.30, .Soar => 0.20 } }
-
-/// The sum of the running table over `half` steps to each side.
-fn around(run: Vec<Vec<f64>>, m: u64, half: u64) -> Vec<f32> {
-    let (a, b) = (if m > half { m - half } else { 0 }, std.num.min(m + half + 1, run.len() - 1))
-    let out: Vec<f32> = []
-    for c in 0..12u64 { out.push((run[b][c] - run[std.num.min(a, b)][c]).to_f32()) }
-    out
-}
-
-/// Looks for the moments studies of shivers keep naming.
-fn shivers(h: Nerve, t: Tones, p: Pulse, m: Mind, span: [f32]) -> Vec<Trigger> {
-    let n = h.steps
-    let found: Vec<Trigger> = []
-    let s = h.sone.view_of()
-    let top: f32 = 0.0
-    for i in 20..(n - std.num.min(n, 30)) {
-        let sec = i.to_f32() / PACE
-        let (before, after) = (over(s, i - 20, i), over(s, i + 2, i + 14))
-        let long_before = over(s, if i > 60 { i - 60 } else { 0 }, i - 2)
-        // a burst: twice as loud within a breath
-        let grow = (after + 0.5) / (over(s, i - 10, i) + 0.5)
-        if grow > 1.45 && after > 4.0 {
-            // a swell is felt where it arrives, a blow where it starts
-            let when = i
-            if (s[i + 2] + 0.5) / (s[i - 2] + 0.5) < 1.35 { for j in i..(i + 30) { if s[j] > s[when] { when = j } } }
-            found.push(Trigger { at: when.to_f32() / PACE, why: .Burst, strength: ramp(grow, 1.4, 2.6), size: grow })
-        }
-        // a hush, then an arrival
-        let low = trough(s, i - 16, i)
-        if low < 0.45 * long_before && after > 1.8 * low + 1.0 && long_before > 3.0 && after > 0.6 * long_before && s[i - 1] < 0.65 * after { found.push(Trigger { at: sec, why: .Hush, strength: ramp(after / (low + 0.5), 1.8, 5.0) * ramp(low / long_before, 0.55, 0.15), size: low / long_before }) }
-        // a new voice: a register that was empty fills and stays
-        for r in 1..REGISTERS {
-            let (was, now, kept): (f32, f32, f32) = (0.0, 0.0, 0.0)
-            for j in (if i > 60 { i - 60 } else { 0 })..(i - 2) { was = std.num.max(was, m.share[j][r] * s[j]) }
-            for j in (i + 2)..(i + 14) { now += m.share[j][r] * s[j] / 12.0 }
-            for j in (i + 16)..(i + 28) { kept += m.share[j][r] * s[j] / 12.0 }
-            if now > 1.6 * was + 0.8 && kept > 0.6 * now && now > 0.10 * after { found.push(Trigger { at: sec, why: .Entry, strength: ramp(now / (was + 0.8), 1.5, 4.0), size: r.to_f32() }) }
-        }
-        // the space opens
-        let (narrow, open) = (over(span, if i > 50 { i - 50 } else { 0 }, i - 4), over(span, i + 2, i + 22))
-        if open - narrow > 3.5 && after > 0.9 * before { found.push(Trigger { at: sec, why: .Opening, strength: ramp(open - narrow, 3.0, 9.0), size: open - narrow }) }
-        // dissonance leans, then gives way
-        let (lean_, rest) = (over(m.bite.view_of(), i - 10, i - 1) + 0.6 * over(m.away.view_of(), i - 10, i - 1), over(m.bite.view_of(), i + 2, i + 14) + 0.6 * over(m.away.view_of(), i + 2, i + 14))
-        if lean_ - rest > 0.24 && over(t.pitched.view_of(), i - 10, i + 14) > 0.5 && after > 0.45 * before && after > 2.0 { found.push(Trigger { at: sec, why: .Release, strength: ramp(lean_ - rest, 0.2, 0.55), size: lean_ - rest }) }
-        // harmony that was not expected, but makes a chord
-        let odd = over(m.turn.view_of(), i, i + 5)
-        if odd > 0.85 && m.turning[i] > 0.35 && over(t.pitched.view_of(), i, i + 10) > 0.5 && over(m.bite.view_of(), i + 3, i + 12) < 0.5 && after > 2.0 { found.push(Trigger { at: sec, why: .Harmony, strength: ramp(odd, 0.75, 1.3) * ramp(m.turning[i], 0.25, 0.7), size: odd }) }
-        // a long climb that gets there
-        if i > 80 && after > 8.0 && after >= 0.98 * peak(smooth(s, 6).view_of(), i - 80, i + 14) {
-            let (a, b, c) = (over(s, i - 80, i - 55), over(s, i - 50, i - 25), over(s, i - 22, i))
-            if b > 1.05 * a && c > 1.05 * b && after > 1.6 * a { found.push(Trigger { at: sec, why: .Climb, strength: ramp(after / (a + 1.0), 1.5, 4.0), size: after / (a + 1.0) }) }
-        }
-        // the leading line reaches higher than it ever has, and holds
-        let hold: f32 = 0.0
-        for j in i..(i + 12) { if t.line[j] > 0.0 && std.f32.abs(t.line[j] - t.line[i]) < 1.0 { hold += t.lead[j] } }
-        if t.line[i] > 60.0 && hold > 4.0 { if t.line[i] > top + 1.5 && top > 0.0 && i > 100 { found.push(Trigger { at: sec, why: .Soar, strength: ramp(hold / 12.0, 0.3, 0.7) * ramp(t.line[i] - top, 1.0, 5.0), size: t.line[i] }) }; top = std.num.max(top, t.line[i]) }
-    }
-    // the same thing seen from neighbouring steps is one thing: keep the strongest of each kind within a second and a half
-    let kept: Vec<Trigger> = []
-    for g in found {
-        let beaten = g.strength < 0.12
-        for o in found { if same(o.why, g.why) && std.f32.abs(o.at - g.at) < 1.5 && (o.strength > g.strength || (o.strength == g.strength && o.at < g.at)) { beaten = true; break } }
-        if !beaten { kept.push(snap(g, p)) }
-    }
-    kept
-}
-fn number_of(w: Why) -> u8 { match w { .Burst => 0, .Entry => 1, .Opening => 2, .Release => 3, .Hush => 4, .Harmony => 5, .Climb => 6, .Soar => 7 } }
-fn same(a: Why, b: Why) -> bool { number_of(a) == number_of(b) }
-/// Moves a trigger onto the strongest start near it.
-fn snap(g: Trigger, p: Pulse) -> Trigger {
-    let out = g
-    let best: f32 = 0.0
-    for o in p.onsets { if std.f32.abs(o.at - g.at) < 0.35 && o.salience > best { best = o.salience; out.at = o.at } }
-    out
+    smooth(raw.view_of(), 8)
 }
 
 /// Everything the ear can say about one recording.
 pub struct Heard { pub seconds: f32, pub nerve: Nerve, pub tones: Tones, pub pulse: Pulse, pub mind: Mind }
+
 /// Listens to a recording from start to finish.
 pub fn listen(s: Sound) -> Heard needs { std.tasks.Tasks } {
     if s.left.len() < 38400 {
         // too short to have a form: give it the silence that would follow it
         let (l, r) = (s.left.clone(), s.right.clone())
-        while l.len() < 38400 { l.push(0.0); r.push(0.0) }
+        while l.len() < 38400 {
+            l.push(0.0)
+            r.push(0.0)
+        }
         return listen(Sound { left: move l, right: move r })
     }
     let nerve = Nerve.hear(s)
