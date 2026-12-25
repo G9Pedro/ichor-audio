@@ -1,0 +1,148 @@
+/// Every tone control moves the measured sound the way it promises, and none of them touches a part nobody asked about.
+namespace orchestra
+
+priv fn someone(id: str, who: str, seats: u32) -> Part {
+    Part { id: id.clone(), who: who.clone(), how: "long", seats, notes: [], spot: -99.0, gain: 0.0, wet: 1.0, at: [] }
+}
+/// What these tests listen in. The hall is small so that they are quick; a tone is made on the stage and at the microphones, not by it.
+priv fn listening_room() -> Building { Building.read(hall_page("ROOM") ?? "") }
+/// A setting with some lines of a page.
+priv fn with_lines(lines: Vec<str>) -> Setting {
+    let s = Setting.usual()
+    for l in lines { assert s.reads(words(l)) }
+    assert s.wrong.len() == 0
+    s
+}
+/// How the microphones hear a part, octave by octave from 125 Hz, in decibels, with nobody's notes in the way: its first desk, without
+/// the lowest octave's waves.
+priv fn Setting.colour(s: Setting, r: Room, p: Part) -> [f32; 7] {
+    let cast = s.cast(r.building, [p.clone()])[0].clone()
+    let place = r.clone()
+    let spot = cast.spot(if p.seats == 1 { -7.0f32 } else if is_fiddle(p.who) { -11.0 } else { -16.0 })
+    let c = cast.chairs[0].clone()
+    let d = place.desk(c, c, spot, cast.close, cast.presence, cast.bells)
+    place.at_once(d)
+    let (x, y) = place.heard(place.desks[d].one, d)
+    for (f, g) in cast.bells { bell(mut x, f, g); bell(mut y, f, g) }
+    let (out, fader): ([f32; 7], f32) = ([0.0; 7], cast.fader() * cast.fader())
+    for o in 0..7u64 { out[o] = tens((energy(octave_of(x, OCTAVES[o])) + energy(octave_of(y, OCTAVES[o]))) * fader) }
+    out
+}
+/// What some lines do to a part: louder than usual, brighter than usual, and every octave, in decibels.
+@derive(Copy)
+priv struct Moved { louder: f32, brighter: f32, each: [f32; 7] }
+/// Everything these lines do, each list of them on its own, all at the same time.
+priv fn changed_by(p: Part, wishes: Vec<Vec<str>>) -> Vec<Moved> needs { std.tasks.Tasks } {
+    let r = Room.open(listening_room())
+    let all: Vec<Vec<str>> = [[]]
+    for w in wishes { all.push(w.clone()) }
+    let heard = std.tasks.par_map_dynamic(all.view_of(), 1, |w| with_lines(w).colour(r, p))
+    let out: Vec<Moved> = []
+    for i in 1..heard.len() {
+        let d: [f32; 7] = [0.0; 7]
+        for o in 0..7u64 { d[o] = heard[i][o] - heard[0][o] }
+        out.push(
+            Moved { louder: (d[1] + d[2] + d[3] + d[4] + d[5]) / 5.0, brighter: (d[4] + d[5] + d[6] - d[1] - d[2] - d[3]) / 3.0, each: d }
+        )
+    }
+    out
+}
+
+test "with nothing asked everybody sits, points and is heard exactly as before" {
+    let b = Building.read(hall_page("HALL") ?? "")
+    let parts: Vec<Part> = [
+        someone("vsolo.violin", "violin", 1), someone("first.violin.long", "violin", 12), someone("horns.horn", "horn", 4)
+    ]
+    let s = Setting.usual()
+    let plain = b.cast(parts)
+    // a line about the violins leaves the horns alone, and `usual` leaves everybody alone
+    let asked: Vec<Vec<str>> = [[], ["tone all usual"], ["tone violin warm", "tone violin usual"]]
+    for lines in asked {
+        let t = s.clone()
+        for l in lines { let _ = t.reads(words(l)) }
+        let cast = t.cast(b, parts)
+        for i in 0..3u64 {
+            for k in 0..plain[i].chairs.len() {
+                assert cast[i].chairs[k].key() == plain[i].chairs[k].key(); assert cast[i].chairs[k].away == 0.0
+            }
+            assert cast[i].close.minus(plain[i].close).length() == 0.0
+            assert cast[i].spot(-7.0) == -7.0 && cast[i].keeps() == 1.0 && cast[i].presence == 0.0 && cast[i].bow == 1.0 &&
+                cast[i].bells.len() == 0
+        }
+    }
+    assert s.together == 1.0 && s.ringing == 1.0
+    let t = s.clone()
+    let _ = t.reads(["tone", "violin", "warm"])
+    assert t.cast(b, parts)[2].chairs[0].key() == plain[2].chairs[0].key()
+    assert t.cast(b, parts)[0].chairs[0].key() != plain[0].chairs[0].key()
+}
+test "warm is darker, bright is brighter, and more is more" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        for p in [someone("a", "violin", 1), someone("b", "cello", 8), someone("c", "trumpet", 2), someone("d", "clarinet", 1)] {
+            let last: f32 = -99.0
+            for m in changed_by(p, [["tone all $n"] for n in ["-6", "warm", "usual", "bright", "6"]]) {
+                assert m.brighter > last + 0.2
+                assert std.f32.abs(m.louder) < 2.6
+                last = m.brighter
+            }
+        }
+    }
+}
+test "each cause does what it says" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let p = someone("tune.violin", "violin", 1)
+        let m = changed_by(
+            p, [
+                ["tone violin face 60"], ["tone tune face 120"], ["tone strings back 2"]
+                ["tone violin bright", "tone violin presence 0", "tone violin face 0"]
+                ["tone violin bright", "tone violin presence 8", "tone violin face 0"], ["equaliser violin 2000 -6"]
+            ]
+        )
+        // turned away it is darker, and further away still more
+        assert m[0].brighter < -1.0 && m[1].brighter < m[0].brighter - 0.8
+        // two metres back it is softer
+        assert m[2].louder < -0.7
+        // a brighter microphone lifts what is around 5000 hertz and nothing low
+        assert m[4].each[5] > m[3].each[5] + 0.3 && std.f32.abs(m[4].each[1] - m[3].each[1]) < 0.2
+        // the equaliser takes what it is told to take
+        assert m[5].each[4] < -4.5 && m[5].each[1] > -0.6
+        // the close microphone goes where it is told
+        let one = with_lines(["tone violin microphone 0.8"]).cast(Building.read(hall_page("HALL") ?? ""), [p.clone()])[0].clone()
+        assert std.f32.abs(one.close.minus(one.chairs[0].at).length() - 0.8) < 0.01
+    }
+}
+test "a bow further from the bridge takes the top out of the string and leaves it as loud" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let heard: Vec<(f32, f32)> = []
+        for bow in [0.8f32, 1.0, 1.4] {
+            let r = Row.new(3.0)
+            r.play(
+                "violin", "long", [Note { at: 0.1, midi: 69.0, long: 2.4, v: 0.5, to: 0.5, slur: false, shake: 1.0 }], 1,
+                ready("violin", [69.0]).bowed(bow)
+            )
+            let keeps = if bow == 1.0 { 1.0 } else { std.f32.exp(0.8 * std.f32.ln(bow)) }
+            let loud: f32 = 0.0
+            for x in r.a { loud += x * x }
+            let top: f32 = 0.0
+            for x in octave_of(r.a, 8000.0) { top += x * x }
+            heard.push((tens(loud) + 2.0 * 4.3429448 * std.f32.ln(keeps), tens(top) - tens(loud)))
+        }
+        assert heard[0].1 > heard[1].1 + 0.5 && heard[2].1 < heard[1].1 - 0.5
+        assert std.f32.abs(heard[0].0 - heard[1].0) < 1.0 && std.f32.abs(heard[2].0 - heard[1].0) < 1.0
+    }
+}
+test "a tone nobody can have is refused with what there is" {
+    let b = Building.read(hall_page("HALL") ?? "")
+    let parts: Vec<Part> = [someone("tune.violin", "violin", 1), someone("low.tuba", "tuba", 1)]
+    for (line, piece) in [
+        ("tone kazoo warm", "there are tune, low"), ("tone tuba bow 1.2", "low.tuba has no bow"), (
+            "tone tuba back 4", "would stand in a wall"
+        )
+        ("tone tune shiny", "warm, usual, bright"), ("tone tune face 400", "from -90.0 to 180.0"), ("equaliser tune 3000 40", "up to 12 dB")
+    ] {
+        let s = Setting.usual()
+        assert s.reads(words(line))
+        let all = "${std.text.join(s.wrong, " ")} ${std.text.join(s.untrue(b, parts), " ")}"
+        assert all.contains(piece)
+    }
+}

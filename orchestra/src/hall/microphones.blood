@@ -1,0 +1,79 @@
+/// Microphones, and a listener's two ears, which are microphones with a head between them.
+namespace orchestra
+
+/// One microphone: where it hangs, which way it looks, and how much of it goes to the left and to the right.
+pub struct Microphone { pub name: str, pub kind: Microphone.Kind, pub at: Place, pub aim: Place, pub left: f32, pub right: f32 }
+
+/// How a microphone hears from the side. `Ball` is a small open one set in a sphere, which looks ahead only at the top;
+/// `Ear` is one side of a head whose middle is at the place given, and it looks straight out of that side.
+@derive(Copy, Eq)
+pub enum Microphone.Kind { Ball, Omni, Wide, Cardioid, Eight, Ear }
+/// Reads the word a page uses for a kind.
+pub fn Microphone.Kind.read(w: str) -> Option<Microphone.Kind> {
+    if w == "ball" { .Some(.Ball) } else if w == "omni" { .Some(.Omni) } else if w == "wide" { .Some(.Wide) }
+    else if w == "cardioid" { .Some(.Cardioid) } else if w == "eight" { .Some(.Eight) } else if w == "ear" { .Some(.Ear) } else { .None }
+}
+
+/// Three on a tree over the conductor and one further out on each side: the way orchestras have been recorded since 1954.
+pub fn tree() -> Vec<Microphone> {
+    [
+        hung("left", -1.0, 0.0, 3.2, 1.0, 0.0), hung("right", 1.0, 0.0, 3.2, 0.0, 1.0), hung("middle", 0.0, 1.1, 3.1, 0.62, 0.62)
+        hung("farleft", -4.0, 0.3, 3.2, 0.62, 0.0), hung("farright", 4.0, 0.3, 3.2, 0.0, 0.62)
+    ]
+}
+/// One microphone of the tree, looking down into the orchestra.
+priv fn hung(name: str, x: f32, y: f32, z: f32, left: f32, right: f32) -> Microphone {
+    Microphone {
+        name: name.clone(), kind: .Ball, at: Place { x, y, z }, aim: Place { x: x * 0.8, y: 5.0 - y, z: 1.0 - z }.unit(), left, right
+    }
+}
+
+/// Somebody sitting at `seat`, looking at the middle of the stage.
+pub fn listener(seat: Place) -> Vec<Microphone> {
+    let ahead = Place { x: 0.0 - seat.x, y: 4.0 - seat.y, z: 0.0 }.unit()
+    let side = Place { x: ahead.y, y: 0.0 - ahead.x, z: 0.0 }
+    [
+        Microphone { name: "leftear", kind: .Ear, at: seat, aim: side.times(-1.0), left: 1.0, right: 0.0 }
+        Microphone { name: "rightear", kind: .Ear, at: seat, aim: side, left: 0.0, right: 1.0 }
+    ]
+}
+
+/// Half the width of a head, in metres.
+priv const HEAD: f32 = 0.0875
+/// How much later, in metres, a sound reaches an ear than the middle of the head, for a sound `cosine` off the ear's own axis:
+/// straight over on the near side, round the curve on the far side (Woodworth 1938).
+pub fn Microphone.lag(m: Microphone, cosine: f32) -> f32 {
+    if m.kind != .Ear { return 0.0 }
+    if cosine >= 0.0 { 0.0 - HEAD * cosine } else { HEAD * std.f32.asin(std.num.min(0.0 - cosine, 1.0)) }
+}
+
+/// How loud each octave is from `cosine` off the axis, as multipliers.
+pub fn Microphone.hears(m: Microphone, cosine: f32) -> [f32; 8] {
+    let out: [f32; 8] = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+    match m.kind {
+        .Omni => {}
+        .Ball => {
+            // in front the ball throws the wave back at the microphone and lifts the top; behind it there is a shadow. Heard from
+            // everywhere at once it is nearly even (after the published curves of such microphones)
+            let ahead: [f32; 8] = [0.0, 0.0, 0.3, 1.0, 2.3, 3.8, 5.0, 5.0]
+            let behind: [f32; 8] = [0.0, 0.0, 0.5, 2.0, 4.5, 7.0, 10.0, 13.0]
+            for i in 0..8u64 { out[i] = std.f32.exp(0.11512925 * ahead[i] - 0.05756463 * behind[i] * (1.0 - cosine)) }
+        }
+        .Wide => {
+            let open: [f32; 8] = [0.80, 0.76, 0.72, 0.70, 0.68, 0.64, 0.58, 0.52]
+            for i in 0..8u64 { out[i] = std.f32.abs(open[i] + (1.0 - open[i]) * cosine) }
+        }
+        .Cardioid => {
+            let open: [f32; 8] = [0.58, 0.54, 0.51, 0.50, 0.49, 0.46, 0.42, 0.38]
+            for i in 0..8u64 { out[i] = std.f32.abs(open[i] + (1.0 - open[i]) * cosine) }
+        }
+        .Eight => { for i in 0..8u64 { out[i] = cosine } }
+        .Ear => {
+            // a hard ball in front of a wave: up to twice the pressure on the near side, a shadow on the far one (Brown and Duda 1998)
+            let angle = std.f32.acos(std.num.clamp(cosine, -1.0, 1.0)) * 1.2
+            let lift = 1.05 + 0.95 * std.f32.cos(angle)
+            for i in 0..8u64 { let w = PI * OCTAVES[i] * HEAD / 343.0; out[i] = std.f32.sqrt((1.0 + lift * lift * w * w) / (1.0 + w * w)) }
+        }
+    }
+    out
+}

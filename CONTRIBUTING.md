@@ -65,7 +65,7 @@ In each part, `src/main.blood` reads the command line. A file such as `src/criti
 ### Add an instrument
 
 1. In `orchestra/src`, work out how it moves. Strings are in `strings.blood`, things you blow in `winds.blood`, things you strike in `metal.blood`. Name the paper or book the model follows.
-2. In `orchestra/src/players.blood`, say how to ask it for a line, and how strong it is. In `hall.blood`, give it a seat and a direction.
+2. In `orchestra/src/players.blood`, say how to ask it for a line, and how strong it is. In `hall/seating.blood`, give it chairs and a direction, and in `hall/voice.blood` the deepest note its body can send out.
 3. In `composer/src/players.blood`, add it to `everybody` with its range, its weight and its job, so that the critic can judge it.
 4. Test its pitch and loudness in `orchestra/src/orchestra_tests.blood`.
 5. Add it to the list of players in `composer/README.md`, and to the models in `orchestra/README.md`.

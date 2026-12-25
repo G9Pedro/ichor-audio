@@ -427,9 +427,9 @@ fn ladder(x: Vec<f32>, v: f32) -> f32 {
 }
 
 /// One part, for one or more players on the same line. Each has their own instrument, breath and nerves.
-pub fn Row.wind(mut t: Row, line: Vec<Note>, habits: Vec<Habit>, p0: Pipe, seats: u32) {
+pub fn Row.wind(mut t: Row, line: Vec<Note>, habits: Vec<Habit>, p0: Pipe, from: u32, to: u32, seats: u32) {
     let which: Vec<u64> = []
-    for note in line { let j: u64 = 0; while std.f32.abs(habits[j].midi - note.midi) >= 0.01 { j += 1 }; which.push(j) }
+    for note in line { let j: u64 = 0; while std.f32.abs(habits[j].midi - note.midi) >= 0.5 { j += 1 }; which.push(j) }
     // from ninety-six thousand moments a second to forty-eight
     let comb: Vec<f32> = []
     for i in 0..31u32 {
@@ -438,7 +438,7 @@ pub fn Row.wind(mut t: Row, line: Vec<Note>, habits: Vec<Habit>, p0: Pipe, seats
         comb.push(0.46 * w * (if i == 15 { 1.0 } else { std.f32.sin(PI * 0.46 * x) / (PI * 0.46 * x) }))
     }
     let last = line[line.len() - 1]
-    for seat in 0..seats {
+    for seat in from..to {
         let c = luck(line[0].at + seat.to_f32() * 2.3, line[0].midi, 90 + seat)
         let p = p0
         let own = if p.lips { 1.0 + 0.004 * c.next() } else { 1.0f32 }
@@ -449,9 +449,9 @@ pub fn Row.wind(mut t: Row, line: Vec<Note>, habits: Vec<Habit>, p0: Pipe, seats
         let late = 0.007 * c.next() + 0.006
         let sour = 0.035 * c.next()
         let side = chair(seat, seats)
-        let from = std.num.max(line[0].at - 0.02, 0.0)
-        let start = frame(from)
-        let n = frame(last.at + last.long + 0.35 - from)
+        let begin = std.num.max(line[0].at - 0.02, 0.0)
+        let start = frame(begin)
+        let n = frame(last.at + last.long + 0.35 - begin)
         let (idx, press, want): (u64, f32, f32) = (0, 0.0, 0.0)
         let (now, drift, nerves): (f32, f32, f32) = (line[0].midi - 0.25, 0.0, 0.0)
         let (vib, tongue): (f32, f32) = (0.0, 0.0)
@@ -467,7 +467,7 @@ pub fn Row.wind(mut t: Row, line: Vec<Note>, habits: Vec<Habit>, p0: Pipe, seats
         for i in 0..n {
             for half in 0..2u64 {
                 if half == 0 && i % 24 == 0 {
-                    let s = from + i.to_f32() / RATE - late
+                    let s = begin + i.to_f32() / RATE - late
                     while idx + 1 < line.len() && s >= line[idx + 1].at + nudge { idx += 1; nudge = 0.006 * c.next(); vib = 0.0; fresh = !line[idx].slur }
                     let note = line[idx]
                     let u = s - note.at

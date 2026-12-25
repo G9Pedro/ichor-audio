@@ -1,0 +1,36 @@
+/// What can be typed after a command, without playing anything.
+namespace ichor
+
+test "flags are lines of a desk, and the rest are words in order" {
+    let t = read_flags(["my.song", "--hall", "ROOM ring 1.2", "out.wav", "--tone", "vsolo warm"])
+    assert t.wrong == ""
+    assert t.words == ["my.song", "out.wav"]
+    assert t.lines == "hall ROOM ring 1.2\ntone vsolo warm\n"
+}
+
+test "a flag nobody knows is refused with the ones there are" {
+    let t = read_flags(["my.song", "--reverb", "2"])
+    assert t.wrong.starts_with("there is no --reverb; choose hall, tone, ")
+}
+
+test "a flag without a value is refused" {
+    let t = read_flags(["my.song", "out.wav", "--hall"])
+    assert t.wrong == "--hall wants what a desk would say after `hall`, in quotes"
+}
+
+test "a desk may not say what needs a part above it" {
+    assert desk_fault("steady 0.24\nmix vsolo 2 -6\n") == ""
+    assert desk_fault("steady 0.24\n  seat 1 2\n").contains("the desk says `seat 1 2`")
+}
+
+test "what is typed wrongly gives back 2, and a hall nobody knows 1" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        assert serve(["play", "only.song"]) == 2
+        assert serve(["play", "none.song", "out.wav"]) == 2
+        assert serve(["play", "a.song", "b.wav", "--reverb", "2"]) == 2
+        assert serve(["tone"]) == 2
+        assert serve(["hall", "try", "HALL", "ROOM"]) == 2
+        assert serve(["hall", "check", "HALLO"]) == 1
+        assert serve(["hall", "check", "HALL ring 1.8"]) == 0
+    }
+}

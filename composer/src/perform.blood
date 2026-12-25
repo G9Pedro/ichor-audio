@@ -36,6 +36,7 @@ pub struct Stream {
 
 /// Everything the orchestra needs.
 pub struct Performance {
+    /// Where it is played, with what to change about the place.
     pub hall: str
     /// In seconds, with the time the hall takes to fall silent.
     pub length: f64
@@ -81,8 +82,10 @@ pub fn perform(s: Song) -> Performance {
     }
 }
 
-/// How long a hall goes on after the last note, in seconds.
-priv fn ringing(hall: str) -> f64 { match hall { "CATHEDRAL" => 4.5, "HALL" => 2.6, "ROOM" => 1.4, _ => 1.0 } }
+/// How long a hall goes on after the last note, in seconds. A building file is taken for a hall of the usual size.
+priv fn ringing(hall: str) -> f64 {
+    match hall.split(" ")[0].replace("BOX-", "") { "CATHEDRAL" => 4.5, "ROOM" => 1.4, "SMALL" => 1.0, _ => 2.6 }
+}
 
 /// Whether a part carries the tune in a section.
 pub fn Song.leads(s: Song, part: u64, sec: u64) -> bool {

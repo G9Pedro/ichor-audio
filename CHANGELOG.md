@@ -12,6 +12,17 @@ What changed in Ichor, newest first.
 
 ### Command line
 
+#### Features
+
+- `ichor hall` looks at a hall, changes one thing in it, says what to expect, and then measures it. `ichor hall try` plays the same seconds of a song in two halls, and `ichor hall paths` gives the ways a sound takes, for drawing.
+- `ichor tone SONG.song` says what the tone lines of a song do to its parts, octave by octave.
+- `play`, `tone` and `hall try` take a line of a desk as a flag, for once: `--hall "ROOM ring 1.2" --tone "vsolo warm"`.
+
+#### Improvements
+
+- A line in a `.desk` wins over the same line in the song. The song used to win.
+- `ichor orchestra clap HALL` prints the same table as `ichor hall measure HALL`.
+
 #### Fixes
 
 - `ichor play` says so when a `.desk` beside the song cannot be read, instead of playing without it.
@@ -19,6 +30,10 @@ What changed in Ichor, newest first.
 - `ichor ear real` lists the recordings it had to leave out, and says when a folder cannot be looked into.
 
 ### Composer
+
+#### Features
+
+- `hall` takes a building file and changes: `hall HALL ring 1.8 audience half`.
 
 #### Fixes
 
@@ -28,6 +43,16 @@ What changed in Ichor, newest first.
 - D03 can be heard: six or more crescendos that all arrive are now named. The rule could never fire before.
 - U04 compares a section with the last one heard, also when a silent section stands between them.
 - H08 counts 21st, 22nd and 23rd.
+
+### Orchestra
+
+#### Features
+
+- **A building instead of a room:** walls, balconies, steps and people decide the first echoes, the tail and the lowest octave, for every chair. A hall can be changed with a few words or built from a page of text. [HALL.md](orchestra/HALL.md) shows how.
+- **Players hear each other:** they tune, time and balance a little to one another, and free strings and drums ring along. Every song sounds different from before. `together 0` and `ringing 0` turn this off.
+- `tone` makes a part warmer or brighter by moving the player, the microphone and the bow, and `equaliser` is there too.
+- `moving 1` lets single players sway as they play. It is off unless a page asks for it.
+- The rooms from before are kept as `BOX-SMALL`, `BOX-ROOM`, `BOX-HALL` and `BOX-CATHEDRAL`.
 
 ### Code
 

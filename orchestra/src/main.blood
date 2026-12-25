@@ -15,21 +15,15 @@ pub fn serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdi
     }
     if what == "tune" { tune_(args.get_cloned(1) ?? "viola", num(args.get_cloned(2) ?? "6").to_u32()); return 0 }
     if what == "snaps" { snaps(args.get_cloned(1) ?? "trombone", "long"); return 0 }
-    if what == "clap" {
-        // what the room does with one clap from every chair: how soon, how clear, how long
-        let place = room(args.get_cloned(1) ?? "HALL")
-        for who in ["violin", "violin2", "viola", "cello", "bass", "horn", "trumpet", "trombone", "flute", "timpani", "piano", "harp"] {
-            let (a, _) = seat_of(who)
-            let (l, r) = place.clap(who, a.0, a.1, -99.0, 1.0, 5u32)
-            let (all, early, first, side): (f32, f32, f32, f32) = (0.0, 0.0, 0.0, 0.0)
-            let start: u64 = 0
-            for i in 0..l.len() { if std.f32.abs(l[i]) + std.f32.abs(r[i]) > 0.05 && start == 0 { start = i }; let p = l[i] * l[i] + r[i] * r[i]; all += p; if start > 0 && i < start + 3840 { early += p }; if start > 0 && i < start + 240 { first += p; side += r[i] * r[i] - l[i] * l[i] } }
-            let (sum, t10, t35): (f32, f32, f32) = (0.0, 0.0, 0.0)
-            for k in 0..l.len() { let i = l.len() - 1 - k; sum += l[i] * l[i] + r[i] * r[i]; if sum < all * 0.000316 { t35 = i.to_f32() }; if sum < all * 0.1 { t10 = i.to_f32() } }
-            std.sys.Stdio.eprintln("${who}: starts ${(start.to_f32() / 48.0).to_i32()} ms, clarity ${db(early / (all - early)).to_i32()} dB, direct against the rest ${db(first / (all - first)).to_i32()} dB, dies in ${(t35 - t10) / 48000.0 * 60.0 / 25.0} s, leans ${(side / first * 100.0).to_i32()}, level ${db(all).to_i32()}")
-        }
-        return 0
+    if what == "listen" {
+        let s = read_score(std.sys.Fs.read_text(args.get_cloned(1) ?? "") catch { _ => { std.sys.Stdio.eprintln("orchestra listen SCORE.notes"); return 1 } })
+        let (place, _, jobs) = s.seated()
+        let (before, after) = place.listen(mut jobs, s.setting.together)
+        return say(before.against(after))
     }
+    if what == "tone" { return tone_text(std.sys.Fs.read_text(args.get_cloned(1) ?? "") catch { _ => { std.sys.Stdio.eprintln("orchestra tone SCORE.notes"); return 1 } }) }
+    if what == "clap" { return hall_desk(["measure", args.get_cloned(1) ?? "HALL"]) }
+    if what == "hall" { return hall_desk([args[i].clone() for i in 1..args.len()]) }
     if what == "weigh" {
         // how strong one player is at each loudness, against what a real one gives at forte
         let all: Vec<(str, str, f32, f32)> = [("violin", "long", 74.0, 89.0), ("violin", "short", 74.0, 89.0), ("violin", "pluck", 69.0, 80.0), ("viola", "long", 64.0, 87.0), ("viola", "short", 64.0, 87.0), ("viola", "pluck", 60.0, 80.0), ("cello", "long", 53.0, 90.0), ("cello", "short", 53.0, 90.0), ("cello", "pluck", 48.0, 83.0), ("bass", "long", 40.0, 92.0), ("bass", "short", 40.0, 92.0), ("bass", "pluck", 36.0, 86.0), ("horn", "long", 60.0, 100.0), ("trumpet", "long", 70.0, 101.0), ("trombone", "long", 55.0, 101.0), ("tuba", "long", 41.0, 102.0), ("piano", "hit", 60.0, 95.0), ("piano", "felt", 60.0, 84.0), ("harp", "pluck", 62.0, 87.0), ("marimba", "hit", 62.0, 91.0), ("timpani", "hit", 45.0, 104.0), ("bassdrum", "hit", 36.0, 102.0), ("snare", "hit", 38.0, 99.0), ("cymbals", "hit", 49.0, 100.0), ("tambourine", "hit", 54.0, 92.0), ("woodblock", "hit", 76.0, 93.0)]
@@ -124,8 +118,7 @@ pub fn serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdi
 /// Plays a page of notes into a WAV file, and says what the last stage did to it.
 pub fn play_text(text: str, out: str) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
     let s = read_score(text)
-    for w in s.wrong { std.sys.Stdio.eprintln(w) }
-    if s.wrong.len() > 0 { return 1 }
+    if !s.fits() { return 1 }
     let (done, t) = s.play().print(s.loud, s.shine)
     let m = audio.measure_lufs(done.samples.view_of(), 48000u32)
     std.sys.Stdio.eprintln("finish: ${t.worst} dB off at ${t.at} s, usually ${t.usual}; pumping ${t.pump} dB; dirt ${t.dirt} dB at ${t.dirt_at} s; ${m.integrated_lufs} LUFS, true peak ${m.true_peak_dbtp}")

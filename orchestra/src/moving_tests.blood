@@ -1,0 +1,74 @@
+/// Players who sway: the colour may move, the pitch may not, and two steps mixed must be the place between them.
+namespace orchestra
+
+/// A room with one desk for a violin alone, and a job for it.
+priv fn alone(who: str, seats: u32) -> (Room, Job) {
+    let r = Room.open(Building.read(hall_page("ROOM") ?? ""))
+    let c = r.building.chair(who, 0)
+    let desk = r.desk(c, c, -7.0, r.building.close_to([c.clone()]), 0.0, [])
+    (r, Job { who: who.clone(), how: "long", seats, from: 0, to: 1, off: 0.0, line: [], desk, gain: 1.0, part: 0 })
+}
+/// How loud, and with what turn, a pitch is in `x` over a fifth of a second from a moment on.
+priv fn tone_at(x: Vec<f32>, f: f32, from: f32) -> (f32, f32) {
+    let (re, im): (f32, f32) = (0.0, 0.0)
+    for i in frame(from)..frame(from + 0.2) {
+        let t = (i.to_f32() * f / RATE) % 1.0
+        let w = 0.5 - 0.5 * std.f32.cos(TAU * (i - frame(from)).to_f32() / 9600.0)
+        re += w * x[i] * std.f32.cos(TAU * t); im -= w * x[i] * std.f32.sin(TAU * t)
+    }
+    (std.f32.sqrt(re * re + im * im), std.f32.atan2(im, re))
+}
+test "with nothing written nobody moves, and a whole section never does" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let (r, j) = alone("violin", 1)
+        assert Setting.usual().moving == 0.0 && r.loosened([j.clone()], 0.0).len() == 0
+        let (q, many) = alone("violin", 12)
+        assert q.loosened([many.clone()], 1.0).len() == 0
+        assert read_score("hall BOX-HALL\nmoving 1\npart a violin long 1\nn 0 69 1 0.4 0.4 0 0\n").astray().len() == 1
+    }
+}
+test "a moving player bends no pitch, and changes the colour of what is held" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let (r, j) = alone("violin", 1)
+        r.at_once(j.desk)
+        let sways = r.loosened([j.clone()], 1.0)
+        assert sways.len() == 1
+        for f in [440.0f32, 2637.0] {
+            let row = Row.new(9.0)
+            for i in 0..row.a.len() { row.a[i] = std.f32.sin(TAU * ((i.to_f64() * f.to_f64() / 48000.0) % 1.0).to_f32()) }
+            let still = r.plays(row, j.desk, 1.0)
+            let moving = Row { a: still.a.clone(), b: still.b.clone() }
+            r.sways(sways[0], j, row, mut moving)
+            let (most, before, low, high): (f32, f32, f32, f32) = (0.0, 0.0, 999.0, -999.0)
+            for k in 0..60u64 {
+                let (size, turn) = tone_at(moving.a, f, 2.0 + k.to_f32() * 0.1)
+                let (usual, home) = tone_at(still.a, f, 2.0 + k.to_f32() * 0.1)
+                low = std.num.min(low, 2.0 * tens(size / usual)); high = std.num.max(high, 2.0 * tens(size / usual))
+                let now = turn - home
+                let step = now - before - TAU * std.f32.floor((now - before) / TAU + 0.5)
+                if k > 0 { most = std.num.max(most, std.f32.abs(step) / (TAU * 0.1 * f) * 1731.2) }
+                before = now
+            }
+            // vibrato is ten to thirty cents wide, five or six times a second; this is slower than one, and far narrower
+            assert most < 3.0
+            assert high - low > 0.5 && high - low < 24.0
+        }
+    }
+}
+test "half way between two steps is what the place there would answer" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let (r, _) = alone("violin", 1)
+        let d = r.desks[0].clone()
+        let c = d.one.clone()
+        // one step apart, at the end of the way, where the player is furthest from where the sound was worked out
+        let ((one, _), (other, _)) = (r.nearly(c.source().swayed(11.0, 16.0), d), r.nearly(c.source().swayed(10.35, 15.1), d))
+        let (true_, _) = r.nearly(c.source().swayed(10.67, 15.55), d)
+        let mixed = [0.5 * (one[i] + other[i]) for i in 0..one.len()]
+        for o in 1..7u64 {
+            let (x, y): (f32, f32) = (0.0, 0.0)
+            for v in octave_of(mixed, OCTAVES[o]) { x += v * v }
+            for v in octave_of(true_, OCTAVES[o]) { y += v * v }
+            assert std.f32.abs(tens(x / y)) < 0.4
+        }
+    }
+}

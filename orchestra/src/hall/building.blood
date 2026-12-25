@@ -1,0 +1,440 @@
+/// A building: walls, solids and hanging panels with what they are made of, the air in between, and the microphones.
+///
+/// Places are metres from the conductor: right, back towards the players, and up from the stage floor. The audience is therefore at
+/// negative `y`, and the floor under it is usually a metre below zero. A building is read from a page of plain text, and the halls
+/// that come with the orchestra are such pages too, so anything they can do another page can do.
+namespace orchestra
+
+/// A place, or a way to go.
+@derive(Copy)
+pub struct Place { pub x: f32, pub y: f32, pub z: f32 }
+@inline pub fn Place.plus(a: Place, b: Place) -> Place { Place { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z } }
+@inline pub fn Place.minus(a: Place, b: Place) -> Place { Place { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z } }
+@inline pub fn Place.times(a: Place, k: f32) -> Place { Place { x: a.x * k, y: a.y * k, z: a.z * k } }
+@inline pub fn Place.dot(a: Place, b: Place) -> f32 { a.x * b.x + a.y * b.y + a.z * b.z }
+@inline pub fn Place.length(a: Place) -> f32 { std.f32.sqrt(a.dot(a)) }
+/// The same way, one metre long.
+pub fn Place.unit(a: Place) -> Place { a.times(1.0 / std.num.max(a.length(), 0.000001)) }
+pub fn Place.cross(a: Place, b: Place) -> Place {
+    Place { x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x }
+}
+priv fn Place.words(a: Place) -> str { "${tenth(a.x)} ${tenth(a.y)} ${tenth(a.z)}" }
+
+/// The octaves the walls are described in.
+pub const OCTAVES: [f32; 8] = [125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0]
+
+/// What a surface is made of: the share of the energy it keeps, and the share of the rest it throws about, in each octave.
+pub struct Material { pub name: str, pub absorb: [f32; 8], pub scatter: [f32; 8] }
+
+/// Seven octaves from 125 Hz up to 8 kHz each. Absorption after the tables in Kuttruff, Room Acoustics, and Cox and D'Antonio, Acoustic
+/// Absorbers and Diffusers; the audience after Beranek and Hidaka (1998), lightly upholstered and occupied; the walls of halls after
+/// what those two call residual absorption. Scattering is an estimate from the depth of the relief.
+priv const MATERIALS: [(str, [f32; 7], [f32; 7]); 17] = [
+    ("plaster", [0.13, 0.11, 0.08, 0.07, 0.07, 0.06, 0.06], [0.10, 0.20, 0.35, 0.50, 0.55, 0.60, 0.60]),
+    ("smooth", [0.12, 0.09, 0.06, 0.05, 0.05, 0.05, 0.05], [0.05, 0.05, 0.08, 0.10, 0.12, 0.15, 0.20]),
+    ("coffers", [0.15, 0.12, 0.09, 0.08, 0.07, 0.07, 0.07], [0.15, 0.35, 0.60, 0.70, 0.70, 0.70, 0.70]),
+    ("panelling", [0.20, 0.15, 0.10, 0.08, 0.08, 0.08, 0.08], [0.10, 0.15, 0.25, 0.35, 0.45, 0.50, 0.50]),
+    ("wood", [0.15, 0.11, 0.10, 0.07, 0.06, 0.07, 0.07], [0.05, 0.05, 0.08, 0.10, 0.15, 0.20, 0.25]),
+    ("players", [0.14, 0.20, 0.32, 0.42, 0.50, 0.55, 0.55], [0.20, 0.30, 0.50, 0.65, 0.70, 0.70, 0.70]),
+    ("audience", [0.51, 0.64, 0.75, 0.80, 0.82, 0.83, 0.83], [0.20, 0.40, 0.60, 0.70, 0.70, 0.70, 0.70]),
+    ("seats", [0.36, 0.47, 0.57, 0.62, 0.62, 0.60, 0.60], [0.20, 0.40, 0.60, 0.70, 0.70, 0.70, 0.70]),
+    ("organ", [0.12, 0.14, 0.16, 0.16, 0.16, 0.18, 0.20], [0.20, 0.40, 0.65, 0.75, 0.75, 0.75, 0.75]),
+    ("stone", [0.02, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07], [0.10, 0.20, 0.35, 0.50, 0.60, 0.65, 0.65]),
+    ("brick", [0.03, 0.03, 0.03, 0.04, 0.05, 0.07, 0.07], [0.05, 0.10, 0.15, 0.25, 0.35, 0.45, 0.50]),
+    ("glass", [0.25, 0.15, 0.08, 0.05, 0.04, 0.04, 0.04], [0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05]),
+    ("carpet", [0.04, 0.08, 0.17, 0.33, 0.55, 0.62, 0.65], [0.05, 0.05, 0.10, 0.10, 0.15, 0.20, 0.25]),
+    ("curtain", [0.10, 0.32, 0.50, 0.66, 0.68, 0.65, 0.65], [0.10, 0.20, 0.35, 0.45, 0.50, 0.50, 0.50]),
+    ("shelves", [0.25, 0.28, 0.30, 0.28, 0.28, 0.30, 0.30], [0.25, 0.45, 0.65, 0.75, 0.75, 0.75, 0.75]),
+    ("foam", [0.30, 0.70, 0.95, 0.99, 0.99, 0.97, 0.95], [0.10, 0.10, 0.10, 0.10, 0.10, 0.10, 0.10]),
+    ("open", [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
+]
+
+/// A flat piece of a building, seen from the side its normal points to: a corner and the two edges that leave it, at right angles.
+pub struct Surface {
+    pub name: str, pub material: str
+    pub corner: Place, pub along: Place, pub up: Place, pub normal: Place
+    pub wide: f32, pub high: f32
+    pub absorb: [f32; 8], pub scatter: [f32; 8]
+}
+/// How many square metres.
+pub fn Surface.area(s: Surface) -> f32 { s.wide * s.high }
+
+/// Something solid with six flat sides.
+@derive(Copy)
+pub struct Solid { pub low: Place, pub high: Place }
+priv fn Solid.holds(b: Solid, p: Place) -> bool {
+    p.x > b.low.x && p.x < b.high.x && p.y > b.low.y && p.y < b.high.y && p.z > b.low.z && p.z < b.high.z
+}
+
+/// A building somebody can play in.
+pub struct Building {
+    pub name: str
+    /// Celsius, and the percent of the water the air could hold.
+    pub warm: f32, pub damp: f32
+    pub shell: Solid
+    pub solids: Vec<Solid>
+    pub surfaces: Vec<Surface>
+    pub materials: Vec<Material>
+    pub microphones: Vec<Microphone>
+    /// Chairs moved from where the plan puts them: who, which chair counted from 1, and where.
+    pub moved: Vec<(str, u32, f32, f32)>
+    /// Seats in the audience where the hall is measured and a listener can sit, with their numbers.
+    pub seats: Vec<Place>, pub numbers: Vec<u32>
+    /// Set for a plain box instead of a building, see `box.blood`.
+    pub plain: Option<Box>
+    /// What could not be read, with the number of the line.
+    pub wrong: Vec<str>
+    /// The page it was read from, which names its answers in the store.
+    pub page: str
+}
+
+/// The names of the halls that come with the orchestra.
+pub const HALLS: [str; 4] = ["SMALL", "ROOM", "HALL", "CATHEDRAL"]
+
+/// The numbers of a material, octave by octave.
+priv const TAKEN: str = "absorb125 absorb250 absorb500 absorb1000 absorb2000 absorb4000 absorb8000"
+priv const THROWN: str = "scatter125 scatter250 scatter500 scatter1000 scatter2000 scatter4000 scatter8000"
+
+/// What a line of a building page can be: its first word, how many words name the thing, its numbers, and what it is made of when
+/// the line does not say. `?` is for a line that has to say.
+pub const KINDS: [(str, u64, str, str); 15] = [
+    ("air", 0, "temperature humidity", ""), ("material", 1, "${TAKEN} ${THROWN}", "")
+    ("walls", 0, "left right rear back floor ceiling", "?"), ("ceiling", 0, "", "?"), ("floor", 0, "", "?"), ("paint", 1, "", "?")
+    ("block", 1, "left right front back bottom top", "?"), ("balcony", 1, "left right front back bottom top", "plaster")
+    ("riser", 1, "left right front back bottom top", "players"), ("audience", 1, "left right front back bottom top", "audience")
+    ("canopy", 1, "x y z wide deep tilt", "?"), ("panel", 1, "x y z wide high turn", "?")
+    ("microphone", 2, "x y z lookx looky lookz left right", ""), ("chair", 2, "x y", ""), ("seat", 1, "x y z", "")
+]
+
+/// The page a hall that comes with the orchestra is read from.
+pub fn hall_page(name: str) -> Option<str> {
+    if name == "SMALL" { .Some(STUDIO_PAGE) } else if name == "ROOM" { .Some(CHAMBER_PAGE) } else if name == "HALL" { .Some(HALL_PAGE) }
+    else if name == "CATHEDRAL" { .Some(CHURCH_PAGE) } else { .None }
+}
+
+/// Reads a building. Mistakes are collected in `wrong`; a building with mistakes should not be played in.
+pub fn Building.read(page: str) -> Building {
+    let b = Building {
+        name: "", warm: 21.0, damp: 50.0
+        shell: Solid { low: Place { x: 0.0, y: 0.0, z: 0.0 }, high: Place { x: 0.0, y: 0.0, z: 0.0 } }
+        solids: [], surfaces: [], materials: [], microphones: [], moved: [], seats: [], numbers: [], plain: .None, wrong: []
+        page: page.clone()
+    }
+    for (name, absorb, scatter) in MATERIALS {
+        b.materials.push(Material { name: name.clone(), absorb: eighth(absorb), scatter: eighth(scatter) })
+    }
+    b.take(page)
+    if b.shell.high.x <= b.shell.low.x && b.wrong.len() == 0 {
+        b.wrong.push("there are no walls: add a line like walls -10 10 -35 11 -1 16 plaster")
+    }
+    if b.microphones.len() == 0 { b.microphones = tree() }
+    if b.shell.high.x > b.shell.low.x { b.misplaced() }
+    b
+}
+/// Says which microphones, seats and moved chairs are not in the air.
+pub fn Building.misplaced(mut b: Building) {
+    let why = "outside the walls or inside something solid: move it"
+    for m in b.microphones { if !b.is_air(m.at) { b.wrong.push("microphone ${m.name} at ${m.at.words()} is $why") } }
+    for i in 0..b.seats.len() { if !b.is_air(b.seats[i]) { b.wrong.push("seat ${b.numbers[i]} at ${b.seats[i].words()} is $why") } }
+    for (who, n, x, y) in b.moved {
+        if !b.is_air(b.chair_at(who, n, x, y).at) { b.wrong.push("chair ${who} ${n} at ${tenth(x)} ${tenth(y)} is $why") }
+    }
+}
+
+/// Seven octaves as eight: nobody measures walls at 16 kHz, so it takes the value at 8.
+priv fn eighth(x: [f32; 7]) -> [f32; 8] { [x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[6]] }
+
+/// A line of a page taken apart: its words, the names of its numbers and the numbers, which word the first number is, and what
+/// it is made of.
+priv struct Entry { line: u32, words: Vec<str>, fields: Vec<str>, from: u64, numbers: Vec<f32>, material: u64 }
+
+/// Takes a page line by line. What cannot be done is said in `wrong`, and the next line is read.
+priv fn Building.take(mut b: Building, page: str) {
+    let names: Vec<str> = []
+    let line: u32 = 0
+    for text in page.lines() {
+        line += 1
+        let w = words(text)
+        if w.len() == 0 || w[0].starts_with("#") { continue }
+        if w[0] == "name" { b.name = std.text.join([w[i].clone() for i in 1..w.len()], " "); continue }
+        let .Some(e) = b.entry(w, line) else { continue }
+        if w[0] != "paint" {
+            let name = called(w)
+            for x in names { if x == name { b.refuse(line, "there are two things called $name; give each a name of its own") } }
+            names.push(name)
+        }
+        match w[0] {
+            "air" => b.breathe(e)
+            "material" => b.mix_material(e)
+            "canopy" | "panel" => b.hang(e)
+            "microphone" => b.listen_at(e)
+            "chair" | "seat" => b.sit(e)
+            "walls" | "block" | "balcony" | "riser" | "audience" => b.stand(e)
+            _ => b.cover(e)
+        }
+    }
+}
+/// Says what is wrong with a line.
+priv fn Building.refuse(mut b: Building, line: u32, why: str) { b.wrong.push("line $line: $why") }
+/// Takes one line apart, if it is written as it should be.
+priv fn Building.entry(mut b: Building, w: Vec<str>, line: u32) -> Option<Entry> {
+    let what = w[0].clone()
+    let (named, fields, usual): (u64, Vec<str>, str) = (99, [], "")
+    for (k, n, f, m) in KINDS { if k == what { named = n; fields = words(f); usual = m.clone() } }
+    if named == 99 {
+        let kinds = std.text.join([k.0.clone() for k in KINDS], ", ")
+        b.refuse(line, "\"$what\" is not something a building has; it can have $kinds"); return .None
+    }
+    let (from, count) = (1 + named, fields.len())
+    if w.len() < from + count + (if usual == "?" { 1 } else { 0 }) || w.len() > from + count + (if usual == "" { 0 } else { 1 }) {
+        b.refuse(line, usage(what)); return .None
+    }
+    let n: Vec<f32> = []
+    for i in from..from + count {
+        let .Some(x) = number_of(w[i]) else { b.refuse(line, "\"${w[i]}\" should be a number; ${usage(what)}"); return .None }
+        n.push(x)
+    }
+    let known = b.wrong.len()
+    let material = if usual == "" { 0 } else { b.material(if w.len() > from + count { w[from + count].clone() } else { usual }, line) }
+    if b.wrong.len() > known { return .None }
+    .Some(Entry { line, words: w.clone(), fields, from, numbers: n, material })
+}
+/// `air`
+priv fn Building.breathe(mut b: Building, e: Entry) {
+    let n = e.numbers
+    if n[0] < -10.0 || n[0] > 45.0 || n[1] < 5.0 || n[1] > 100.0 {
+        b.refuse(e.line, "air is from -10 to 45 degrees and from 5 to 100 percent damp"); return
+    }
+    b.warm = n[0]; b.damp = n[1]
+}
+/// `material`
+priv fn Building.mix_material(mut b: Building, e: Entry) {
+    let n = e.numbers
+    for x in n { if x < 0.0 || x > 1.0 { b.refuse(e.line, "$x is not a share between 0 and 1; ${usage("material")}"); return } }
+    let (absorb, scatter) = (
+        eighth([n[0], n[1], n[2], n[3], n[4], n[5], n[6]]), eighth([n[7], n[8], n[9], n[10], n[11], n[12], n[13]])
+    )
+    b.materials.push(Material { name: e.words[1].clone(), absorb, scatter })
+}
+/// `walls`, and everything that stands in them with six flat sides
+priv fn Building.stand(mut b: Building, e: Entry) {
+    let n = e.numbers
+    let f = e.fields
+    for i in 0..3u64 {
+        if n[i * 2 + 1] > n[i * 2] { continue }
+        let (more, less) = (e.from + i * 2 + 1, e.from + i * 2)
+        b.refuse(e.line, "${f[i * 2 + 1]} ${e.words[more]} must be more than ${f[i * 2]} ${e.words[less]}"); return
+    }
+    let (low, high) = (Place { x: n[0], y: n[2], z: n[4] }, Place { x: n[1], y: n[3], z: n[5] })
+    if e.words[0] != "walls" { b.solids.push(Solid { low, high }); b.box("${e.words[1]}.", low, high, false, e.material); return }
+    if b.surfaces.len() > 0 { b.refuse(e.line, "the walls come before everything that stands in them, and only once"); return }
+    b.shell = Solid { low, high }
+    b.box("", low, high, true, e.material)
+}
+/// `canopy` and `panel`, hung by their middle. A tilt of 10 lifts the edge towards the audience by ten degrees; a turn of 10 brings the
+/// left edge of an upright one towards the audience.
+priv fn Building.hang(mut b: Building, e: Entry) {
+    let n = e.numbers
+    if n[3] <= 0.0 || n[4] <= 0.0 { b.refuse(e.line, "${e.fields[3]} and ${e.fields[4]} must be more than 0"); return }
+    let flat = e.words[0] == "canopy"
+    let turn = n[5] * PI / 180.0
+    let along = if flat { Place { x: n[3], y: 0.0, z: 0.0 } }
+    else { Place { x: n[3] * std.f32.cos(turn), y: n[3] * std.f32.sin(turn), z: 0.0 } }
+    let up = if flat { Place { x: 0.0, y: 0.0 - n[4] * std.f32.cos(turn), z: n[4] * std.f32.sin(turn) } }
+    else { Place { x: 0.0, y: 0.0, z: n[4] } }
+    let corner = Place { x: n[0], y: n[1], z: n[2] }.minus(along.times(0.5)).minus(up.times(0.5))
+    let (one, other) = if flat { ("under", "over") } else { ("front", "back") }
+    b.wall("${e.words[1]}.$one", corner, along, up, e.material)
+    b.wall("${e.words[1]}.$other", corner, up, along, e.material)
+}
+/// `microphone`: the first one a page asks for replaces the usual tree
+priv fn Building.listen_at(mut b: Building, e: Entry) {
+    let n = e.numbers
+    let at = Place { x: n[0], y: n[1], z: n[2] }
+    let .Some(kind) = Microphone.Kind.read(e.words[2]) else {
+        b.refuse(e.line, "there is no microphone called ${e.words[2]}; choose ball, omni, wide, cardioid, eight or ear"); return
+    }
+    let aim = Place { x: n[3], y: n[4], z: n[5] }.minus(at).unit()
+    b.microphones.push(Microphone { name: e.words[1].clone(), kind, at, aim, left: gain_of(n[6]), right: gain_of(n[7]) })
+}
+/// `chair` and `seat`
+priv fn Building.sit(mut b: Building, e: Entry) {
+    let (what, number) = (e.words[0].clone(), e.words[e.from - 1].clone())
+    let n = e.numbers
+    let which = whole_of(number)
+    if which == 0 { b.refuse(e.line, "$number should be a whole number from 1 up; ${usage(what)}"); return }
+    if what == "seat" { b.seats.push(Place { x: n[0], y: n[1], z: n[2] }); b.numbers.push(which.to_u32()); return }
+    let who = e.words[1].clone()
+    if !knows(who) || which > chairs_for(who).to_u64() {
+        b.refuse(e.line, "there is no chair $who $which; a building has ${seated_words()}"); return
+    }
+    b.moved.push((who, which.to_u32(), n[0], n[1]))
+}
+/// `paint`, `ceiling` and `floor`: another material on what is there already
+priv fn Building.cover(mut b: Building, e: Entry) {
+    let place = if e.words[0] == "paint" { e.words[1].clone() } else { e.words[0].clone() }
+    let found = false
+    for f in mut b.surfaces { if f.name == place || f.name.starts_with("$place.") { found = true; f.paint(b.materials[e.material]) } }
+    if found { return }
+    let there = std.text.join([f.name.clone() for f in b.surfaces], ", ")
+    b.refuse(e.line, "there is no surface called $place above this line; there are $there")
+}
+/// The name a line gives its thing: `violin-3` for a chair, `seat-1` for a seat, the first word itself where there is only one.
+pub fn called(w: Vec<str>) -> str {
+    if w.len() < 2 { return w[0].clone() }
+    if w[0] == "chair" && w.len() > 2 { "${w[1]}-${w[2]}" } else if w[0] == "seat" { "seat-${w[1]}" }
+    else if w[0] == "walls" || w[0] == "ceiling" || w[0] == "floor" || w[0] == "air" || w[0] == "name" { w[0].clone() }
+    else { w[1].clone() }
+}
+/// Which chairs there are.
+priv fn seated_words() -> str {
+    let out: Vec<str> = []
+    for who in [
+        "violin", "violin2", "viola", "cello", "bass", "flute", "oboe", "clarinet", "bassoon", "horn", "trumpet", "trombone", "tuba",
+        "harp", "piano", "timpani", "marimba"
+    ] {
+        out.push("${who} 1 to ${chairs_for(who)}")
+    }
+    std.text.join(out, ", ")
+}
+/// Covers a surface with a material.
+pub fn Surface.paint(mut s: Surface, m: Material) { s.material = m.name.clone(); s.absorb = m.absorb; s.scatter = m.scatter }
+
+/// A whole number from 1 up, or 0 when it is not one.
+pub fn whole_of(w: str) -> u64 {
+    std.num.parse_u64(w) catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }
+}
+priv fn capitals(x: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..x.len() { let c = x.byte(i); out.push_byte(if c >= 97 && c <= 122 { c - 32 } else { c }) }
+    out.to_str() catch { std.Malformed { .. } => x.clone() }
+}
+/// How a line of a building page is written.
+pub fn usage(what: str) -> str {
+    for (k, _, fields, usual) in KINDS {
+        if k != what { continue }
+        let name = if k == "chair" { " WHO NUMBER" }
+        else if k == "microphone" { " NAME KIND" }
+        else if k == "seat" { " NUMBER" }
+        else if k == "paint" { " SURFACE" }
+        else if k == "material" || fields.starts_with("x ") || fields.starts_with("left right front") { " NAME" }
+        else { "" }
+        let numbers = if fields == "" { "" } else { " ${capitals(fields)}" }
+        let made = if usual == "" { "" } else if usual == "?" { " MATERIAL" } else { " and, if it is not $usual, MATERIAL" }
+        return "write $k$name$numbers$made"
+    }
+    "write $what"
+}
+
+/// Decibels as a multiplier; -90 and below is silence.
+priv fn gain_of(decibels: f32) -> f32 { if decibels <= -90.0 { 0.0 } else { std.f32.exp(decibels * 0.11512925) } }
+
+priv fn Building.material(mut b: Building, name: str, line: u32) -> u64 {
+    // the last of that name, so a page can redefine one
+    for i in 0..b.materials.len() { let j = b.materials.len() - 1 - i; if b.materials[j].name == name { return j } }
+    let known = std.text.join([m.name.clone() for m in b.materials], ", ")
+    b.refuse(line, "there is no material called $name; choose $known, or describe one with a material line")
+    0
+}
+
+/// One flat piece. The normal is `along` turned towards `up`.
+priv fn Building.wall(mut b: Building, name: str, corner: Place, along: Place, up: Place, material: u64) {
+    let m = b.materials[material].clone()
+    b.surfaces.push(Surface {
+        name: name.clone(), material: m.name.clone(), corner, along: along.unit(), up: up.unit(), normal: along.cross(up).unit()
+        wide: along.length(), high: up.length(), absorb: m.absorb, scatter: m.scatter
+    })
+}
+
+/// The six sides of a box, looking in or out.
+priv fn Building.box(mut b: Building, name: str, low: Place, high: Place, inward: bool, material: u64) {
+    let size = high.minus(low)
+    let (x, y, z) = (Place { x: size.x, y: 0.0, z: 0.0 }, Place { x: 0.0, y: size.y, z: 0.0 }, Place { x: 0.0, y: 0.0, z: size.z })
+    // each side by the corner it starts from and two edges whose cross product looks along the positive axis
+    let sides: [(str, str, Place, Place, Place, bool); 6] = [
+        ("left", "left", low, y, z, true), ("right", "right", low.plus(x), y, z, false)
+        ("front", "rear", low, z, x, true), ("back", "back", low.plus(y), z, x, false)
+        ("bottom", "floor", low, x, y, true), ("top", "ceiling", low.plus(z), x, y, false)
+    ]
+    for (out_name, in_name, corner, a, c, looks_in) in sides {
+        let label = if inward { in_name.clone() } else { "${name}${out_name}" }
+        if inward == looks_in { b.wall(label, corner, a, c, material) } else { b.wall(label, corner, c, a, material) }
+    }
+}
+
+/// Whether a place is in the air rather than in a wall.
+pub fn Building.is_air(b: Building, p: Place) -> bool {
+    if !b.shell.holds(p) { return false }
+    for s in b.solids { if s.holds(p) { return false } }
+    true
+}
+
+/// How high the ground is under a place on the stage.
+pub fn Building.ground(b: Building, x: f32, y: f32) -> f32 {
+    let top = b.shell.low.z
+    for s in b.solids {
+        if x > s.low.x && x < s.high.x && y > s.low.y && y < s.high.y && s.high.z > top && s.high.z < 2.0 { top = s.high.z }
+    }
+    top
+}
+
+/// Cubic metres of air.
+pub fn Building.volume(b: Building) -> f32 {
+    let size = b.shell.high.minus(b.shell.low)
+    let v = size.x * size.y * size.z
+    for s in b.solids {
+        // the part of a solid inside the shell, and solids are trusted not to overlap each other
+        let w = std.num.min(s.high.x, b.shell.high.x) - std.num.max(s.low.x, b.shell.low.x)
+        let d = std.num.min(s.high.y, b.shell.high.y) - std.num.max(s.low.y, b.shell.low.y)
+        let h = std.num.min(s.high.z, b.shell.high.z) - std.num.max(s.low.z, b.shell.low.z)
+        if w > 0.0 && d > 0.0 && h > 0.0 { v -= w * d * h }
+    }
+    v
+}
+
+/// Metres a second.
+pub fn Building.speed(b: Building) -> f32 { 331.3 * std.f32.sqrt(1.0 + b.warm / 273.15) }
+
+/// What a metre of air takes from a wave of `f` hertz, in decibels (ISO 9613-1, at sea level).
+pub fn Building.air_loss(b: Building, f: f32) -> f32 {
+    let kelvin = b.warm + 273.15
+    let warm = kelvin / 293.15
+    let water = b.damp * std.f32.exp(2.302585 * (4.6151 - 6.8346 * std.f32.exp(1.261 * std.f32.ln(273.16 / kelvin))))
+    let oxygen = 24.0 + 40400.0 * water * (0.02 + water) / (0.391 + water)
+    let nitrogen = (9.0 + 280.0 * water * std.f32.exp(-4.17 * (std.f32.exp(-std.f32.ln(warm) / 3.0) - 1.0))) / std.f32.sqrt(warm)
+    let relax = 0.01275 * std.f32.exp(-2239.1 / kelvin) / (oxygen + f * f / oxygen) +
+        0.1068 * std.f32.exp(-3352.0 / kelvin) / (nitrogen + f * f / nitrogen)
+    8.686 * f * f * (0.0000000000184 * std.f32.sqrt(warm) + relax * std.f32.exp(-2.5 * std.f32.ln(warm)))
+}
+
+/// Square metres of perfect absorber the building amounts to in one octave, air included.
+pub fn Building.absorption(b: Building, octave: u64) -> f32 {
+    let sum: f32 = 4.0 * b.volume() * b.air_loss(OCTAVES[octave]) * 0.2302585
+    for s in b.surfaces { if b.is_seen(s) { sum += s.area() * s.absorb[octave] } }
+    sum
+}
+
+/// Whether any of a surface can be reached: the side of a solid that stands against a wall or on the floor cannot.
+pub fn Building.is_seen(b: Building, s: Surface) -> bool {
+    for i in 0..9u64 {
+        let p = s.corner.plus(
+            s.along.times(s.wide * (0.17 + 0.33 * (i % 3).to_f32()))
+        ).plus(s.up.times(s.high * (0.17 + 0.33 * (i / 3).to_f32())))
+        if b.is_air(p.plus(s.normal.times(0.02))) { return true }
+    }
+    false
+}
+
+/// A number with one figure after the point.
+pub fn tenth(x: f32) -> str { fixed_to(x, 1) }
+/// A number with `places` figures after the point.
+pub fn fixed_to(x: f32, places: u32) -> str {
+    let scale: f64 = 1.0
+    for _ in 0..places { scale *= 10.0 }
+    let n = std.f64.floor(std.f64.abs(x.to_f64()) * scale + 0.5).to_u64()
+    let whole = n / scale.to_u64()
+    let rest = "${n % scale.to_u64()}"
+    while rest.len() < places.to_u64() { rest = "0${rest}" }
+    let sign = if x < 0.0 && n > 0 { "-" } else { "" }
+    if places == 0 { "${sign}${whole}" } else { "${sign}${whole}.${rest}" }
+}

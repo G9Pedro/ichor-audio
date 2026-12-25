@@ -478,3 +478,32 @@ test "the example in the README is the song in the box" {
         assert page.contains("```song\n$song```")
     }
 }
+
+/// A piece in some hall.
+priv fn staged(line: str) -> Song { read_song("$line\n${HEAD}section a bars 1\nchords | Dm |\ntune: | mf 1w |\n") }
+
+test "a hall is a name or a building file, with changes after it" {
+    for (line, hall) in [
+        ("hall room", "ROOM"), ("hall HALL ring 1.8 audience half", "HALL ring 1.8 audience half")
+        ("hall my.hall distance near", "my.hall distance near"), ("hall box-hall", "BOX-HALL"), ("", "HALL")
+    ] {
+        let s = staged(line)
+        assert s.passes()
+        assert s.hall == hall
+        assert perform(s).text().starts_with("hall $hall\n")
+    }
+}
+
+test "a hall nobody knows is refused, and so is half a change" {
+    let s = staged("hall ballroom")
+    assert !s.passes() && s.hall == "HALL"
+    assert s.remarks[0].says == "there is no hall called `ballroom`" && s.remarks[0].line == 1
+    let half = staged("hall ROOM ring")
+    assert !half.passes()
+    assert half.remarks[0].says == "each change to a hall is a word and a value"
+}
+
+test "a piece goes on until its hall is quiet, whatever is changed about the hall" {
+    let ends = [perform(staged("hall $h")).length for h in ["SMALL", "ROOM ring 1.2", "BOX-ROOM", "HALL", "my.hall", "CATHEDRAL"]]
+    assert ends[0] < ends[1] && ends[1] == ends[2] && ends[2] < ends[3] && ends[3] == ends[4] && ends[4] < ends[5]
+}

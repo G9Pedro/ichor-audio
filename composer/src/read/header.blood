@@ -12,21 +12,7 @@ priv fn read_header(mut s: Song, row: str, w: Vec<Word>, line: i64) {
         "title" => { s.title = a }
         "seed" => { s.seed = whole(a) ?? 1 }
         "length" => { s.length = number(a) ?? 0.0 }
-        "hall" => {
-            s.hall = match a {
-                "small" | "SMALL" => "SMALL"
-                "room" | "ROOM" => "ROOM"
-                "hall" | "HALL" => "HALL"
-                "cathedral" | "CATHEDRAL" => "CATHEDRAL"
-                _ => {
-                    s.wrong(
-                        line, col, "", "there is no hall called `$a`",
-                        "choose SMALL, ROOM, HALL or CATHEDRAL"
-                    )
-                    "HALL"
-                }
-            }
-        }
+        "hall" => read_hall(mut s, w, line)
         "feel" => {
             if feel_of(a).is_some() {
                 s.feel = a
@@ -101,6 +87,44 @@ priv fn read_header(mut s: Song, row: str, w: Vec<Word>, line: i64) {
             "above the sections you can write title, key, metre, tempo, hall, seed, feel, style, target, length, cue, allow, cell and part"
         )
     }
+}
+
+/// The halls that have a name. The plain boxes are the simpler rooms that came before the buildings.
+priv const HALLS: [str; 8] = [
+    "SMALL", "ROOM", "HALL", "CATHEDRAL", "BOX-SMALL", "BOX-ROOM", "BOX-HALL", "BOX-CATHEDRAL"
+]
+
+/// Reads `hall HALL ring 1.8 audience half`: a place, and what to change about it. The orchestra knows what the changes mean.
+priv fn read_hall(mut s: Song, w: Vec<Word>, line: i64) {
+    let place = if w.len() > 1 { w[1].text.clone() } else { "" }
+    let known = for h in HALLS { if capitals(place) == h { place = h.clone(); break true } } else { false }
+    // anything with a dot in it is a building file, and the orchestra opens those
+    if !known && !place.contains(".") {
+        s.wrong(
+            line, w[0].col, "", "there is no hall called `$place`",
+            "choose SMALL, ROOM, HALL or CATHEDRAL, or name a building file like my.hall"
+        )
+        s.hall = "HALL"
+        return
+    }
+    if w.len() % 2 == 1 {
+        s.wrong(
+            line, w[0].col, "", "each change to a hall is a word and a value",
+            "write it like: hall HALL ring 1.8 audience half"
+        )
+    }
+    s.hall = place
+    for i in 2..w.len() { s.hall = "${s.hall} ${w[i].text}" }
+}
+
+/// A name in capital letters.
+priv fn capitals(name: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        out.push_byte(if c >= 97 && c <= 122 { c - 32 } else { c })
+    }
+    out.to_str() catch { std.Malformed { .. } => name.clone() }
 }
 
 /// Beats a minute, if anybody could play it.

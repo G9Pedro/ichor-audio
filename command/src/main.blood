@@ -7,11 +7,16 @@ priv const HELP: str = "ichor: write music as text, have it played by an orchest
   ichor play SONG.song OUT.wav       perform it and record it; SONG.desk is used if it is there
   ichor show SONG.song               who plays when, chords, the peak, the cues
   ichor judge OUT.wav                what a listener would notice, what to fix, where
+  ichor hall ...                     look at the hall, change it, measure and compare: ichor hall help
+  ichor tone SONG.song               what the tone lines of a song do to the parts, measured
+
+play, tone and hall try also take any line of a desk as a flag, for once: --hall \"ROOM ring 1.2\" --tone \"vsolo warm\"
+Players listen to each other and free strings ring along unless you write --together 0 or --ringing 0.
 
 Everything else belongs to one of the three parts:
 
   ichor composer ...                 check play show reduce hum
-  ichor orchestra ...                play faults match tune snaps weigh clap
+  ichor orchestra ...                play faults match tune snaps weigh clap listen
   ichor ear ...                      hear picture judge compare real selftest
 
 Wind players keep what they have practised in habits/, in the folder ICHOR names or else the one you are in."
@@ -33,6 +38,8 @@ pub fn serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdi
         "check" | "show" | "reduce" | "hum" => composer.serve(args)
         "judge" | "hear" | "picture" | "compare" => ear.serve(args)
         "play" => play(rest)
+        "tone" => tone(rest)
+        "hall" => if (rest.get_cloned(0) ?? "") == "try" { try_halls(rest) } else { orchestra.hall_desk(rest) }
         _ => {
             std.sys.Stdio.write_out("$HELP\n") catch {
                 std.sys.IoError { .. } => { return sorry("the help cannot be written out") }
@@ -44,27 +51,69 @@ pub fn serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdi
 
 /// From a song to a WAV file: performed by the composer's players and recorded by the orchestra.
 priv fn play(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
-    let (path, out) = (args.get_cloned(0) ?? "", args.get_cloned(1) ?? "")
+    let typed = read_flags(args)
+    if typed.wrong != "" { return sorry(typed.wrong) }
+    let (path, out) = (typed.words.get_cloned(0) ?? "", typed.words.get_cloned(1) ?? "")
     if path == "" || out == "" { return sorry("play wants a song and a WAV file to write") }
+    match performed(path, typed.lines) {
+        .Page(page) => orchestra.play_text(page, out)
+        .Refused(code) => code
+    }
+}
+
+/// What the tone lines of a song do to its parts.
+priv fn tone(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
+    let typed = read_flags(args)
+    if typed.wrong != "" { return sorry(typed.wrong) }
+    let path = typed.words.get_cloned(0) ?? ""
+    if path == "" { return sorry("tone wants a song") }
+    match performed(path, typed.lines) {
+        .Page(page) => orchestra.tone_text(page)
+        .Refused(code) => code
+    }
+}
+
+/// The same seconds of a song in two halls, one after the other. `args` starts with the word `try`.
+priv fn try_halls(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
+    let typed = read_flags(args)
+    if typed.wrong != "" { return sorry(typed.wrong) }
+    let w = typed.words
+    if w.len() != 7 { return sorry("write ichor hall try PLACE PLACE SONG.song OUT.wav FROM TO") }
+    let (from, to) = (orchestra.number_of(w[5]) ?? -1.0, orchestra.number_of(w[6]) ?? -1.0)
+    if from < 0.0 || to < from + 1.0 { return sorry("FROM and TO are seconds of the song, at least one apart") }
+    match performed(w[3], typed.lines) {
+        .Page(page) => orchestra.try_places(page, (w[1].clone(), w[2].clone()), w[4], from, to)
+        .Refused(code) => code
+    }
+}
+
+/// A page the orchestra can play, or the exit code when there is none and the reason has been said.
+priv enum Performed { Page(str), Refused(u8) }
+
+/// Reads a song, has it performed, and puts the desk beside it and the flags after it. The last line about a thing counts, so a
+/// flag wins over the desk and the desk over the song.
+priv fn performed(path: str, flags: str) -> Performed needs { std.sys.Fs, std.sys.Stdio } {
     let text = std.sys.Fs.read_text(path) catch {
-        std.sys.IoError { .. } => { return sorry("$path cannot be opened") }
-        std.Malformed { .. } => { return sorry("$path is not plain text") }
+        std.sys.IoError { .. } => { return .Refused(sorry("$path cannot be opened")) }
+        std.Malformed { .. } => { return .Refused(sorry("$path is not plain text")) }
     }
     let song = composer.read_song(text)
-    if !song.passes() { return composer.serve(["check", path]) }
+    if !song.passes() { return .Refused(composer.serve(["check", path.clone()])) }
     let desk = ""
     let beside = "${if path.ends_with(".song") { path[0..path.len() - 5] } else { path }}.desk"
     let seated = std.sys.Fs.exists(beside) catch {
-        std.sys.IoError { .. } => { return sorry("$beside cannot be looked for") }
+        std.sys.IoError { .. } => { return .Refused(sorry("$beside cannot be looked for")) }
     }
     // most songs have no desk of their own, and then the orchestra sits as it likes
     if seated && path.ends_with(".song") {
         desk = std.sys.Fs.read_text(beside) catch {
-            std.sys.IoError { .. } => { return sorry("$beside cannot be opened") }
-            std.Malformed { .. } => { return sorry("$beside is not plain text") }
+            std.sys.IoError { .. } => { return .Refused(sorry("$beside cannot be opened")) }
+            std.Malformed { .. } => { return .Refused(sorry("$beside is not plain text")) }
         }
     }
-    orchestra.play_text("$desk\n${composer.perform(song).text()}", out)
+    let fault = desk_fault(desk)
+    if fault != "" { return .Refused(sorry(fault)) }
+    .Page("${composer.perform(song).text()}\n$desk\n$flags")
 }
 
 /// The command, on the machine it is started on.

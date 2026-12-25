@@ -1,0 +1,177 @@
+// Kernel: Spectrum.forward, Spectrum.inverse and blend join two halvings of a Fourier transform into one pass, eight numbers wide.
+// Reference: orchestra/src/spectrum_tests.blood#plain_spectrum
+// Test: orchestra/src/spectrum_tests.blood#a spectrum is the sum it claims to be
+/// Long sounds against long rooms, quickly.
+///
+/// The forward transform leaves its bins in bit-reversed order and the inverse takes them in that order, so nothing is ever
+/// shuffled. In that order the bin of frequency -k sits at the mirror image of the bin of k inside its own power of two, which
+/// is how two real sounds can share one complex transform.
+namespace orchestra
+
+/// The turns needed for transforms of one size.
+pub struct Spectrum { pub size: u64, priv turns: Vec<f32> }
+
+/// Prepares transforms of `size` points, a power of two and at least 16.
+pub fn Spectrum.new(size: u64) -> Spectrum requires size >= 16 && (size & (size - 1)) == 0 {
+    let turns: Vec<f32> = []
+    let length = size
+    while length >= 32 {
+        for power in 1..4u64 {
+            for part in 0..2u64 {
+                for k in 0..length / 4 {
+                    // exact around the circle: the angle is reduced before it is turned into a float
+                    let angle = 6.283185307179586 * ((k * power) % length).to_f64() / length.to_f64()
+                    turns.push((if part == 0 { std.f64.cos(angle) } else { 0.0 - std.f64.sin(angle) }).to_f32())
+                }
+            }
+        }
+        length = length / 4
+    }
+    Spectrum { size, turns }
+}
+
+/// Two complex numbers, eight at a time, multiplied; the second one conjugated when `back` is -1.
+@inline(always)
+priv fn turned(a: simd<f32, 8>, b: simd<f32, 8>, c: simd<f32, 8>, d: simd<f32, 8>) -> (simd<f32, 8>, simd<f32, 8>) {
+    (a * c - b * d, a * d + b * c)
+}
+
+/// From moments to frequencies, in place. The bins come out in bit-reversed order.
+pub fn Spectrum.forward(plan: Spectrum, mut re: Vec<f32>, mut im: Vec<f32>) requires re.len() == plan.size && im.len() == plan.size {
+    let n = plan.size
+    let length = n
+    let table: u64 = 0
+    let t: [f32] = plan.turns
+    while length >= 32 {
+        let q = length / 4
+        let base: u64 = 0
+        while base < n {
+            let k: u64 = 0
+            while k < q {
+                let (i0, i1, i2, i3) = (base + k, base + k + q, base + k + 2 * q, base + k + 3 * q)
+                let (r0, r1, r2, r3) = (eight(re, i0), eight(re, i1), eight(re, i2), eight(re, i3))
+                let (m0, m1, m2, m3) = (eight(im, i0), eight(im, i1), eight(im, i2), eight(im, i3))
+                let (sr0, si0, sr1, si1) = (r0 + r2, m0 + m2, r1 + r3, m1 + m3)
+                let (dr0, di0, dr1, di1) = (r0 - r2, m0 - m2, r1 - r3, m1 - m3)
+                let at = table + k
+                let (y1r, y1i) = turned(sr0 - sr1, si0 - si1, eight(t, at + 2 * q), eight(t, at + 3 * q))
+                let (y2r, y2i) = turned(dr0 + di1, di0 - dr1, eight(t, at), eight(t, at + q))
+                let (y3r, y3i) = turned(dr0 - di1, di0 + dr1, eight(t, at + 4 * q), eight(t, at + 5 * q))
+                keep(sr0 + sr1, mut re, i0); keep(si0 + si1, mut im, i0)
+                keep(y1r, mut re, i1); keep(y1i, mut im, i1)
+                keep(y2r, mut re, i2); keep(y2i, mut im, i2)
+                keep(y3r, mut re, i3); keep(y3i, mut im, i3)
+                k += 8
+            }
+            base += length
+        }
+        table += 6 * q
+        length = q
+    }
+    while length >= 2 {
+        let half = length / 2
+        let base: u64 = 0
+        while base < n {
+            for k in 0..half {
+                let (c, s) = small_turn(k, length)
+                let (i, j) = (base + k, base + k + half)
+                let (ar, ai, br, bi) = (re[i], im[i], re[j], im[j])
+                let (dr, di) = (ar - br, ai - bi)
+                re[i] = ar + br; im[i] = ai + bi
+                re[j] = dr * c - di * s; im[j] = dr * s + di * c
+            }
+            base += length
+        }
+        length = half
+    }
+}
+
+/// From frequencies in bit-reversed order back to moments, in place, scaled so that there and back changes nothing.
+pub fn Spectrum.inverse(plan: Spectrum, mut re: Vec<f32>, mut im: Vec<f32>) requires re.len() == plan.size && im.len() == plan.size {
+    let n = plan.size
+    let first = n
+    let table: u64 = 0
+    while first >= 32 { table += first / 4 * 6; first = first / 4 }
+    let length: u64 = 2
+    while length <= first {
+        let half = length / 2
+        let base: u64 = 0
+        while base < n {
+            for k in 0..half {
+                let (c, s) = small_turn(k, length)
+                let (i, j) = (base + k, base + k + half)
+                let (br, bi) = (re[j] * c + im[j] * s, im[j] * c - re[j] * s)
+                let (ar, ai) = (re[i], im[i])
+                re[i] = ar + br; im[i] = ai + bi
+                re[j] = ar - br; im[j] = ai - bi
+            }
+            base += length
+        }
+        length = length * 2
+    }
+    let t: [f32] = plan.turns
+    length = first * 4
+    while length <= n {
+        let q = length / 4
+        table -= 6 * q
+        let base: u64 = 0
+        while base < n {
+            let k: u64 = 0
+            while k < q {
+                let (i0, i1, i2, i3) = (base + k, base + k + q, base + k + 2 * q, base + k + 3 * q)
+                let at = table + k
+                // the conjugate turn: swap the parts going in and coming out
+                let (ai, ar) = turned(eight(im, i1), eight(re, i1), eight(t, at + 2 * q), eight(t, at + 3 * q))
+                let (bi, br) = turned(eight(im, i2), eight(re, i2), eight(t, at), eight(t, at + q))
+                let (ci, cr) = turned(eight(im, i3), eight(re, i3), eight(t, at + 4 * q), eight(t, at + 5 * q))
+                let (r0, m0) = (eight(re, i0), eight(im, i0))
+                let (sr0, si0, sr1, si1) = (r0 + ar, m0 + ai, r0 - ar, m0 - ai)
+                let (pr, pi, dr, di) = (br + cr, bi + ci, br - cr, bi - ci)
+                keep(sr0 + pr, mut re, i0); keep(si0 + pi, mut im, i0)
+                keep(sr1 - di, mut re, i1); keep(si1 + dr, mut im, i1)
+                keep(sr0 - pr, mut re, i2); keep(si0 - pi, mut im, i2)
+                keep(sr1 + di, mut re, i3); keep(si1 - dr, mut im, i3)
+                k += 8
+            }
+            base += length
+        }
+        length = length * 4
+    }
+    let scale = 1.0 / n.to_f32()
+    for i in 0..n { re[i] *= scale; im[i] *= scale }
+}
+
+@inline(always)
+priv fn eight(x: [f32], at: u64) -> simd<f32, 8> { std.simd.f32x8.load_slice(x, at) }
+@inline(always)
+priv fn keep(v: simd<f32, 8>, mut x: Vec<f32>, at: u64) { std.simd.f32x8.store_slice(v, mut x, at) }
+
+/// The turn `k / length` of a circle for lengths up to 16.
+@inline(always)
+priv fn small_turn(k: u64, length: u64) -> (f32, f32) {
+    let i = k * 16 / length
+    (SMALL_COS[i], SMALL_SIN[i])
+}
+priv const SMALL_COS: [f32; 8] = [1.0, 0.9238795, 0.70710677, 0.38268343, 0.0, -0.38268343, -0.70710677, -0.9238795]
+priv const SMALL_SIN: [f32; 8] = [0.0, -0.38268343, -0.70710677, -0.9238795, -1.0, -0.9238795, -0.70710677, -0.38268343]
+
+/// The spectrum of the same sound with time running the other way: conjugate and mirrored.
+pub fn mirrored(re: Vec<f32>, im: Vec<f32>, mut out_re: Vec<f32>, mut out_im: Vec<f32>) {
+    for i in 0..std.num.min(re.len(), 2) { out_re[i] = re[i]; out_im[i] = 0.0 - im[i] }
+    let top: u64 = 2
+    while top < re.len() {
+        for i in 0..top { out_re[top + i] = re[2 * top - 1 - i]; out_im[top + i] = 0.0 - im[2 * top - 1 - i] }
+        top *= 2
+    }
+}
+
+/// Adds `x` times `h` to `sum`, bin by bin, for the `n` bins of `h` that start at `at`.
+pub fn blend(xr: [f32], xi: [f32], hr: [f32], hi: [f32], at: u64, n: u64, mut sr: Vec<f32>, mut si: Vec<f32>) {
+    let k: u64 = 0
+    while k < n {
+        let (r, m) = turned(eight(xr, k), eight(xi, k), eight(hr, at + k), eight(hi, at + k))
+        keep(eight(sr, k) + r, mut sr, k)
+        keep(eight(si, k) + m, mut si, k)
+        k += 8
+    }
+}

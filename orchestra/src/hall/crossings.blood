@@ -1,0 +1,57 @@
+/// How the sound of one chair crosses the hall, for whoever wants to draw it.
+///
+/// The straight way and the echoes from up to three surfaces: where each touches, when, and how strong it arrives. Between two stops
+/// the sound runs in a straight line at one speed, so a picture of any moment needs nothing else.
+namespace orchestra
+
+/// One place on the way, and when the sound is there, in seconds after it left. The first is called `player` and the last `listener`; the
+/// others carry the name of the surface, as in `ichor hall show`.
+pub struct Stop { pub name: str, pub at: Place, pub seconds: f32 }
+/// One way, and how strong it arrives, in decibels against the straight sound with nothing in its way, over the octaves
+/// from 250 to 4000 Hz.
+pub struct Crossing { pub stops: Vec<Stop>, pub decibels: f32 }
+
+/// The latest and the weakest worth drawing: seconds after the straight sound, and decibels.
+priv const LATEST: f32 = 0.12
+priv const WEAKEST: f32 = -36.0
+
+/// Every way from a chair to the listener that is worth drawing, the first to arrive first.
+///
+/// The listener is the middle between the first two microphones: over the conductor, or the head of somebody in a seat.
+pub fn Room.crossings(r: Room, c: Chair) -> Vec<Crossing> {
+    let m = r.building.microphones
+    let ear = if m.len() > 1 { m[0].at.plus(m[1].at).times(0.5) } else { m[0].at }
+    let straight = NEAR / std.num.max(c.at.minus(ear).length(), 0.05)
+    let out: Vec<Crossing> = []
+    for p in r.ways(c.source(), ear, 3, LATEST) {
+        let power: f32 = 0.0
+        for o in 1..6u64 { power += 0.2 * p.gains[o] * p.gains[o] }
+        let decibels = tens(power / (straight * straight))
+        if decibels < WEAKEST { continue }
+        let n = p.walls.len()
+        let stops: Vec<Stop> = []
+        let gone: f32 = 0.0
+        // a path is kept from the microphone back to the player, and told from the player on
+        for i in 0..n + 2 {
+            let at = p.touches[n + 1 - i]
+            if i > 0 { gone += at.minus(p.touches[n + 2 - i]).length() }
+            let name = if i == 0 { "player" } else if i == n + 1 { "listener" } else { r.wall_name(p.walls[i - 1]) }
+            stops.push(Stop { name, at, seconds: gone / r.building.speed() })
+        }
+        out.push(Crossing { stops, decibels })
+    }
+    out
+}
+/// The same as text: a line for each way, with its strength, and for every stop a name, milliseconds, and metres to the right, back
+/// and up. Lines that start with # explain.
+pub fn Room.crossings_text(r: Room, c: Chair) -> str {
+    let out = "# way DECIBELS, then for every stop: NAME MILLISECONDS RIGHT BACK UP\n"
+    for w in r.crossings(c) {
+        out = "${out}way ${tenth(w.decibels)}"
+        for s in w.stops {
+            out = "$out  ${s.name} ${fixed_to(s.seconds * 1000.0, 2)} ${fixed_to(s.at.x, 2)} ${fixed_to(s.at.y, 2)} ${fixed_to(s.at.z, 2)}"
+        }
+        out = "$out\n"
+    }
+    out
+}

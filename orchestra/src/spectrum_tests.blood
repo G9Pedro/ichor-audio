@@ -1,0 +1,47 @@
+/// The quick transform against the slow one.
+namespace orchestra
+
+/// The definition, term by term.
+priv fn plain_spectrum(x: Vec<f32>, k: u64) -> (f32, f32) {
+    let (re, im): (f64, f64) = (0.0, 0.0)
+    for i in 0..x.len() {
+        let angle = 6.283185307179586 * ((i * k) % x.len()).to_f64() / x.len().to_f64()
+        re += x[i].to_f64() * std.f64.cos(angle); im -= x[i].to_f64() * std.f64.sin(angle)
+    }
+    (re.to_f32(), im.to_f32())
+}
+
+priv fn reversed_bits(k: u64, n: u64) -> u64 {
+    let (from, out, size): (u64, u64, u64) = (k, 0, n)
+    while size > 1 { out = out * 2 + from % 2; from = from / 2; size = size / 2 }
+    out
+}
+
+test "a spectrum is the sum it claims to be" {
+    for n in [16u64, 32, 64, 128, 512, 1024] {
+        let plan = Spectrum.new(n)
+        let k = Luck { s: 9 }
+        let re: Vec<f32> = [k.next() for _ in 0..n]
+        let im: Vec<f32> = Vec.filled(n, 0.0)
+        let x = re.clone()
+        plan.forward(mut re, mut im)
+        for f in 0..n {
+            let (a, b) = plain_spectrum(x, f)
+            let i = reversed_bits(f, n)
+            assert std.f32.abs(re[i] - a) + std.f32.abs(im[i] - b) < 0.001
+        }
+        plan.inverse(mut re, mut im)
+        for i in 0..n { assert std.f32.abs(re[i] - x[i]) + std.f32.abs(im[i]) < 0.00001 }
+    }
+}
+
+/// Where the bin of minus the frequency at `i` sits.
+priv fn mirror_of(i: u64) -> u64 {
+    if i < 2 { return i }
+    let top: u64 = 1
+    while top * 2 <= i { top *= 2 }
+    3 * top - 1 - i
+}
+test "the bin of minus a frequency is the mirror of its bin" {
+    for f in 0..64u64 { assert mirror_of(reversed_bits(f, 64)) == reversed_bits((64 - f) % 64, 64) }
+}

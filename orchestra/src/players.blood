@@ -16,7 +16,7 @@ fn Row.play(mut r: Row, who: str, how: str, line: Vec<Note>, seats: u32, me: Pla
 
 /// The same for the desks `from` up to `to` of a section of `seats`.
 fn Row.act(mut r: Row, who: str, how: str, line: Vec<Note>, from: u32, to: u32, seats: u32, me: Player) {
-    if is_wind(who) { r.wind(line, me.known, me.pipe, seats); return }
+    if is_wind(who) { r.wind(line, me.known, me.pipe, from, to, seats); return }
     if who == "piano" { for n in line { r.key(n.at, n.midi, n.v, n.long, if how == "felt" { 0.7 } else { 0.0 }) }; return }
     if who == "harp" { for n in line { r.pluck(n.at, n.midi, n.v, 1.6 + 1.6 * std.num.clamp((84.0 - n.midi) / 48.0, 0.0, 1.0), 0.34, 0.5) }; return }
     if is_struck(who) {
@@ -34,7 +34,7 @@ fn Row.act(mut r: Row, who: str, how: str, line: Vec<Note>, from: u32, to: u32, 
         }
         return
     }
-    if how == "pluck" { for n in line { r.pizz(n.at, n.midi, n.v, seats) }; return }
+    if how == "pluck" { for n in line { r.pizz(n.at, n.midi, n.v, from, to, seats) }; return }
     if how == "roll" {
         let quick: Vec<Note> = []
         for n in line { let t: f32 = 0.0; while t < n.long { let l = std.num.min(0.082, n.long - t); let (a, b) = (n.v, if n.to < 0.0 { n.v } else { n.to }); if l > 0.03 { quick.push(Note { at: n.at + t, midi: n.midi, long: l, v: mix(a, b, t / n.long) * 0.9, shake: 0.0 }) }; t += 0.082 } }

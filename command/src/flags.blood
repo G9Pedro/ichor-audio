@@ -1,0 +1,55 @@
+/// Lines of a desk typed after the command, for trying something once: `--hall "ROOM ring 1.2" --tone "vsolo warm"`.
+namespace ichor
+
+/// The lines of a desk that make sense as a flag: those that need no part above them.
+priv const FLAGS: [str; 12] = [
+    "hall", "tone", "equaliser", "mix", "together", "ringing", "moving", "loudness", "shine", "steady", "early", "tail"
+]
+
+/// What was typed after the name of a command.
+pub struct Typed {
+    /// The words that are not flags, in order.
+    pub words: Vec<str>
+    /// Every flag as a line of a desk.
+    pub lines: str
+    /// What cannot be understood, or nothing.
+    pub wrong: str
+}
+
+/// Takes the flags out of what was typed.
+pub fn read_flags(args: Vec<str>) -> Typed {
+    let out = Typed { words: [], lines: "", wrong: "" }
+    let i: u64 = 0
+    while i < args.len() {
+        if !args[i].starts_with("--") {
+            out.words.push(args[i].clone())
+            i += 1
+            continue
+        }
+        let flag = args[i][2..args[i].len()].clone()
+        let known = for f in FLAGS { if f == flag { break true } } else { false }
+        if !known {
+            out.wrong = "there is no --$flag; choose ${std.text.join([f.clone() for f in FLAGS], ", ")}"
+            return out
+        }
+        if i + 1 >= args.len() {
+            out.wrong = "--$flag wants what a desk would say after `$flag`, in quotes"
+            return out
+        }
+        out.lines = "${out.lines}$flag ${args[i + 1]}\n"
+        i += 2
+    }
+    out
+}
+
+/// What is wrong with a desk that stands beside a song, or nothing. A few lines speak about the part above them, and a desk has none.
+pub fn desk_fault(desk: str) -> str {
+    for line in desk.lines() {
+        for word in ["seat ", "spot ", "gain "] {
+            if line.trim().starts_with(word) {
+                return "the desk says `${line.trim()}`, which needs a part above it; write mix or tone and the name of the part"
+            }
+        }
+    }
+    ""
+}

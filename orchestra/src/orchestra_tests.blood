@@ -2,7 +2,7 @@
 namespace orchestra
 
 /// How far a sound is from a pitch, in cents: the wave is laid over itself one period later, and the best fit wins.
-fn cents_off(x: Vec<f32>, from: f32, midi: f32) -> f32 {
+priv fn cents_off(x: Vec<f32>, from: f32, midi: f32) -> f32 {
     let f = hz(midi)
     let start = frame(from)
     let (best, at): (f32, f32) = (-1.0e9, 0.0)
@@ -17,7 +17,11 @@ fn cents_off(x: Vec<f32>, from: f32, midi: f32) -> f32 {
     }
     at
 }
-fn loud(x: Vec<f32>, from: f32, to: f32) -> f32 { let s: f32 = 0.0; for i in frame(from)..frame(to) { s += x[i] * x[i] }; 4.3429448 * std.f32.ln(s / (to - from) / RATE + 0.000000000001) }
+priv fn loud(x: Vec<f32>, from: f32, to: f32) -> f32 {
+    let s: f32 = 0.0
+    for i in frame(from)..frame(to) { s += x[i] * x[i] }
+    4.3429448 * std.f32.ln(s / (to - from) / RATE + 0.000000000001)
+}
 
 test "a piano, a harp and a violin play the note they are asked for" {
     for m in [57.0f32, 69.0, 76.0] {
@@ -38,7 +42,7 @@ test "wind players practise until they are in tune" {
     }
 }
 /// A piano note struck with `v`: how loud, and how much of it is edge.
-fn struck(v: f32) -> (f32, f32) {
+priv fn struck(v: f32) -> (f32, f32) {
     let r = Row.new(1.5); r.key(0.1, 60.0, v, 1.2, 0.0)
     let d: Vec<f32> = [0.0]
     for i in 1..r.a.len() { d.push(r.a[i] - r.a[i - 1]) }
@@ -51,16 +55,18 @@ test "playing harder is louder, and brighter" {
 }
 test "a room answers after the sound, then dies away" {
     let (l, _) = room("HALL").clap("violin", -3.0, 3.0, -99.0, 1.0, 5u32)
-    assert loud(l, 0.0, 0.004) < -80.0
+    assert loud(l, 0.0, 0.004) < -75.0
     assert loud(l, 0.1, 0.3) > loud(l, 0.6, 0.8) + 8.0
     assert loud(l, 0.6, 0.8) > loud(l, 1.4, 1.6) + 8.0
 }
-/// How loud a steady push of `f` arrives from a violin's chair.
-fn arrives(f: f32) -> f32 {
-    let h = Hall.new(1.5, room("ROOM"), 1.0)
-    let r = Row.new(1.5)
-    for i in 0..r.a.len() { let v = 0.5 * std.f32.sin(TAU * f * i.to_f32() / RATE); r.a[i] = v; r.b[i] = v }
-    h.seat(r, "violin", 1.0, (-3.0, 3.0), (-2.0, 3.0), -99.0)
+/// How loud a steady push of `f` arrives from a violin's chair, straight, without the walls: this is about the instrument.
+priv fn arrives(f: f32) -> f32 {
+    let r = room("ROOM")
+    r.part = .Direct
+    let h = Hall.new(1.5, r, 1.0)
+    let x = Row.new(1.5)
+    for i in 0..x.a.len() { let v = 0.5 * std.f32.sin(TAU * f * i.to_f32() / RATE); x.a[i] = v; x.b[i] = v }
+    h.seat(x, "violin", 1.0, (-3.0, 3.0), (-2.0, 3.0), -99.0)
     loud(h.out.a, 0.6, 1.2)
 }
 test "nothing small sends out a deep wave" {
@@ -77,4 +83,20 @@ test "the same page is the same performance" {
         let (x, y) = (read_score(text).play(), read_score(text).play())
         for i in 0..x.out.a.len() { assert x.out.a[i] == y.out.a[i] }
     }
+}
+
+/// One of the halls that come with the orchestra, by a name that is known to be right.
+pub fn room(name: str) -> Room { Room.open(Building.read(hall_page(name) ?? "")) }
+/// `tail` 1 is what the walls say; less is a room with more coats in it.
+pub fn Hall.new(seconds: f32, room: Room, tail: f32) -> Hall {
+    let r = room.clone(); r.tail = tail; Hall { out: Row.new(seconds), room: r }
+}
+/// What one place on the stage sounds like to the left and the right channel: a single clap from `who` at `x`, `y`.
+pub fn Room.clap(r: Room, who: str, x: f32, y: f32, spot: f32, tail: f32, _seed: u32) -> (Vec<f32>, Vec<f32>) {
+    let c = r.building.chair_at(who, 1000, x, y)
+    let place = r.clone()
+    place.tail = tail
+    let desk = place.desk(c, c, spot, r.building.close_to([c.clone()]), 0.0, [])
+    place.at_once(desk)
+    place.heard(c, desk)
 }

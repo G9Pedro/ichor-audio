@@ -69,7 +69,7 @@ The critic is a guard against dull and broken work. It cannot find beauty, and a
 ```
 title "Lantern"          key D minor            metre 3/4 (or 6/8, 4/4, 5/4 ...)
 tempo 84                 beats a minute; in 6/8 a beat is a dotted quarter
-hall HALL                SMALL ROOM HALL CATHEDRAL
+hall HALL                SMALL ROOM HALL CATHEDRAL, and changes like: hall HALL ring 1.8 audience half
 feel tender              how freely they play: strict natural tender driving noble restless
 seed 11                  same seed, same performance
 style lyrical            lyrical dance hymn minimal groove: decides which rules apply
@@ -164,7 +164,7 @@ Rules and thresholds follow `craft/rules.txt`, with the reasons in `craft/psycho
 The note file:
 
 ```
-hall HALL                                 SMALL ROOM HALL CATHEDRAL
+hall HALL                                 with whatever the song says after it
 length SECONDS
 cue SECONDS NAME
 lift FROM TO                              silence for everybody

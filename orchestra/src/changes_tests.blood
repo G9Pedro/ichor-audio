@@ -1,0 +1,131 @@
+/// Every word that can follow a hall's name moves what is measured the way it promises, and every line of a page can be changed.
+namespace orchestra
+
+/// A place and its building, by a line that is known to be right.
+priv fn opened_room(line: str) -> Room needs { std.sys.Fs } {
+    let (r, wrong) = find_place(line)
+    assert wrong.len() == 0
+    r
+}
+priv fn opened(line: str) -> Building needs { std.sys.Fs } { opened_room(line).building }
+priv fn refused(line: str) -> str needs { std.sys.Fs } { let (_, wrong) = find_place(line); std.text.join(wrong, " ") }
+
+priv fn page_or_why(e: Edited) -> str { match e { .Page(p) => p.clone(), .Refused(why) => why.clone() } }
+priv fn complaints(page: str) -> str { std.text.join(Building.read(page).faults(), "\n") }
+
+test "a hall's name alone is its page, untouched" {
+    provide { std.sys.Host } {
+        for h in HALLS {
+            let (a, b) = (opened(h), Building.read(hall_page(h) ?? ""))
+            assert a.page == b.page && a.surfaces.len() == b.surfaces.len() && a.warm == b.warm
+            for i in 0..a.surfaces.len() {
+                assert a.surfaces[i].corner.minus(b.surfaces[i].corner).length() == 0.0
+                for o in 0..8u64 { assert a.surfaces[i].absorb[o] == b.surfaces[i].absorb[o] }
+            }
+            for i in 0..a.microphones.len() { assert a.microphones[i].at.minus(tree()[i].at).length() == 0.0 }
+        }
+    }
+}
+/// What some places are like from their first seat, all measured at the same time.
+priv fn from_a_seat(lines: Vec<str>) -> Vec<Measure> needs { std.sys.Fs, std.tasks.Tasks } {
+    let places = [opened(line) for line in lines]
+    std.tasks.par_map_dynamic(places.view_of(), 1, |b| b.measure_at(b.seats[0]))
+}
+/// How long the middle rings, and the bass.
+priv fn Measure.middle(m: Measure) -> f32 { 0.5 * (m.long[2] + m.long[3]) }
+priv fn Measure.bass(m: Measure) -> f32 { 0.5 * (m.long[0] + m.long[1]) }
+
+test "ring and warmth reach what they promise, measured at a seat" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let m = from_a_seat(["ROOM", "ROOM ring 1.2", "ROOM warmth 1.4"])
+        assert std.f32.abs(m[1].middle() / 1.2 - 1.0) < 0.06
+        // the bass keeps its warmth when only `ring` is asked for
+        assert std.f32.abs(m[1].bass() / m[1].middle() / (m[0].bass() / m[0].middle()) - 1.0) < 0.07
+        assert std.f32.abs(m[2].bass() / m[2].middle() / 1.4 - 1.0) < 0.08 && std.f32.abs(m[2].middle() / m[0].middle() - 1.0) < 0.05
+    }
+}
+test "size, audience and air do what they promise, measured at a seat" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let m = from_a_seat(["ROOM", "ROOM size 1.3", "ROOM audience empty", "ROOM audience half", "ROOM humidity 8"])
+        // a bigger one rings longer, is softer in the seats, and its first echo comes later
+        assert m[1].middle() > m[0].middle() * 1.08 && m[1].strong[2] < m[0].strong[2] - 1.0 && m[1].gap > m[0].gap + 2.0
+        assert m[2].middle() > m[3].middle() && m[3].middle() > m[0].middle() && m[2].strong[3] > m[0].strong[3]
+        assert m[4].long[5] < m[0].long[5] * 0.9
+    }
+}
+test "near is nearer and far is further, and a seat has two ears" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let how_near = [opened_room(line).nearness() for line in ["SMALL distance near", "SMALL", "SMALL distance far", "SMALL distance 5"]]
+        for i in 1..4u64 { assert how_near[i] < how_near[i - 1] - 0.4 }
+        let b = opened("HALL seat 3")
+        assert b.microphones.len() == 2 && b.microphones[0].kind == .Ear && b.microphones[0].at.minus(b.seats[2]).length() < 0.001
+    }
+}
+test "what a hall cannot do is refused in words" {
+    provide { std.sys.Host } {
+        for (line, piece) in [
+            ("HAL", "there is no hall called HAL")
+            ("HALL ring 9", "it rings from")
+            ("HALL reverb 2", "choose size, ring")
+            ("HALL ring", "write ring SECONDS")
+            ("HALL ring 1.8 ring 2", "twice")
+            ("HALL seat 9", "there are 1, 2, 3")
+            ("HALL size 9", "from 0.6 to 1.6")
+            ("HALL audience many", "full, half or empty")
+            ("SMALL audience empty", "no audience")
+            ("HALL seat 1 distance far", "leave distance out")
+            ("BOX-HALL audience empty", "plain box")
+            ("SMALL distance 12", "outside the walls")
+        ] { assert refused(line).contains(piece) }
+    }
+}
+test "a page can be taken apart and written again, one thing at a time" {
+    for h in HALLS {
+        let page = hall_page(h) ?? ""
+        for t in things(page) { assert page.contains(t.text()) }
+    }
+    let page = hall_page("HALL") ?? ""
+    assert page_or_why(set_in(page, ("walls", "ceiling"), "20")).contains("walls -10 10 -35 11.5 -1 20 plaster")
+    assert page_or_why(set_in(page, ("stage.top", "material"), "wood")).contains("paint stage.top wood")
+    assert page_or_why(set_in(page, ("organ.back", "material"), "wood")).contains("paint organ.back wood")
+    assert page_or_why(set_in(page, ("seat-2", "y"), "-14")).contains("seat 2 -3.5 -14 0.2")
+    assert page_or_why(add_to(page, "canopy cloud 0 4 9 8 6 5 wood")).contains("canopy cloud")
+    let gone = page_or_why(remove_from(page, "stage"))
+    assert !gone.contains("block stage") && !gone.contains("paint stage.top")
+    for (e, piece) in [
+        (set_in(page, ("roof", "top"), "3"), "there is nothing called roof; there are air, walls")
+        (set_in(page, ("organ", "colour"), "3"), "organ has no colour; it has left, right")
+        (set_in(page, ("organ", "top"), "2"), "must be more than bottom")
+        (set_in(page, ("walls", "ceiling"), "low"), "should be a number")
+        (set_in(page, ("walls", "ceiling"), "2.5"), "microphone left")
+        (add_to(page, "block organ 0 1 0 1 5 6 wood"), "two things called organ")
+    ] { assert page_or_why(e).contains(piece) }
+}
+test "a check finds what a listener would, and the built-in halls have none of it" {
+    for h in HALLS { assert Building.read(hall_page(h) ?? "").faults().len() == 0 }
+    let bare = complaints(
+        "walls -9 9 -30 10 0 9 smooth
+seat 1 0 -6 1.2
+block lost 30 31 0 1 0 1 wood
+block a 5 7 -20 -18 0 2 wood
+block b 6 8 -20 -18 0 2 wood
+block screen -8 8 -2 -1.8 0 7 wood\n"
+    )
+    for piece in ["rattle: left is smooth and right is smooth", "hidden: lost", "overlap: b", "hidden stage"] {
+        assert bare.contains(piece)
+    }
+    assert complaints("walls -9 9 -45 10 0 9 curtain\npaint rear smooth\nseat 1 0 -25 1.2\n").contains("ms late")
+    assert complaints("walls -9 9 -20 10 0 9 plaster\n").contains("no seats")
+}
+test "a plain box rings as long as it is told" {
+    provide { std.sys.Host } {
+        for (line, want) in [("BOX-HALL", 2.05f32), ("BOX-HALL ring 1.4", 1.4)] {
+            let (r, wrong) = find_place(line)
+            assert wrong.len() == 0
+            let .Some(box) = r.building.plain else { assert false; return }
+            let (x, _) = box.clap(r.building.chair("violin", 0), 1.0, .Tail, 5u32)
+            let (long, _) = dying(octave_of(x, 1000.0))
+            assert std.f32.abs(long / want - 1.0) < 0.08
+        }
+    }
+}

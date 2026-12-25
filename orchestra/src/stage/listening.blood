@@ -1,0 +1,364 @@
+/// Players who hear each other.
+///
+/// Every desk hears the others at its own chair, through the building: straight across, off the walls and stage, and as the hall's
+/// own noise. From that it does three small things, as people do.
+///
+/// Tuning. Where harmony is held, each desk moves its note towards the pitch at which it stops beating against what it hears,
+/// loudest first; where a line runs, it keeps to the line. A piano, a harp and a drum cannot move, so the others come to them.
+/// Nobody arrives exactly: four string quartets missed their own idea of an interval by 8 to 10 cents on average (Tavani 2021).
+///
+/// Time. Each section keeps its own beat, hears how far it is from the rest, a little late because sound needs time to cross a
+/// stage, and takes back a share of it at every note (after Wing and others 2014). The conductor's hand holds the whole.
+///
+/// Loudness. When it grows louder around them they give a little more, and less when it grows quiet (Lombard's effect).
+namespace orchestra
+
+/// How far a pure interval lies from the piano's, in cents, for 0 to 11 semitones upwards, and how clearly the ear knows it.
+priv const PURE: [(f32, f32); 12] = [
+    (0.0, 1.0), (11.7, 0.0), (3.9, 0.05), (15.6, 0.35), (-13.7, 0.60), (-2.0, 0.80)
+    (0.0, 0.0), (2.0, 0.90), (13.7, 0.40), (-15.6, 0.40), (-3.9, 0.10), (-11.7, 0.0)
+]
+/// What an interval between two notes should be, against the piano's, and how much it matters.
+priv fn pure(upper: f32, lower: f32) -> (f32, f32) {
+    let steps = std.f32.floor(upper - lower + 0.5)
+    if steps < 0.0 { let (c, w) = pure(lower, upper); return (0.0 - c, w) }
+    PURE[(steps.to_u64()) % 12]
+}
+
+/// The strength of one player at forte, in decibels of sound power (Meyer, Acoustics and the Performance of Music).
+priv fn forte(who: str) -> f32 {
+    if who == "horn" { 100.0 }
+    else if who == "trumpet" || who == "trombone" { 101.0 }
+    else if who == "tuba" { 102.0 }
+    else if who == "timpani" { 104.0 }
+    else if who == "bassdrum" { 102.0 }
+    else if who == "snare" || who == "cymbals" { 99.0 }
+    else if who == "piano" { 95.0 }
+    else if who == "viola" || who == "harp" { 87.0 }
+    else if who == "cello" { 90.0 } else if who == "violin" || who == "violin2" { 89.0 } else { 91.0 }
+}
+/// What somebody sends out, as a power, at a loudness from 0 to 1.
+priv fn sent(who: str, seats: u32, v: f32) -> f32 {
+    std.f32.exp(0.2302585 * (forte(who) - 90.0)) * seats.to_f32() * std.f32.exp(4.0 * std.f32.ln(std.num.max(v, 0.02) / 0.7))
+}
+
+/// A note as everybody else knows it.
+@derive(Copy)
+priv struct Known { group: u64, at: f32, end: f32, midi: f32, power: f32 }
+/// The desks that share one line. `beat` is the part whose beat they keep: their own, or for a pianist's second hand that of the first.
+priv struct Group { part: u64, beat: u64, who: str, fixed: bool, first: u64, count: u64, seats: u32, jobs: Vec<u64> }
+
+/// What the listening did, for whoever wants to check it.
+pub struct Agreement {
+    /// For each interval up to an octave: how many held pairs, their mean width against the piano's, and their mean distance from pure.
+    pub held: [(u32, f32, f32); 12]
+    /// How far apart the sections start, in seconds, as a mean square, and over how many moments.
+    pub spread: f32, pub moments: u32
+    /// The furthest anybody moved: cents, seconds, decibels.
+    pub most: (f32, f32, f32)
+}
+
+/// What part of the energy sent out by the player in each chair of `from` arrives at each chair of `to`, and how many metres it is.
+priv fn Room.between_chairs(r: Room, from: Vec<Chair>, to: Vec<Chair>) -> Vec<Vec<(f32, f32)>> needs { std.tasks.Tasks } {
+    // the hall's own noise is everywhere alike: four times the power over what the walls take
+    let still = 16.0 * PI * NEAR * NEAR / r.building.absorption(3)
+    let ears = [c.at.plus(Place { x: 0.0, y: 0.1, z: 0.15 }) for c in to]
+    std.tasks.par_map_dynamic(from.view_of(), 1, |c| {
+        let ways = r.arrivals(c.source(), ears)
+        let row: Vec<(f32, f32)> = []
+        for i in 0..ears.len() {
+            let sum: f32 = still
+            for p in ways[i] { sum += (p.gains[2] * p.gains[2] + p.gains[3] * p.gains[3] + p.gains[4] * p.gains[4]) / 3.0 }
+            row.push((sum, c.at.minus(ears[i]).length()))
+        }
+        row
+    })
+}
+
+/// Lets everybody in `jobs` hear the rest and adjust. `much` is 0 for not at all and 1 for a good orchestra. The jobs must still be
+/// in the order they were made: the desks of a line one after another.
+pub fn Room.listen(r: Room, mut jobs: Vec<Job>, much: f32) -> (Agreement, Agreement) needs { std.tasks.Tasks } {
+    let (groups, notes) = gathered(jobs)
+    if groups.len() == 0 { return (nobody(), nobody()) }
+    let from: Vec<Chair> = [r.desks[jobs[g.jobs[g.jobs.len() / 2]].desk].one.clone() for g in groups]
+    let to: Vec<Chair> = [r.desks[j.desk].one.clone() for j in jobs]
+    let heard = r.between_everybody(from, to)
+    let before = agreement(groups, notes, [0.0 for _ in notes], [0.0 for _ in notes])
+    // everything in the order it begins
+    let order: Vec<u64> = [i for i in 0..notes.len()]
+    order.sort_by(|a, b| sooner(notes[a].at, notes[b].at))
+    let (tuned, louder) = tune_in(groups, notes, at_once_with(notes, order), heard, jobs)
+    let waits = keep_time(groups, notes, order, heard, r.building.speed())
+    let (cents, seconds, most) = r.settle_in(groups, notes, Advice { tuned, louder, waits, much }, mut jobs)
+    let after = agreement(groups, notes, cents, seconds)
+    after.most = most
+    (before, after)
+}
+priv fn sooner(a: f32, b: f32) -> std.Ordering { if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+
+/// The lines everybody plays, and every note as the others know it.
+priv fn gathered(jobs: Vec<Job>) -> (Vec<Group>, Vec<Known>) {
+    let (groups, notes): (Vec<Group>, Vec<Known>) = ([], [])
+    for i in 0..jobs.len() {
+        let j = jobs[i]
+        if j.from > 0 && groups.len() > 0 { let g = groups.len() - 1; groups[g].jobs.push(i); continue }
+        let beat = if j.who == "piano" { for g in groups { if g.who == "piano" { break g.beat } } else { j.part } } else { j.part }
+        groups.push(Group {
+            part: j.part, beat, who: j.who.clone(), fixed: is_struck(j.who) || j.how == "hit", first: notes.len(), count: j.line.len()
+            seats: j.seats, jobs: [i]
+        })
+        for n in j.line {
+            notes.push(Known { group: groups.len() - 1, at: n.at, end: n.at + n.long, midi: n.midi, power: sent(j.who, j.seats, n.v) })
+        }
+    }
+    (groups, notes)
+}
+/// For every note the others that sound with it for a tenth of a second or more, and what share of it they do.
+priv fn at_once_with(notes: Vec<Known>, order: Vec<u64>) -> Vec<Vec<(u64, f32)>> {
+    let out: Vec<Vec<(u64, f32)>> = [[] for _ in notes]
+    for i in 0..order.len() {
+        let a = order[i]
+        for k in i + 1..order.len() {
+            let b = order[k]
+            if notes[b].at >= notes[a].end - 0.1 { break }
+            let both = std.num.min(notes[a].end, notes[b].end) - notes[b].at
+            if both < 0.1 { continue }
+            out[a].push((b, both / (notes[a].end - notes[a].at))); out[b].push((a, both / (notes[b].end - notes[b].at)))
+        }
+    }
+    out
+}
+
+/// What the listening asks for: cents and decibels for every note of every job, seconds for every note, and how much of it to do.
+priv struct Advice { tuned: Vec<Vec<f32>>, louder: Vec<Vec<f32>>, waits: Vec<f32>, much: f32 }
+/// Moves the notes of every desk, each with a little of its own. Gives back how far each note moved on average, in cents and seconds,
+/// and the furthest anybody went: cents, seconds, decibels.
+priv fn Room.settle_in(
+    r: Room, groups: Vec<Group>, notes: Vec<Known>, a: Advice, mut jobs: Vec<Job>
+) -> (Vec<f32>, Vec<f32>, (f32, f32, f32)) {
+    let (cents, seconds): (Vec<f32>, Vec<f32>) = ([0.0 for _ in notes], [0.0 for _ in notes])
+    let most: (f32, f32, f32) = (0.0, 0.0, 0.0)
+    for g in groups { for d in 0..g.jobs.len() {
+        let j = g.jobs[d]
+        let k = Luck { s: 77u32 + g.part.to_u32() * 7919u32 + d.to_u32() * 104729u32 + (notes[g.first].at * 100.0).to_u32() }
+        let _ = k.next(); let _ = k.next()
+        // the back desks hear the front ones late, and know it
+        let behind = 0.3 * r.desks[jobs[j].desk].one.at.minus(r.desks[jobs[g.jobs[0]].desk].one.at).length() / r.building.speed()
+        let (sour, slow): (f32, f32) = (0.0, 0.0)
+        for i in 0..g.count {
+            let n = g.first + i
+            sour = 0.6 * sour + 3.4 * k.next(); slow = 0.7 * slow + 0.0028 * k.next()
+            let c = if g.fixed { 0.0 } else { a.much * std.num.clamp(a.tuned[j][i] + sour, -20.0, 20.0) }
+            let w = std.num.clamp(a.much * (a.waits[n] + behind + slow), -0.024, 0.024)
+            let l = a.much * a.louder[j][i]
+            jobs[j].line[i].shifted(c, w, l)
+            let share = 1.0 / g.jobs.len().to_f32()
+            cents[n] += c * share; seconds[n] += w * share
+            most = (std.num.max(most.0, std.f32.abs(c)), std.num.max(most.1, std.f32.abs(w)), std.num.max(most.2, std.f32.abs(l)))
+        }
+        // a slur has no hole in it, wherever its two notes have gone
+        for i in 1..g.count {
+            let gap = notes[g.first + i].at - notes[g.first + i - 1].end
+            if std.f32.abs(gap) < 0.004 { jobs[j].line[i - 1].long = std.num.max(jobs[j].line[i].at - jobs[j].line[i - 1].at, 0.02) }
+        }
+    } }
+    (cents, seconds, most)
+}
+/// Moves one note by cents, seconds and decibels.
+priv fn Note.shifted(mut n: Note, cents: f32, seconds: f32, decibels: f32) {
+    let up = std.f32.exp(decibels * 0.0575646)
+    n.midi += cents * 0.01
+    n.at = std.num.max(n.at + seconds, 0.0)
+    n.v = std.num.clamp(n.v * up, 0.02, 1.0)
+    if n.to >= 0.0 { n.to = std.num.clamp(n.to * up, 0.02, 1.0) }
+}
+priv fn Room.between_everybody(r: Room, from: Vec<Chair>, to: Vec<Chair>) -> Vec<Vec<(f32, f32)>> needs { std.tasks.Tasks } {
+    // many lines are played from the same chairs, and each pair of chairs is asked once
+    let (all_from, all_to): (Vec<Chair>, Vec<Chair>) = ([], [])
+    let (which_from, which_to): (Vec<u64>, Vec<u64>) = ([place_in(mut all_from, c) for c in from], [place_in(mut all_to, c) for c in to])
+    let table = r.between_chairs(all_from, all_to)
+    [[table[f][t] for t in which_to] for f in which_from]
+}
+/// Where a chair is in a list, putting it there if it is not.
+priv fn place_in(mut list: Vec<Chair>, c: Chair) -> u64 {
+    for i in 0..list.len() { if list[i].who == c.who && list[i].number == c.number && list[i].at.minus(c.at).length() < 0.01 { return i } }
+    list.push(c.clone())
+    list.len() - 1
+}
+
+/// Cents and decibels for every note of every job.
+priv fn tune_in(
+    groups: Vec<Group>, notes: Vec<Known>, together: Vec<Vec<(u64, f32)>>, heard: Vec<Vec<(f32, f32)>>, jobs: Vec<Job>
+) -> (Vec<Vec<f32>>, Vec<Vec<f32>>) {
+    let cents: Vec<Vec<f32>> = [[0.0 for _ in j.line] for j in jobs]
+    let louder: Vec<Vec<f32>> = [[0.0 for _ in j.line] for j in jobs]
+    // what a section agrees on, note by note
+    let agreed: Vec<f32> = [0.0 for _ in notes]
+    for turn in 0..30u32 { for g in groups {
+        for i in 0..g.count {
+            let n = g.first + i
+            let own = NEAR * NEAR / 0.25 * notes[n].power / g.seats.to_f32()
+            let home = leading(g, i, notes)
+            let mean: f32 = 0.0
+            for j in g.jobs {
+                let around = hear_out(n, together[n], notes, agreed, heard, j)
+                if turn == 0 { louder[j][i] = tens((around.all + own * 0.001) / own) }
+                if g.fixed { continue }
+                let mates = if g.seats > 1 { 0.25 * own } else { 0.0 }
+                cents[j][i] += 0.6 * (around.settled(own, mates, agreed[n], home) - cents[j][i])
+                mean += cents[j][i]
+            }
+            if !g.fixed { agreed[n] = mean / g.jobs.len().to_f32() }
+        }
+    } }
+    // louder than usual around me: a fifth of it goes into the bow
+    for j in 0..jobs.len() {
+        let usual: f32 = 0.0
+        for x in louder[j] { usual += x / louder[j].len().to_f32() }
+        for i in 0..louder[j].len() { louder[j][i] = std.num.clamp(0.2 * (louder[j][i] - usual), -1.5, 1.5) }
+    }
+    (cents, louder)
+}
+/// Where a note wants to go in its own line, in cents, and how strongly it does.
+///
+/// A run stays with its line: a note that leads upward leans that way.
+priv fn leading(g: Group, i: u64, notes: Vec<Known>) -> (f32, f32) {
+    let me = notes[g.first + i]
+    let long = me.end - me.at
+    let still = 0.30 + 2.6 * std.f32.exp(long * -2.8)
+    if long >= 0.8 || i + 1 >= g.count || notes[g.first + i + 1].at - me.end >= 0.05 { return (0.0, still) }
+    let step = notes[g.first + i + 1].midi - me.midi
+    (if step == 1.0 { 5.0 } else if step == -1.0 { -3.0 } else { 0.0 }, still)
+}
+/// What one desk hears of the others during one note: how strong what it can tune to is, how strong times where that wants it, in
+/// cents, and how strong everything is.
+@derive(Copy)
+priv struct Around { sum: f32, pull: f32, all: f32 }
+priv fn hear_out(
+    n: u64, others: Vec<(u64, f32)>, notes: Vec<Known>, agreed: Vec<f32>, heard: Vec<Vec<(f32, f32)>>, desk: u64
+) -> Around {
+    let me = notes[n]
+    let out = Around { sum: 0.0, pull: 0.0, all: 0.0 }
+    for (b, share) in others {
+        let other = notes[b]
+        let e = heard[other.group][desk].0 * other.power * share
+        out.all += e
+        let (want, clear) = pure(me.midi, other.midi)
+        // close by, a pure interval can be heard as such; many octaves away hardly
+        let near = std.f32.exp(std.f32.abs(me.midi - other.midi) * -0.02)
+        out.sum += e * clear * near; out.pull += e * clear * near * (agreed[b] + want)
+    }
+    out
+}
+/// Where the desk goes then, in cents. `mates` is its own section, all around it, which is at `at`.
+priv fn Around.settled(a: Around, own: f32, mates: f32, at: f32, home: (f32, f32)) -> f32 {
+    let (leads, still) = home
+    // what is much softer than their own instrument at their ear they do not hear
+    let sure = (a.sum + mates) / (a.sum + mates + 0.02 * own)
+    let ideal = (a.pull + mates * at) / std.num.max(a.sum + mates, 0.000001)
+    let share = a.sum / std.num.max(a.sum + mates, 0.000001)
+    (sure * ideal * (0.35 + 0.65 * share) + still * share * leads) / (sure * (0.35 + 0.65 * share) + still * share + 0.02)
+}
+
+/// Seconds late or early for every note, the same for a whole section.
+priv fn keep_time(groups: Vec<Group>, notes: Vec<Known>, order: Vec<u64>, heard: Vec<Vec<(f32, f32)>>, speed: f32) -> Vec<f32> {
+    let out: Vec<f32> = [0.0 for _ in notes]
+    let parts: u64 = 0
+    for g in groups { parts = std.num.max(parts, g.beat + 1) }
+    // for each player or section: how late it is now, when it last began something, how strong that was, and which line it was in
+    let state: Vec<(f32, f32, f32, u64)> = [(0.0, -9.0, 0.0, 0) for _ in 0..parts]
+    let hands: Vec<Luck> = [Luck { s: 4021u32 + i.to_u32() * 7919u32 } for i in 0..parts]
+    for k in mut hands { let _ = k.next(); let _ = k.next(); let _ = k.next() }
+    for n in order {
+        let me = notes[n]
+        let g = groups[me.group]
+        let (late, last, power, _) = state[g.beat]
+        if me.at - last < 0.03 { out[n] = late; continue }
+        let seat = g.jobs[0]
+        let (sum, pull): (f32, f32) = (0.0, 0.0)
+        for q in 0..parts {
+            if q == g.beat { continue }
+            let (l, when, strong, line) = state[q]
+            if me.at - when > 1.2 || strong <= 0.0 { continue }
+            let (e, metres) = heard[line][seat]
+            // they have learnt most of the way the sound has to come
+            sum += e * strong; pull += e * strong * (l + 0.3 * metres / speed)
+        }
+        let own = NEAR * NEAR / 0.25 * me.power / g.seats.to_f32()
+        let sure = sum / (sum + 0.02 * own)
+        let gap = std.num.clamp(me.at - last, 0.15, 0.8)
+        // the sum of two throws is nearer to how hands err than one
+        let slip = 0.0085 * std.f32.sqrt(gap / 0.5) * (hands[g.beat].next() + hands[g.beat].next()) * 0.7
+        let next = late + 0.25 * sure * (pull / std.num.max(sum, 0.000001) - late) - 0.22 * late + slip
+        out[n] = next
+        state[g.beat] = (next, me.at, me.power, me.group)
+        let _ = power
+    }
+    out
+}
+
+priv fn nobody() -> Agreement { Agreement { held: [(0, 0.0, 0.0); 12], spread: 0.0, moments: 0, most: (0.0, 0.0, 0.0) } }
+/// Measures how well everybody agrees when each note is moved by some cents and seconds.
+priv fn agreement(groups: Vec<Group>, notes: Vec<Known>, cents: Vec<f32>, seconds: Vec<f32>) -> Agreement {
+    let out = nobody()
+    for a in 0..notes.len() {
+        let x = notes[a]
+        if groups[x.group].fixed || x.end - x.at < 0.4 { continue }
+        for b in 0..notes.len() {
+            let y = notes[b]
+            if a == b || y.midi > x.midi || (y.midi == x.midi && b > a) || groups[y.group].fixed || y.end - y.at < 0.4 { continue }
+            if std.num.min(x.end, y.end) - std.num.max(x.at, y.at) < 0.4 { continue }
+            let step = (std.f32.floor(x.midi - y.midi + 0.5).to_u64()) % 12
+            let (want, _) = pure(x.midi, y.midi)
+            let wide = cents[a] - cents[b]
+            let (n, w, e) = out.held[step]
+            out.held[step] = (n + 1, w + wide, e + std.f32.abs(wide - want))
+        }
+    }
+    for i in 0..12u64 { let (n, w, e) = out.held[i]; if n > 0 { out.held[i] = (n, w / n.to_f32(), e / n.to_f32()) } }
+    // moments at which at least three parts begin something
+    let starts: Vec<(f32, u64, f32)> = [(notes[i].at, groups[notes[i].group].part, notes[i].at + seconds[i]) for i in 0..notes.len()]
+    starts.sort_by(|a, b| if a.0 < b.0 { std.Ordering.Less } else if a.0 > b.0 { std.Ordering.Greater } else { std.Ordering.Equal })
+    let i: u64 = 0
+    while i < starts.len() {
+        let (parts, times): (Vec<u64>, Vec<f32>) = ([], [])
+        let k = i
+        while k < starts.len() && starts[k].0 - starts[i].0 < 0.05 {
+            if !(for p in parts { if p == starts[k].1 { break true } } else { false }) { parts.push(starts[k].1); times.push(starts[k].2) }
+            k += 1
+        }
+        if parts.len() >= 3 {
+            let (mean, square): (f32, f32) = (0.0, 0.0)
+            for t in times { mean += t / times.len().to_f32() }
+            for t in times { square += (t - mean) * (t - mean) / (times.len() - 1).to_f32() }
+            out.spread += square; out.moments += 1
+        }
+        i = k
+    }
+    out.spread = std.f32.sqrt(out.spread / std.num.max(out.moments, 1).to_f32())
+    out
+}
+/// Two of them side by side, as text.
+pub fn Agreement.against(before: Agreement, after: Agreement) -> str {
+    let out = "held for 0.4 s or more     pairs   width, cents against a piano   distance from pure, cents
+                                    before    after                before    after
+"
+    for (i, name) in [
+        (0u64, "unison, octave"), (3, "minor third"), (4, "major third"), (5, "fourth"), (7, "fifth"), (8, "minor sixth"),
+        (9, "major sixth")
+    ] {
+        let ((n, w, e), (_, x, f)) = (before.held[i], after.held[i])
+        if n == 0 { continue }
+        out = "${out}${padded(name, 24)}${padded_left("$n", 8)}"
+        for (number, wide) in [(w, 10u64), (x, 9), (e, 22), (f, 9)] { out = "${out}${padded_left(tenth(number), wide)}" }
+        out = "${out}\n"
+    }
+    let (c, s, d) = after.most
+    let (wide, close) = (tenth(before.spread * 1000.0), tenth(after.spread * 1000.0))
+    "${out}sections begin $wide ms apart before and $close ms after (one deviation, ${before.moments} moments)
+nobody moved more than ${tenth(c)} cents, ${tenth(s * 1000.0)} ms or ${tenth(d)} dB\n"
+}
+/// Text made as wide as a column.
+pub fn padded(t: str, wide: u64) -> str { let x = t.clone(); while x.len() < wide { x = "$x " }; x }
+/// The same, against its right edge.
+pub fn padded_left(t: str, wide: u64) -> str { let x = t.clone(); while x.len() < wide { x = " $x" }; x }
