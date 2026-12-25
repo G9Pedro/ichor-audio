@@ -40,7 +40,7 @@ Always build with `--release` when you want to hear something.
 | --- | --- |
 | `blood check` | types and ownership, in all parts |
 | `blood lint composer ear command` | must say `0 lint findings`; the orchestra is not there yet |
-| `blood test` | everything; add `--timeout 120` on a slow or busy computer |
+| `blood test --release` | everything; add `--timeout 120` on a slow or busy computer. Without `--release` it takes about ten times as long |
 | `blood test ear` | one part; also `composer` or `orchestra` |
 | `./ichor ear selftest` | the ear on sounds with known answers, with the numbers |
 | `./ichor check SONG` | what the critic says about a song |
