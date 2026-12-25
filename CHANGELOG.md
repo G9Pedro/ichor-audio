@@ -66,6 +66,10 @@ What changed in Ichor, newest first.
 
 - Bowed notes speak sooner, above all on the cello and the bass, and are even in strength from low to high. Every player has a wooden box of their own.
 - Every note of the clarinet, flute, oboe, bassoon and horn is checked: right octave, soon enough, and as loud as its neighbours.
+- **Brass closer to life:** horns, trumpets and trombones have the ground note recorded ones have, and a held note swells and gives like a person's instead of standing still. The trumpet's tone is off by half as much as before.
+- Players in a wind section each hear "in tune" a few hundredths of a semitone apart and wander a little. Two horns no longer cancel each other's ground note for a second at a time.
+- Flute, clarinet and bassoon were tuned again to recordings.
+- A finished recording never stands taller than -1 dB, also between the samples.
 - A piano's three strings pull on one bridge, so a note falls fast at first and then rings on. Piano, harp and plucked strings were tuned again.
 - The bowed cymbal and the big drums of `sound` were rebuilt from recorded ones: the cymbal hisses and sings instead of humming one chord, and a drum rings about twice as long.
 - The mixes of the songs here follow the new balance. A song of your own may want its winds a few decibels up.

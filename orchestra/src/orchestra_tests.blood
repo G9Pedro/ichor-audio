@@ -122,6 +122,45 @@ test "every flute note speaks" { provide { std.sys.Host, std.tasks.PoolTasks } {
 test "every oboe note speaks" { provide { std.sys.Host, std.tasks.PoolTasks } { assert speaks_well("oboe") } }
 test "every bassoon note speaks" { provide { std.sys.Host, std.tasks.PoolTasks } { assert speaks_well("bassoon") } }
 test "every horn note speaks" { provide { std.sys.Host, std.tasks.PoolTasks } { assert speaks_well("horn") } }
+/// The share of a held note that is its ground note, in decibels, every twentieth of a second.
+fn grounds(x: Vec<f32>, from: f32, to: f32, midi: f32) -> Vec<f32> {
+    let out: Vec<f32> = []
+    let at = from
+    while at + 0.075 < to {
+        let (one, all): (f32, f32) = (0.0, 0.0000000001)
+        for h in 1..4u32 { let p = tone_at(x, frame(at), frame(0.075), hz(midi) * h.to_f32()); if h == 1 { one = p }; all += p }
+        out.push(db(one / all)); at += 0.05
+    }
+    out
+}
+test "horns that hold a note together do not cancel each other's ground note for long" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let me = ready("horn", [64.0])
+        for k in 0..4u32 {
+            let r = Row.new(4.6)
+            r.play("horn", "long", [Note { at: 0.1 + 0.37 * k.to_f32(), midi: 64.0, long: 2.8, v: 0.5, shake: 0.0 }], 2, me)
+            r.box("horn")
+            let x: Vec<f32> = [r.a[i] + r.b[i] for i in 0..r.a.len()]
+            let (run, longest): (u32, u32) = (0, 0)
+            for g in grounds(x, 0.4 + 0.37 * k.to_f32(), 2.8 + 0.37 * k.to_f32(), 64.0) { run = if g < -9.0 { run + 1 } else { 0 }; longest = std.num.max(longest, run) }
+            assert longest < 12
+        }
+    }
+}
+test "a held brass note moves as a player's does" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        for who in ["horn", "trumpet", "trombone"] {
+            let m: f32 = if who == "trumpet" { 69.0 } else { 57.0 }
+            let r = Row.new(3.6)
+            r.play(who, "long", [Note { at: 0.1, midi: m, long: 3.0, v: 0.55, shake: 0.0 }], 1, ready(who, [m]))
+            let x: Vec<f32> = [r.a[i] + r.b[i] for i in 0..r.a.len()]
+            // recorded players: the third partial and up swing by one to three decibels, never by nothing
+            let c = comb_of(x, frame(0.6), frame(2.9), m)
+            let s = middle_of([c.swing[h] for h in 2..8])
+            assert s > 0.7 && s < 4.0
+        }
+    }
+}
 
 /// How loud the partial at `f` is, in decibels, from `from` for `long` seconds.
 fn part(x: Vec<f32>, from: f32, long: f32, f: f32) -> f32 { db(tone_at(x, frame(from), frame(long), f)) }
