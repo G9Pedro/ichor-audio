@@ -151,38 +151,44 @@ fn Part.dry(p: Part, long: f32, kit: str, stops: Vec<f32>) -> Row needs { std.ta
     let notes = by_start(p.notes)
     let who = p.who
     if who == "guitar" || who == "ebass" { return p.strung(notes, long) }
-    // each stroke on its own, many at once
-    let some = std.tasks.par_map_dynamic(notes.view_of(), 4, |n| {
-        let at: f32 = 0.004
-        let m = (n.at * 997.0).to_u32()
-        let lasts: f32 = if who == "crash" { 5.0 } else if who == "ride" || who == "ridebell" { 4.0 } else if who == "openhat" { 2.5 } else if who == "epiano" { n.long + 0.4 } else if who.starts_with("synth") { n.long + 1.6 } else if who == "lowtom" { 2.0 } else { 1.2 }
-        let r = Row.new(lasts)
-        // the time inside each little row is the same, so the chance has to come from somewhere else
-        let nudge = (m % 512).to_f32() / RATE
-        if who == "kick" { r.beaten(at + nudge, n.v, kick_of(kit), 0.5) }
-        else if who == "backbeat" { r.wired(at + nudge, n.v, snare_of(kit), 0.5) }
-        else if who == "crossstick" { r.palms(at + nudge, n.v * 0.2, STICK, 3u32, 0.5); r.block(at + nudge, n.v * 0.7, 640.0, 0.5) }
-        else if who == "lowtom" { r.beaten(at + nudge, n.v, LOW_TOM, 0.5) }
-        else if who == "hightom" { r.beaten(at + nudge, n.v, HIGH_TOM, 0.5) }
-        else if who == "claps" { r.claps(at + nudge + 0.010, n.v, std.num.max(p.seats, 1), 0.011, CLAP) }
-        else if who == "snaps" { r.claps(at + nudge + 0.004, n.v, std.num.max(p.seats, 1), 0.007, SNAP) }
-        else if who == "shaker" { r.beads(at + nudge, n.v, std.num.clamp(n.long, 0.06, 0.16), 0.5) }
-        else if who == "epiano" { r.tine(at + nudge, n.midi, n.v, n.long, STAGE_PIANO) }
-        else if who.starts_with("synth") { r.solder(at + nudge, n.midi, n.v, n.long, patch_of(who), 0.0, -1.0) }
-        else {
-            let until: f32 = 0.0
-            if who == "openhat" { for s in stops { if s > n.at + 0.02 && (until == 0.0 || s < until) { until = s } }; if until > 0.0 { until = until - n.at + at + nudge } }
-            r.bronze(at + nudge, n.v, alloy_of(who), 0.05, if who.ends_with("hat") { 7u32 } else if who == "crash" { 23u32 } else { 11u32 }, until, 0.5)
-        }
-        r
-    })
     let out = Row.new(long)
-    for i in 0..notes.len() {
-        let nudge = ((notes[i].at * 997.0).to_u32() % 512).to_u64()
-        let from = frame(notes[i].at)
-        // beads and palms are thrown before they land: what counts is when they are heard
-        let early = 192 + nudge + (if who == "claps" { 480 } else if who == "snaps" { 192 } else { 0 })
-        for k in 0..some[i].a.len() { let j = from + k; if j < early { continue }; if j - early >= out.a.len() { break }; out.a[j - early] += some[i].a[k]; out.b[j - early] += some[i].b[k] }
+    let batch: u64 = 192
+    let first: u64 = 0
+    while first < notes.len() {
+        // each stroke on its own, many at once, but never a whole evening of them in memory
+        let now: Vec<Note> = [notes[i].clone() for i in first..std.num.min(first + batch, notes.len())]
+        let some = std.tasks.par_map_dynamic(now.view_of(), 4, |n| {
+            let at: f32 = 0.004
+            let m = (n.at * 997.0).to_u32()
+            let lasts: f32 = if who == "crash" { 5.0 } else if who == "ride" || who == "ridebell" { 4.0 } else if who == "openhat" { 2.5 } else if who == "epiano" { n.long + 0.4 } else if who.starts_with("synth") { n.long + 1.6 } else if who == "lowtom" { 2.0 } else { 1.2 }
+            let r = Row.new(lasts)
+            // the time inside each little row is the same, so the chance has to come from somewhere else
+            let nudge = (m % 512).to_f32() / RATE
+            if who == "kick" { r.beaten(at + nudge, n.v, kick_of(kit), 0.5) }
+            else if who == "backbeat" { r.wired(at + nudge, n.v, snare_of(kit), 0.5) }
+            else if who == "crossstick" { r.palms(at + nudge, n.v * 0.2, STICK, 3u32, 0.5); r.block(at + nudge, n.v * 0.7, 640.0, 0.5) }
+            else if who == "lowtom" { r.beaten(at + nudge, n.v, LOW_TOM, 0.5) }
+            else if who == "hightom" { r.beaten(at + nudge, n.v, HIGH_TOM, 0.5) }
+            else if who == "claps" { r.claps(at + nudge + 0.010, n.v, std.num.max(p.seats, 1), 0.011, CLAP) }
+            else if who == "snaps" { r.claps(at + nudge + 0.004, n.v, std.num.max(p.seats, 1), 0.007, SNAP) }
+            else if who == "shaker" { r.beads(at + nudge, n.v, std.num.clamp(n.long, 0.06, 0.16), 0.5) }
+            else if who == "epiano" { r.tine(at + nudge, n.midi, n.v, n.long, STAGE_PIANO) }
+            else if who.starts_with("synth") { r.solder(at + nudge, n.midi, n.v, n.long, patch_of(who), 0.0, -1.0) }
+            else {
+                let until: f32 = 0.0
+                if who == "openhat" { for s in stops { if s > n.at + 0.02 && (until == 0.0 || s < until) { until = s } }; if until > 0.0 { until = until - n.at + at + nudge } }
+                r.bronze(at + nudge, n.v, alloy_of(who), 0.05, if who.ends_with("hat") { 7u32 } else if who == "crash" { 23u32 } else { 11u32 }, until, 0.5)
+            }
+            r
+        })
+        for i in 0..now.len() {
+            let nudge = ((now[i].at * 997.0).to_u32() % 512).to_u64()
+            let from = frame(now[i].at)
+            // beads and palms are thrown before they land: what counts is when they are heard
+            let early = 192 + nudge + (if who == "claps" { 480 } else if who == "snaps" { 192 } else { 0 })
+            for k in 0..some[i].a.len() { let j = from + k; if j < early { continue }; if j - early >= out.a.len() { break }; out.a[j - early] += some[i].a[k]; out.b[j - early] += some[i].b[k] }
+        }
+        first += batch
     }
     if who.starts_with("synth") { out.buckets(patch_of(who).chorus) }
     out

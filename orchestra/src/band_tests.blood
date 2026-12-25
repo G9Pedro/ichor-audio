@@ -109,3 +109,12 @@ test "an orchestra on its own takes no room at the desk" {
         assert mixed_("part x violin long 1\nn 0.2 64 0.2 0.8 0.8 0 0\n", 60.0).a.len() == 0
     }
 }
+test "a long part sounds the same as its pieces" {
+    provide { std.tasks.PoolTasks } {
+        let page = "part x hat hit 1\n"
+        for i in 0..400u64 { page = "${page}n ${i.to_f32() * 0.02} 42 0.02 0.6 0.6 0 0\n" }
+        let all = dry_(page, 9.0)
+        // one stroke well past the first batch is the stroke it would be alone
+        assert strong(all, 7.0, 7.9) > -90.0 && strong(all, 1.0, 1.9) - strong(all, 7.0, 7.9) < 1.5 && strong(all, 7.0, 7.9) - strong(all, 1.0, 1.9) < 1.5
+    }
+}
