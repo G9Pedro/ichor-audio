@@ -143,7 +143,7 @@ test "a tone nobody can have is refused with what there is" {
     ] {
         let s = Setting.usual()
         assert s.reads(words(line))
-        let all = "${std.text.join(s.wrong, " ")} ${std.text.join(s.untrue(b, parts), " ")}"
+        let all = "${std.text.join(s.wrong, " ")} ${std.text.join(s.untrue(b, .All, parts), " ")}"
         assert all.contains(piece)
     }
 }
@@ -159,13 +159,17 @@ test "everybody needs air around them, whether or not a line moved them" {
     provide { std.sys.Host } {
         for hall in ["SMALL", "ROOM", "HALL", "CATHEDRAL", "BOX-SMALL", "BOX-ROOM", "BOX-HALL", "BOX-CATHEDRAL"] {
             let (place, wrong) = find_place(hall)
-            assert wrong.len() == 0 && Setting.usual().untrue(place.building, all).len() == 0
+            assert wrong.len() == 0 && Setting.usual().untrue(place.building, .All, all).len() == 0
         }
     }
     // a violin is held 1.25 metres up, and this room ends at one
     let low = Building.read("name Low\nair 20 50\nwalls -9 9 -12 12 0 1 plaster\nmicrophone left omni -0.2 -3 0.5 0 1 0 1 0\n")
-    let wrong = std.text.join(Setting.usual().untrue(low, [someone("tune.violin", "violin", 1)]), " ")
+    let wrong = std.text.join(Setting.usual().untrue(low, .All, [someone("tune.violin", "violin", 1)]), " ")
     assert wrong.contains("tune.violin would stand in a wall or over the ceiling")
+    // a cello fits under it and its close microphone does not, which matters only to who hears that one
+    let cello: Vec<Part> = [someone("tune.cello", "cello", 1)]
+    let hears: Vec<Listen> = [.All, .Direct, .Reflections, .Tail]
+    assert [Setting.usual().untrue(low, h, cello).len() for h in hears] == [1, 1, 0, 0]
 }
 test "a section that does not divide evenly still gives every player a chair of their own" {
     let b = Building.read(hall_page("HALL") ?? "")

@@ -35,7 +35,7 @@ pub fn Score.astray(s: Score) -> Vec<str> needs { std.sys.Fs } {
     if s.setting.moving > 0.0 && place.building.plain is .Some(_) {
         wrong.push("moving: a plain box does not know where its walls send a sound; choose SMALL, ROOM, HALL or CATHEDRAL")
     }
-    if wrong.len() == 0 { for w in s.setting.untrue(place.building, s.parts) { wrong.push(w.clone()) } }
+    if wrong.len() == 0 { for w in s.setting.untrue(place.building, place.part, s.parts) { wrong.push(w.clone()) } }
     wrong
 }
 

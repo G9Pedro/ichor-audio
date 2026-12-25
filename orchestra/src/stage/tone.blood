@@ -140,8 +140,9 @@ pub fn Cast.fader(c: Cast) -> f32 { if c.near <= 0.0 { 1.0 } else { std.f32.exp(
 /// The player with the bow moved, and leaning on it as much heavier as a bow near the bridge asks (Schelleng 1973).
 pub fn Player.bowed(me: Player, bow: f32) -> Player { let p = me.clone(); p.fiddle.reach *= bow; p.fiddle.press /= bow * bow; p }
 
-/// What the `tone` and `equaliser` lines ask that this piece or this building cannot do, and who has no air around them.
-pub fn Setting.untrue(s: Setting, b: Building, parts: Vec<Part>) -> Vec<str> {
+/// What the `tone` and `equaliser` lines ask that this piece or this building cannot do, and who has no air around them. `hears` is the
+/// part of the sound that is kept.
+pub fn Setting.untrue(s: Setting, b: Building, hears: Listen, parts: Vec<Part>) -> Vec<str> {
     let out: Vec<str> = []
     let asked: Vec<(str, str)> = [("tone", t.0.clone()) for t in s.tones]
     for q in s.bells { asked.push(("equaliser", q.0.clone())) }
@@ -168,7 +169,8 @@ pub fn Setting.untrue(s: Setting, b: Building, parts: Vec<Part>) -> Vec<str> {
                 out.push("${parts[i].id} would stand in a wall or over the ceiling at ${tenth(c.at.x)} ${tenth(c.at.y)}, ${tenth(c.at.z)} high; move it or the wall"); break
             }
         }
-        if !b.is_air(all[i].close) { out.push("the close microphone of ${parts[i].id} would hang in a wall or over the ceiling; put it nearer") }
+        // the walls alone are heard without a close microphone, see `Room.close`
+        if hears != .Reflections && hears != .Tail && !b.is_air(all[i].close) { out.push("the close microphone of ${parts[i].id} would hang in a wall or over the ceiling; put it nearer") }
     }
     out
 }
