@@ -1,0 +1,118 @@
+# Machine-checkable rules for a score. Version 1.
+#
+# Line format:  id | severity | measure | threshold | why | source | scope
+#   severity  error = almost always a fault. warn = look at it, keep it only with a reason. hint = a chance missed.
+#   scope     universal, or the style it belongs to. A critic must skip rules whose style does not match the brief.
+#
+# INPUT. A list of notes: instrument, player group, start (s), beat position, pitch (MIDI), duration, loudness 0..1,
+#   chord (root, set of pitch classes, bass) and, if known, phrase id, slur, role (melody, counter, inner, bass, motor, colour).
+# WORDS
+#   melody       role melody; if no roles are given, the highest voice among notes louder than the median of that bar.
+#   leaning note melody or inner note not in the chord, on a beat at least as strong as the note after it, at least as long
+#                as a third of the note after it, and followed by a step (1 or 2 semitones) to a chord note.
+#   passing note note not in the chord on a weaker place than its neighbours. Never judged as leaning.
+#   phrase       notes between two gaps. A gap is a rest of 150 ms or more, or a slur end after a note at least twice the median length.
+#   onset        all notes starting within 60 ms of each other count as one onset.
+#   cell         the piece's stated motif: 3 to 6 notes as intervals and duration ratios. Must be given with the score.
+#   peak         the stated target time. If not given, the time of the largest value of (loudness + register + density), each 0..1.
+#   section      a stated form part.
+# A threshold that reads "unless marked" means the score may carry a comment such as  keep: R12 because ...  A kept rule is
+# reported as kept, never as a fault. Rules are guards against dull work. They do not find beauty, and no score should be
+# tuned until it passes them all. If a score breaks a rule on purpose and the reason fits in one sentence, the score wins.
+#
+# SOURCES (details and links in psychology.md and passages.md)
+#   SLO Sloboda 1991. GRE Grewe et al. 2007. HL Harrison and Loui 2014. SAL Salimpoor et al. 2011. CHE Cheung et al. 2019.
+#   GOL Gold et al. 2019. MAR Margulis 2013. WIT Witek et al. 2014. SEN Senn et al. 2016. GOE Goebl 2001. WIN Wing et al. 2014.
+#   RAS Rasch 1979 as cited in WIN. KTH Friberg 1995 rule system. VE Vuoskoski and Eerola 2017. ARN Arnal et al. 2015.
+#   CPE C.P.E. Bach 1753. RK Rimsky-Korsakov, Principles of Orchestration. SCO read from public-domain scores in passages.md.
+#   TRAD common teaching of harmony, counterpoint or instruments. OWN this author's judgement, not tested.
+
+# HARMONY AND LEANING NOTES
+H01 | warn | leaning notes in the melody per 8 bars of lyrical section | fewer than 2 | tears are tied to melodic leaning notes more than to any chord list | SLO HL SCO | style: tonal lyrical
+H02 | warn | share of strong-beat melody notes that are chord notes | above 0.90 over 16 beats | a melody that always agrees has nothing to give way | SLO OWN | style: tonal lyrical
+H03 | warn | share of strong-beat melody notes that are outside the chord | above 0.55 over 16 beats | when all notes lean, none do | OWN | style: tonal lyrical
+H04 | error | leaning note whose resolution pitch class sounds within a semitone or octave-plus-semitone of it in another upper voice (bass excepted) | any lasting over 250 ms unless marked | the answer spoils the question | TRAD | style: tonal
+H05 | warn | leaning notes left by a leap larger than 2 semitones | more than 1 in 3, unless the resolution comes in another voice or within one bar | an ache that never gives way turns to noise; for rage that is the aim | TRAD SLO | style: tonal; off for target rage
+H06 | warn | loudness of resolution minus loudness of its leaning note | above 0 in more than 1 of 4 | the lean is louder, the release softer | CPE | style: tonal lyrical
+H07 | hint | leaning note length over the length of leaning note plus resolution | below 0.33 for the main lean of a phrase | give it half the time, two thirds in triple time | CPE | style: tonal lyrical
+H08 | warn | identical chord loop of 4 or fewer chords, same bass, same spacing, repeated with no change in melody, metre, register or players | more than 3 times in a row | repetition works when something else moves | MAR OWN | style: all but minimal and dance; there raise to 8
+H09 | warn | chord changes that land exactly every N beats | 100 percent over 16 bars | harmony should quicken toward a cadence and slow at rest | TRAD OWN | universal
+H10 | hint | chord outside the key, or a chord a third away that shares one note with the one before | none in a piece longer than 90 s | new or unprepared harmony is the best known sign of shivers | SLO HL | style: tonal
+H11 | warn | surprising chords (outside the key or not seen before in the piece) per 16 bars | more than 4 unless marked | surprise needs a ground of the expected | CHE GOL | style: tonal
+H12 | error | final chord of the piece arrives earlier as a root-position chord on a strong beat in the last third with loudness within 0.1 of the end | any, if the plan says home is withheld | do not spend the arrival early | OWN | style: goal-directed
+
+# VOICE LEADING
+V01 | error | consecutive parallel perfect fifths or octaves between melody and bass, both moving | any, unless the voices are a stated doubling | two lines collapse into one | TRAD | style: tonal part writing
+V04 | hint | notes held or repeated in the same voice across a chord change | none in 8 bars | one still note while the floor moves is a strong colour | SCO | universal
+V06 | warn | bass line made only of chord roots with leaps of 5 or 7 semitones | above 0.70 of bass moves | a bass by step is a second tune | SCO TRAD | style: tonal lyrical
+V07 | warn | spacing: interval between the two lowest voices when the lower is under MIDI 48 | under 7 semitones for longer than 500 ms | mud | RK TRAD | universal, unless weight is the aim
+V08 | warn | gap between neighbouring upper voices in a chord louder than 0.6 | more than 12 semitones | an empty middle in forte sounds thin | RK | style: orchestral; off for soft music
+
+# MELODY
+M01 | error | melody range in one phrase | above 19 semitones for a sung line | past the reach of a voice | TRAD OWN | style: lyrical
+M02 | warn | share of melody moves of 2 semitones or less | under 0.50 or above 0.90 | mostly steps, with leaps that mean something | TRAD SCO | style: lyrical
+M04 | warn | the top note of the melody | sounds on a strong beat more than twice in a piece under 3 minutes, before the peak | a top note is worth something once | OWN SCO | universal
+M06 | warn | distinct durations in an 8 bar melody | fewer than 3 | even notes are a test tone | OWN | style: lyrical
+M07 | warn | the same melody rhythm for whole bars | more than 2 bars in a row, or more than 50 percent of bars | the third time must change | OWN MAR | style: not dance or chant
+M08 | warn | exact sequence (same intervals moved up or down) | 3 or more statements with no change | twice sets a path, the third must leave it | SCO OWN | style: tonal; rage and minimal may use more
+M09 | hint | long note (at least 1.5 s) in the melody | none in 8 bars of a slow section | a held note is where harmony can move and a player can speak | SCO | style: lyrical
+M10 | warn | first note of phrases | all start on beat 1 | pickups and late starts sound like speech | SCO OWN | style: lyrical
+M11 | warn | melody sounding time over section time | above 0.90 for longer than 16 bars | nobody breathes | OWN | style: lyrical
+M12 | hint | the first 8 bars of the melody alone contain: a leaning note, a reach (5 semitones or more), a long note and a rest | fewer than 3 of the 4 present | a tune that is bare alone will not be saved by strings | OWN | style: lyrical
+
+# PHRASE AND FORM
+P01 | warn | phrase lengths in bars | all equal to 4 (or all to 2) for 24 bars | extend, cut or overlap at least one in six | OWN SCO | style: not dance
+P02 | error | phrase of a wind or brass player without a rest of 250 ms | above 8 s soft, 5 s at loudness over 0.7 (tuba and flute 4 s) | real lungs | RK TRAD OWN | universal unless two players hand over
+P03 | warn | position of the peak in the piece | before 0.55 or after 0.92 | room to rise and time to fall; convention, not law | OWN | style: goal-directed
+P04 | warn | number of moments within 0.05 of the greatest loudness in separate sections | more than 2 | one peak | OWN | style: goal-directed
+P05 | warn | in the 4 to 15 s before the peak, measures that rise: loudness, density, register, bass speed, dissonance | fewer than 2 | wanting is half of the reward and has its own time | SAL HL | style: goal-directed
+P07 | hint | change of at least 0.15 downward in loudness or a rest of 200 ms in the last 4 beats before the peak | absent | a short emptying makes the arrival land | HL OWN | style: goal-directed; keep to one use per piece
+P08 | warn | seams: gestures used to enter sections (roll, run up, glissando, gap, crescendo) | the same set at more than 2 seams | the same door each time | OWN | universal
+P09 | warn | section seams where every player stops and every player starts within 100 ms | more than half of all seams | overlap by a shared note at some of them | RK | style: orchestral
+P10 | hint | literal return of the opening material | exact copy, same players, same loudness | bring it back changed: fewer notes, new chord, other player | MAR OWN | style: not dance or ritual
+P11 | hint | silence of all players for 300 ms or more | none in a piece over 60 s | silence is an event | SCO OWN | universal
+
+# UNITY AND CONTRAST
+U01 | error | share of sections holding the cell or a named change of it (moved, slower, faster, turned upside down, backwards, cut, new end) | below 0.75 | one thought | OWN TRAD | universal
+U02 | warn | kinds of change used on the cell | fewer than 3 in a piece over 60 s | repeat, but grow | OWN TRAD | universal
+U04 | error | difference between neighbouring sections in: density, register, loudness, players, rhythm | fewer than 2 of the 5 differ clearly (25 percent, 5 semitones, 0.2, one family, new shortest note) | it all sounds the same | OWN HL | universal
+U05 | warn | two pieces for one project: shared items among form plan, line-up at peak, seam gestures, pulse pattern, ending | 3 or more of 5 the same | a set must be brothers, not copies | OWN | universal
+U06 | hint | something heard early that returns in a new light at or after the peak (note, chord, interval, colour) | none stated | gives the end a memory | OWN SCO | universal
+
+# RHYTHM AND PULSE
+R01 | warn | even motor (same duration, same player group) without rest or accent change | longer than 8 s | motors kill breath | OWN | style: not minimal or dance
+R02 | warn | bars in which every beat has a drum | more than 8 in a row | leave holes; the listener fills them | WIT OWN | style: not dance
+R03 | hint | syncopated onsets over all onsets in groove music | below 0.10 or above 0.50 | middle amounts of syncopation gave most wish to move | WIT | style: groove; numbers are a guess, the middle is the finding
+
+# INSTRUMENTS
+I01 | error | pitch outside playable range (sounding, MIDI): violin 55-100, viola 48-88, cello 36-79, bass 28-60, horn 35-77, trumpet 54-84, trombone 40-74, tuba 28-62, flute 60-96, oboe 58-89, clarinet 50-91, bassoon 34-74, harp 24-103, piano 21-108, timpani 38-57 | any | cannot be played | TRAD | universal
+I02 | warn | more than a quarter of a part's notes in the outer 5 semitones of the range | true, unless marked | extremes are for moments | RK | universal
+I03 | warn | loudness under 0.3 on: trumpet above MIDI 77, horn above 72, trombone above 67; or under 0.25 on oboe below 62 | any note longer than 500 ms | hard to speak softly there | TRAD | universal
+I04 | warn | melody with loudness not above the accompaniment sum in the same octave by at least 0.1, with the same instrument family | true | the tune drowns | RK | universal
+I05 | warn | forte balance: horns against trumpets or trombones on equal parts | fewer than 2 horns per trumpet or trombone | horns are half as strong in forte, about equal in piano | RK | style: orchestral
+I06 | warn | melody doubled by 3 or more instrument kinds | longer than 25 percent of the piece | mixed colours go grey | RK | style: orchestral
+I07 | hint | solo passages (one player on the tune, no doubling) | none in a piece over 60 s | one voice is closer than forty | RK HL | style: orchestral
+I08 | hint | an instrument family withheld until after half time | none in a piece over 90 s with 4 or more families | entry of a new voice is one of the best known triggers | GRE HL | style: orchestral
+I09 | warn | families playing at once | all of them for more than 30 percent of the piece | full is only full next to empty | RK OWN | style: orchestral
+I10 | error | string slur or bow longer than | 6 s soft or 2.5 s loud for one player; sections may stagger | bow length | TRAD | universal
+
+# LOUDNESS
+D01 | error | range between the 5th and 95th percentile of loudness, per piece | under 0.35 (about 15 dB where 0..1 spans 40 dB) | nothing can rise | OWN HL | style: acoustic
+D02 | warn | held melody notes over 700 ms with the same loudness at both ends | more than 1 in 3 | a player's note always goes somewhere | KTH OWN | style: acoustic
+D04 | hint | sudden change of loudness of 0.35 or more within one beat | none, or more than 4 per minute | sudden change reaches the body, but tires quickly | HL GRE | universal
+
+# PERFORMANCE
+F01 | error | onsets exactly on the grid | above 90 percent for solo or string melody | nobody plays so; but keep a shared pulse | KTH WIN | style: acoustic
+F02 | warn | spread of start times inside one section (standard deviation) | under 8 ms or over 45 ms | small groups were measured at about 24 to 49 ms and up to 73; sections in fast passages are tighter | WIN RAS | style: acoustic
+F03 | warn | random jitter with no link to the phrase | autocorrelation of timing deviation at lag 1 under 0.1 for a solo line | human time drifts and leans; it does not shake | KTH OWN | style: acoustic
+F04 | warn | drums and bass in groove more than this off their own pattern | 30 ms, changing at random | exaggerated offsets lower groove; tight or original timing rates best | SEN | style: groove
+F05 | hint | piano melody earlier than its accompaniment | 0 ms on all chords, or over 50 ms | about 20 to 30 ms, tied to its being louder | GOE | style: piano
+F06 | warn | last note of a phrase | not longer than written, with no small gap after it | phrase ends are lengthened and followed by a tiny pause | KTH | style: acoustic lyrical
+F07 | warn | vibrato starts at full width at time 0 on every note, or same width at all loudness | true | width follows the phrase; let it arrive | OWN | style: strings and voice
+F08 | warn | slides (portamento) | more than 1 per 8 bars, or every leap | a slide is a word, not a habit | OWN | style: strings
+F09 | hint | end of piece or big section | no slowing at all, or straight-line slowing | slowing that starts gently and grows, like a runner stopping | KTH | style: acoustic lyrical; off when locked to picture
+
+# TARGETS: use only the set named in the brief
+T01 | hint | target tears: tempo of felt beat, leaning notes, solo voice, falling lines, a warm major turn | fewer than 3 of: under 76 per minute; H01 passes with 3 or more; 8 bars of solo; most phrases end lower than they start; at least one major arrival after minor | sadness is liked when it moves us, and moves us when it is also tender | VE SLO OWN | style: target tears
+T02 | hint | target rage: low register, short attacks, near clashes held, shared rhythm, a silence | fewer than 3 of: half of onsets under MIDI 60; median note under 60 percent of its slot; semitone or tritone held at loudness over 0.7; 3 or more groups in rhythmic unison; one full silence at or after the peak | roughness and attack alarm the body; restraint makes it mean something; keep bars above 0.85 loudness under 40 percent | ARN OWN | style: target rage
+T03 | hint | target love: two voices in thirds, sixths or answer; rising leans; warm middle register; one sudden closeness | fewer than 3 of: duet of 8 bars; a rising resolution; melody mostly MIDI 55 to 76; a drop to one or two players just before or after the peak | being moved follows a sudden growth of closeness | see KAMA MUTA in psychology.md, OWN | style: target love

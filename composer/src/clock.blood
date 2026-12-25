@@ -1,0 +1,160 @@
+/// Time: from ticks to seconds, with everything that bends it.
+namespace composer
+
+/// The grid the clock is measured on, in ticks.
+const STEP: i64 = 70
+/// Seconds at every grid point.
+pub struct Clock { pub from: i64, pub at: Vec<f64> }
+/// When a tick sounds.
+pub fn Clock.time(c: Clock, tick: i64) -> f64 {
+    let n = c.at.len()
+    if tick <= c.from { let d = c.at[1] - c.at[0]; return c.at[0] + d * (tick - c.from).to_f64() / STEP.to_f64() }
+    let i = ((tick - c.from) / STEP).to_u64()
+    if i + 1 >= n { let d = c.at[n - 1] - c.at[n - 2]; return c.at[n - 1] + d * ((tick - c.from).to_f64() / STEP.to_f64() - (n - 1).to_f64()) }
+    let x = wrap(tick - c.from, STEP).to_f64() / STEP.to_f64()
+    c.at[i] + (c.at[i + 1] - c.at[i]) * x
+}
+/// A tick that must sound at a certain second.
+pub struct Pin { pub tick: i64, pub second: f64, pub name: str, pub line: i64, pub strain: f64, pub asked: bool }
+
+/// The tempo at a tick as written, in beats a minute, with slowing, hurrying and held notes.
+pub fn Song.tempo_at(s: Song, tick: i64) -> f64 {
+    let k = s.section_at(tick)
+    let c = s.sections[k]
+    let t = c.tempo
+    let bend: f64 = 1.0
+    for m in s.marks {
+        if m.kind == .Tempo && m.at <= tick && m.at >= c.at { t = m.amount }
+        if (m.kind == .Rit || m.kind == .Accel) && tick >= m.at && tick < m.to {
+            let x = (tick - m.at).to_f64() / (m.to - m.at).to_f64()
+            // the curve of a runner coming to a stop, which is how musicians slow down
+            bend *= if m.kind == .Rit { std.f64.pow(1.0 + (std.f64.pow(m.amount, 2.5) - 1.0) * x, 0.4) } else { 1.0 + (m.amount - 1.0) * x }
+        }
+        if m.kind == .Hold && tick >= m.at && tick < m.to { bend /= m.amount }
+    }
+    t * bend
+}
+/// How long one tick lasts at a tempo, given what counts as a beat.
+fn tick_long(c: Section, tempo: f64) -> f64 { 60.0 / tempo / c.metre.beat().to_f64() }
+
+/// The clock exactly as written.
+pub fn Song.written_clock(s: Song) -> Clock { s.bent_clock([]) }
+/// The clock with one more factor of tempo for every grid point.
+fn Song.bent_clock(s: Song, bend: Vec<f64>) -> Clock {
+    let (a, b) = s.edges()
+    let from = floor_div(a, STEP) * STEP
+    let n = ((b - from) / STEP + 2).to_u64()
+    let at: Vec<f64> = [0.0]
+    let t: f64 = 0.0
+    for i in 0..n {
+        let tick = from + i.to_i64() * STEP
+        let k = if i < bend.len() { bend[i] } else { 1.0 }
+        t += tick_long(s.sections[s.section_at(tick)], s.tempo_at(tick) * k) * STEP.to_f64()
+        at.push(t)
+    }
+    Clock { from, at }
+}
+/// Stretches a clock between pins so that each one lands exactly.
+pub fn Clock.pinned(c: Clock, pins: Vec<Pin>) -> Clock {
+    let out = Clock { from: c.from, at: c.at.clone() }
+    if pins.len() == 0 { return out }
+    for i in 0..c.at.len() {
+        let tick = c.from + i.to_i64() * STEP
+        let j: u64 = 0
+        while j < pins.len() && pins[j].tick <= tick { j += 1 }
+        let old = c.at[i]
+        if j == pins.len() { out.at[i] = pins[j - 1].second + old - c.time(pins[j - 1].tick) }
+        else if j == 0 { out.at[i] = pins[0].second - (c.time(pins[0].tick) - old) }
+        else {
+            let (t0, t1) = (c.time(pins[j - 1].tick), c.time(pins[j].tick))
+            let x = if t1 > t0 { (old - t0) / (t1 - t0) } else { 0.0 }
+            out.at[i] = pins[j - 1].second + (pins[j].second - pins[j - 1].second) * x
+        }
+    }
+    out
+}
+/// Every place that must land on a second: sections with `at`, `land` marks, and cues that a strong note already almost reaches.
+/// `strain` is how much slower (over 1) or faster the music before it has to go.
+pub fn Song.pins(s: Song) -> Vec<Pin> {
+    let c = s.written_clock()
+    let (a, _b) = s.edges()
+    let pins: Vec<Pin> = []
+    for x in s.sections { if x.second >= 0.0 { pins.push(Pin { tick: x.at, second: x.second, name: x.name.clone(), line: x.line, strain: 1.0, asked: true }) } }
+    for m in s.marks { if m.kind == .Land { for q in s.cues { if q.name == m.name { pins.push(Pin { tick: m.at, second: q.second, name: q.name.clone(), line: m.line, strain: 1.0, asked: true }) } } } }
+    pins.sort_by({ (x: Pin, y: Pin) -> std.Ordering => x.tick.cmp(y.tick) })
+    // the piece starts at zero unless its first section says otherwise
+    if pins.len() == 0 || pins[0].tick > a + 1 && pins[0].tick != s.sections[0].at { pins = with_pin(pins, 0, Pin { tick: a, second: 0.0, name: "start", line: 0, strain: 1.0, asked: false }) }
+    // drop repeats and anything out of order
+    let clean: Vec<Pin> = []
+    for p in pins { if clean.len() == 0 || (p.tick > clean[clean.len() - 1].tick && p.second > clean[clean.len() - 1].second) { clean.push(p.clone()) } }
+    let strong = s.strong_ticks()
+    for q in s.cues {
+        let have = false
+        for p in clean { if apart(p.second, q.second) < 0.002 { have = true } }
+        if have { continue }
+        let now = c.pinned(clean)
+        let (best, gap): (i64, f64) = (-1, 0.30)
+        for t in strong { let d = apart(now.time(t), q.second); if d < gap { gap = d; best = t } }
+        if best < 0 { continue }
+        let i: u64 = 0
+        while i < clean.len() && clean[i].tick < best { i += 1 }
+        if i < clean.len() && clean[i].tick == best { continue }
+        let trial = with_pin(clean, i, Pin { tick: best, second: q.second, name: q.name.clone(), line: q.line, strain: 1.0, asked: false })
+        let fine = true
+        for j in 1..trial.len() { let k = strain_of(c, trial, j); if j + 1 >= i && j <= i + 1 && (k > 1.035 || k < 0.965) { fine = false } }
+        if fine { clean = trial }
+    }
+    for j in 1..clean.len() { clean[j].strain = strain_of(c, clean, j) }
+    clean
+}
+fn with_pin(pins: Vec<Pin>, k: u64, p: Pin) -> Vec<Pin> {
+    let out: Vec<Pin> = []
+    for i in 0..pins.len() + 1 { if i == k { out.push(p.clone()) }; if i < pins.len() { out.push(pins[i].clone()) } }
+    out
+}
+fn strain_of(c: Clock, pins: Vec<Pin>, j: u64) -> f64 {
+    let (t0, t1) = (c.time(pins[j - 1].tick), c.time(pins[j].tick))
+    if t1 <= t0 { 1.0 } else { (pins[j].second - pins[j - 1].second) / (t1 - t0) }
+}
+/// Ticks where something a listener would notice begins: several parts together, or an accent.
+pub fn Song.strong_ticks(s: Song) -> Vec<i64> {
+    let out: Vec<i64> = []
+    let i: u64 = 0
+    while i < s.notes.len() {
+        let t = s.notes[i].at
+        let (parts, last, sharp, loud): (i64, i64, bool, f64) = (0, -1, false, 0.0)
+        while i < s.notes.len() && s.notes[i].at == t { let e = s.notes[i]; if e.part.to_i64() != last { parts += 1; last = e.part.to_i64() }; if e.marks.accent || e.marks.strong { sharp = true }; loud = std.num.max(loud, e.loud); i += 1 }
+        let w = s.weight(t)
+        if w == 3 || (w == 2 && parts >= 2) || (sharp && parts >= 2) { out.push(t) }
+    }
+    out
+}
+
+/// A phrase, from tick to tick.
+@derive(Copy) pub struct Phrase { pub from: i64, pub to: i64, pub sec: u64 }
+/// The phrases: as the author gives them, or where the tune breathes, or every four bars.
+pub fn Song.phrases(s: Song) -> Vec<Phrase> {
+    let out: Vec<Phrase> = []
+    for k in 0..s.sections.len() {
+        let c = s.sections[k]
+        let bar = c.metre.bar()
+        let end = c.at + c.bars * bar
+        let cuts: Vec<i64> = [c.at]
+        if c.phrases.len() > 0 { let t = c.at; for p in c.phrases { t += p * bar; if t < end { cuts.push(t) } } }
+        else {
+            for p in c.lead { for e in s.notes { if e.part == p && e.sec == k && e.breath && e.end() < end - bar / 2 && e.end() > cuts[cuts.len() - 1] + bar / 2 { cuts.push(e.end()) } } }
+            if cuts.len() == 1 { let t = c.at + 4 * bar; while t + 2 * bar <= end { cuts.push(t); t += 4 * bar } }
+        }
+        for i in 0..cuts.len() { out.push(Phrase { from: cuts[i], to: if i + 1 < cuts.len() { cuts[i + 1] } else { end }, sec: k }) }
+    }
+    out
+}
+/// The phrase a tick belongs to, and how far through it is, from 0 to 1.
+pub fn through(all: Vec<Phrase>, tick: i64) -> (u64, f64) {
+    let k: u64 = 0
+    for i in 0..all.len() { if all[i].from <= tick { k = i } }
+    let p = all[k]
+    (k, within((tick - p.from).to_f64() / (p.to - p.from).to_f64(), 0.0, 1.0))
+}
+/// The shape of a phrase: 1 at its crest, a little after the middle, and down to -2 at its end.
+pub fn arch(x: f64) -> f64 { let u = if x < 0.55 { (0.55 - x) / 0.55 * 0.85 } else { (x - 0.55) / 0.45 }; 1.0 - 3.0 * u * u }

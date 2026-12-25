@@ -1,0 +1,70 @@
+/// Who is in the room, and how to ask them for a line.
+namespace orchestra
+
+fn pipe(who: str) -> Pipe { if who == "trumpet" { TRUMPET } else if who == "trombone" { TROMBONE } else if who == "tuba" { TUBA } else if who == "clarinet" { CLARINET } else if who == "oboe" { OBOE } else if who == "bassoon" { BASSOON } else if who == "flute" { FLUTE } else { HORN } }
+fn is_wind(who: str) -> bool { who == "horn" || who == "trumpet" || who == "trombone" || who == "tuba" || who == "clarinet" || who == "oboe" || who == "bassoon" || who == "flute" }
+fn fiddle(who: str) -> Fiddle { if who == "violin" || who == "violin2" { VIOLIN } else if who == "viola" { VIOLA } else if who == "cello" { CELLO } else { BASS } }
+
+/// Somebody who plays: what they hold, and what they have learnt about it.
+pub struct Player { pub pipe: Pipe, pub known: Vec<Habit>, pub fiddle: Fiddle }
+
+/// Lets a player practise whatever they have not played before.
+fn ready(who: str, notes: Vec<f32>) -> Player needs { std.sys.Fs, std.sys.Env, std.tasks.Tasks } { Player { pipe: pipe(who), known: if is_wind(who) { pipe(who).recall(who, notes) } else { [] }, fiddle: fiddle(who) } }
+
+/// A line for `seats` players of `who`, played `how`: long, short, pluck, hit, roll or felt.
+fn Row.play(mut r: Row, who: str, how: str, line: Vec<Note>, seats: u32, me: Player) { r.act(who, how, line, 0, seats, seats, me) }
+
+/// The same for the desks `from` up to `to` of a section of `seats`.
+fn Row.act(mut r: Row, who: str, how: str, line: Vec<Note>, from: u32, to: u32, seats: u32, me: Player) {
+    if is_wind(who) { r.wind(line, me.known, me.pipe, seats); return }
+    if who == "piano" { for n in line { r.key(n.at, n.midi, n.v, n.long, if how == "felt" { 0.7 } else { 0.0 }) }; return }
+    if who == "harp" { for n in line { r.pluck(n.at, n.midi, n.v, 1.6 + 1.6 * std.num.clamp((84.0 - n.midi) / 48.0, 0.0, 1.0), 0.34, 0.5) }; return }
+    if is_struck(who) {
+        for n in line {
+            if how != "roll" { r.strike(who, n.at, n.midi, n.v, n.long); continue }
+            // two hands, never quite even; faster on small skins
+            let k = luck(n.at, n.midi, 40)
+            let rate: f32 = if who == "timpani" { 12.5 } else if who == "bassdrum" { 11.0 } else if who == "snare" { 23.0 } else { 14.0 }
+            let (t, i): (f32, u32) = (0.0, 0)
+            while t < n.long {
+                let v = mix(n.v, if n.to < 0.0 { n.v } else { n.to }, t / n.long)
+                r.strike(who, n.at + t, n.midi, v * (if i % 2 == 0 { 0.62 } else { 0.56 }) * (1.0 + 0.10 * k.next()), 0.3)
+                t += (1.0 + 0.09 * k.next()) / rate; i += 1
+            }
+        }
+        return
+    }
+    if how == "pluck" { for n in line { r.pizz(n.at, n.midi, n.v, seats) }; return }
+    if how == "roll" {
+        let quick: Vec<Note> = []
+        for n in line { let t: f32 = 0.0; while t < n.long { let l = std.num.min(0.082, n.long - t); let (a, b) = (n.v, if n.to < 0.0 { n.v } else { n.to }); if l > 0.03 { quick.push(Note { at: n.at + t, midi: n.midi, long: l, v: mix(a, b, t / n.long) * 0.9, shake: 0.0 }) }; t += 0.082 } }
+        r.desks(quick, me.fiddle, from, to, seats, false); return
+    }
+    r.desks(line, me.fiddle, from, to, seats, how == "short")
+}
+fn Row.strike(mut r: Row, who: str, at: f32, midi: f32, v: f32, long: f32) {
+    if who == "timpani" { r.kettle(at, midi, v, 0.5) } else if who == "bassdrum" { r.skin(at, 62.0, v, 0.6, 0.5) } else if who == "snare" { r.wires(at, v, 0.16, 0.5) } else if who == "marimba" { r.bar(at, midi, v, 0.5) } else if who == "cymbals" { r.plate(at, v, std.num.clamp(long * 1.6, 0.4, 5.0), 0.5) } else if who == "tambourine" { r.jingle(at, v, 0.5) } else { r.block(at, v, 820.0, 0.5) }
+}
+
+/// Multipliers found by `orchestra weigh`: who, how, how much.
+const STRENGTH: [(str, str, f32); 26] = [("violin", "long", 0.057947632), ("violin", "short", 0.049522076), ("violin", "pluck", 0.16032499), ("viola", "long", 0.058487706), ("viola", "short", 0.11092408), ("viola", "pluck", 0.20012961), ("cello", "long", 0.057717063), ("cello", "short", 0.093223825), ("cello", "pluck", 0.1854417), ("bass", "long", 0.12823673), ("bass", "short", 0.16761075), ("bass", "pluck", 0.2542514), ("horn", "long", 0.10865477), ("trumpet", "long", 1.322382), ("trombone", "long", 2.320034), ("tuba", "long", 3.682122), ("piano", "hit", 0.39148834), ("piano", "felt", 0.12427517), ("harp", "pluck", 0.4541412), ("marimba", "hit", 1.0078446), ("timpani", "hit", 2.0861208), ("bassdrum", "hit", 2.5560424), ("snare", "hit", 6.910932), ("cymbals", "hit", 2.4977136), ("tambourine", "hit", 8.879023), ("woodblock", "hit", 2.1803017)]
+
+const FLAT: [f32; 24] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+fn wood(who: str) -> [f32; 24] {
+    if who == "violin" || who == "violin2" { VIOLIN_WOOD } else if who == "viola" { VIOLA_WOOD } else if who == "cello" { CELLO_WOOD } else if who == "bass" { BASS_WOOD } else if who == "harp" { HARP_WOOD } else if who == "horn" { HORN_BELL } else if who == "trumpet" { TRUMPET_BELL } else if who == "trombone" { TROMBONE_BELL } else if who == "tuba" { TUBA_BELL } else if who == "clarinet" { CLARINET_BELL } else if who == "oboe" { OBOE_BELL } else if who == "bassoon" { BASSOON_BELL } else if who == "flute" { FLUTE_BELL } else { FLAT }
+}
+/// The box the instrument is.
+fn Row.box(mut r: Row, who: str) {
+    if who == "piano" { r.board(0.72); return }
+    if is_struck(who) && who != "harp" { return }
+    let floor_: f32 = if who == "violin" || who == "violin2" { 180.0 } else if who == "viola" { 115.0 } else if who == "cello" { 58.0 } else { 40.0 }
+    r.body(wood(who), floor_)
+}
+pub const HORN_BELL: [f32; 24] = [11.2, -46.2, -51.2, -44.1, -11.8, 1.8, 25.0, 22.8, 29.1, 28.5, 24.6, 6.1, -4.1, -3.2, -6.2, -7.1, 3.4, 4.5, 10.0, 7.8, 6.8, -33.1, -9.2, -17.0]
+pub const TRUMPET_BELL: [f32; 24] = [-8.5, -8.5, -8.5, -8.5, 1.2, -7.9, -6.4, 3.1, 2.3, 5.0, -5.5, 2.2, -1.9, 2.0, -0.1, -1.9, -10.8, -4.9, -16.0, -23.1, -17.3, -18.7, -21.7, -21.4]
+pub const TROMBONE_BELL: [f32; 24] = [-13.2, -11.4, -15.1, -13.8, -9.5, -3.5, -3.6, 4.5, 5.8, 2.7, 7.9, 0.3, -1.6, -2.7, -5.6, -3.8, -3.1, -3.7, 0.7, -2.0, 0.4, 1.1, 2.9, 5.1]
+pub const TUBA_BELL: [f32; 24] = [-11.0, -5.0, -3.8, 4.2, 4.6, 2.6, 9.3, 1.6, 0.0, -1.7, -5.0, -4.4, -4.2, -3.7, -1.0, -2.5, -1.9, 0.10000000000000009, 0.10000000000000009, 0.10000000000000009, 0.10000000000000009, 0.10000000000000009, 0.10000000000000009, 0.10000000000000009]
+pub const CLARINET_BELL: [f32; 24] = [6.5, 6.5, 6.5, -13.7, -16.6, -8.0, 9.7, 11.1, 12.8, -0.6, 0.0, -7.5, -15.4, 17.9, -0.2, 3.1, 17.9, 11.0, 7.8, 5.4, -2.0, -0.6, 0.0, 0.0]
+pub const OBOE_BELL: [f32; 24] = [-20.0, -20.0, -20.0, -14.0, -8.0, -4.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 5.0, 4.0, 0.0, 0.0, 2.0, 5.0, 3.0, 0.0, -6.0, -10.0, -14.0, -18.0]
+pub const BASSOON_BELL: [f32; 24] = [-48.0, -39.1, -15.6, -13.1, -12.3, -18.0, -18.7, -19.8, -9.2, 3.3, 4.2, 0.0, 0.2, 2.0, -2.3, -5.1, -8.9, -2.7, 2.0, 2.6, 3.2, 5.2, 5.2, 5.2]
+pub const FLUTE_BELL: [f32; 24] = [1.7, 1.7, 1.7, 1.7, 1.7, 1.7, 1.7, 4.1, 4.9, 0.0, 3.9, -2.3, 17.4, -6.2, 10.7, -0.1, -1.0, -11.6, -1.5, 1.6, -2.0, 0.0, 0.0, 0.0]

@@ -1,0 +1,53 @@
+/// What the critic says, and how it says it.
+namespace composer
+
+/// How many remarks there are at one level.
+pub fn Song.count(s: Song, level: Level) -> i64 { let n: i64 = 0; for r in s.remarks { if r.level == level { n += 1 } }; n }
+/// A song passes when nothing in it is an error.
+pub fn Song.reads(s: Song) -> bool { for r in s.remarks { if r.level == .Error { return false } }; true }
+/// Whether the critic let it through.
+pub fn Song.passes(s: Song) -> bool { s.count(.Error) == 0 }
+
+const SUBJECTS: [(str, str); 6] = [("harmony", "HLV"), ("tune", "M"), ("form", "PSC"), ("sound", "IDK"), ("unity", "U"), ("pulse", "R")]
+/// A mark out of ten for one subject. Errors cost three, warnings one, hints a quarter.
+pub fn Song.mark(s: Song, letters: str) -> f64 {
+    let m: f64 = 10.0
+    let seen: Vec<str> = []
+    for r in s.remarks {
+        if r.rule.is_empty() || !letters.contains(r.rule[0..1].clone()) || r.rule == "notation" { continue }
+        // the same fault again costs less each time
+        let again: i64 = 0
+        for x in seen { if x == r.rule { again += 1 } }
+        seen.push(r.rule.clone())
+        let cost: f64 = match r.level { .Error => 3.0, .Warning => 1.0, .Hint => 0.25, .Kept => 0.0 }
+        m -= cost / (1 + again).to_f64()
+    }
+    std.num.max(m, 0.0)
+}
+/// Everything the critic found, worst first, and the verdict.
+pub fn Song.report(s: Song) -> str {
+    let out = ""
+    let broken = false
+    for r in s.remarks { if r.level == .Error && r.rule == "notation" { broken = true } }
+    for level in [Level.Error, .Warning, .Hint, .Kept] {
+        let seen: Vec<str> = []
+        for r in s.remarks {
+            if r.level != level { continue }
+            let again: i64 = 0
+            for x in seen { if x == r.rule { again += 1 } }
+            seen.push(r.rule.clone())
+            if again >= 4 && r.rule != "notation" { continue }
+            let word = match level { .Error => "ERROR", .Warning => "warning", .Hint => "hint", .Kept => "kept" }
+            let place = if r.line > 0 { "  line ${r.line}:${r.col}" } else { "" }
+            out.push("$word  ${r.rule}$place${if r.place == "" { "" } else { "  ${r.place}" }}\n    ${r.says}\n    ${if level == .Kept { "because" } else { "fix" }}: ${r.fix}\n")
+        }
+        let told: Vec<str> = []
+        for x in seen { if told.contains(x) || x == "notation" { continue }; told.push(x.clone()); let n: i64 = 0; for y in seen { if y == x { n += 1 } }; if n > 4 { out.push("    and ${n - 4} more like it: $x\n") } }
+    }
+    if broken { out.push("\nFAIL  the score cannot be read yet; mend the notation first (${s.count(.Error)} errors)\n"); return out }
+    let line = ""
+    let sum: f64 = 0.0
+    for (name, letters) in SUBJECTS { let m = s.mark(letters); sum += m; line.push("$name ${plain(m)}  ") }
+    out.push("\n${if s.passes() { "PASS" } else { "FAIL" }}  ${s.count(.Error)} errors, ${s.count(.Warning)} warnings, ${s.count(.Hint)} hints${if s.count(.Kept) > 0 { ", ${s.count(.Kept)} kept" } else { "" }}\n${line}overall ${plain(sum / 6.0)} of 10\n")
+    out
+}

@@ -1,0 +1,226 @@
+/// The account in words: what a person would hear and feel, moment by moment.
+namespace ear
+
+fn loud_word(s: f32) -> str { if s < 1.0 { "near silence" } else if s < 4.0 { "very quiet" } else if s < 9.0 { "quiet" } else if s < 18.0 { "medium" } else if s < 30.0 { "full" } else if s < 45.0 { "loud" } else { "very loud" } }
+fn pulse_word(c: f32) -> str { if c > 0.75 { "certain" } else if c > 0.5 { "clear" } else if c > 0.3 { "loose" } else if c > 0.15 { "faint" } else { "none" } }
+fn tension_word(t: f32) -> str { if t < 0.25 { "at rest" } else if t < 0.40 { "easy" } else if t < 0.55 { "leaning" } else if t < 0.70 { "tense" } else { "very tense" } }
+
+/// A named moment from outside the music: a cut, a title, a landing.
+pub struct Cue { pub at: f32, pub name: str }
+/// Reads cues, one a line: seconds or minutes:seconds, then a name. Lines starting with # are skipped.
+pub fn cues_from(text: str) -> Vec<Cue> {
+    let out: Vec<Cue> = []
+    for line in text.lines() {
+        let l = "${line.trim()}"
+        if l.is_empty() || l.starts_with("#") { continue }
+        let flat = l.replace(",", " ").replace("\t", " ")
+        let words = flat.split(" ")
+        let t: f64 = 0.0
+        let good = true
+        for part in words[0].split(":") { let v = std.num.parse_f64(part) catch { _ => { good = false; 0.0 } }; t = t * 60.0 + v }
+        if !good { continue }
+        let rest = "${flat[words[0].len()..flat.len()]}"
+        out.push(Cue { at: t.to_f32(), name: "${rest.trim()}" })
+    }
+    out.sort_by(|a, b| order(a.at, b.at))
+    out
+}
+
+/// Why a shiver might come here.
+fn Trigger.say(g: Trigger) -> str {
+    match g.why {
+        .Burst => "it gets ${f1(g.size)} times as loud within a breath",
+        .Entry => "a new voice comes in, in the ${REGISTER_NAMES[std.num.min(g.size.to_u64(), 6)]}",
+        .Opening => "the sound opens out by ${f0(g.size)} critical bands",
+        .Release => "dissonance leans, then lets go",
+        .Hush => "it nearly stops (${percent(g.size)} of what it was), then arrives",
+        .Harmony => "the harmony goes somewhere unexpected that still makes a chord",
+        .Climb => "four seconds of growing get there (${f1(g.size)} times as loud)",
+        .Soar => "the leading line goes higher than it has been, to ${note_name(g.size)}, and stays",
+    }
+}
+/// A moment with one or more reasons for a shiver.
+pub struct Shiver { pub at: f32, pub chance: f32, pub reasons: Vec<str>, pub but: str }
+/// Triggers that fall together are one moment; strongest first.
+pub fn Heard.shivers(d: Heard) -> Vec<Shiver> {
+    let m: view Mind = d.mind
+    let out: Vec<Shiver> = []
+    let used: Vec<bool> = Vec.filled(m.triggers.len(), false)
+    let ranked: Vec<(f32, u64)> = []
+    for i in 0..m.triggers.len() { ranked.push((weight_of(m.triggers[i].why) * m.triggers[i].strength, i)) }
+    ranked.sort_by(|a, b| order(b.0, a.0))
+    for (_w, i) in ranked {
+        if used[i] { continue }
+        let at = m.triggers[i].at
+        let why: Vec<str> = []
+        for (_v, j) in ranked { if !used[j] && std.f32.abs(m.triggers[j].at - at) < 0.8 { used[j] = true; why.push(m.triggers[j].say()) } }
+        let a = (at * PACE).to_u64()
+        let c = peak(m.chill.view_of(), if a > 5 { a - 5 } else { 0 }, a + 22)
+        let but = ""
+        let crowd = over(m.crowd.view_of(), a, a + 20)
+        if crowd > 0.3 { but = "too much is going on to let it through" }
+        else if a > 60 && over(m.tension.view_of(), a - 60, a - 20) < 0.28 { but = "little tension came before it" }
+        else if peak(m.front.view_of(), a, a + 20) < 0.4 { but = "nothing clear to hold on to when it comes" }
+        out.push(Shiver { at, chance: c, reasons: move why, but })
+    }
+    out.sort_by(|a, b| order(b.chance, a.chance))
+    out
+}
+
+/// Where lines of the account begin: bars when there is a clear pulse, else every two seconds or as asked.
+fn Heard.lines(d: Heard, every: f32) -> (Vec<f32>, bool) {
+    let p: view Pulse = d.pulse
+    let out: Vec<f32> = []
+    if every <= 0.0 && mean(p.clear.view_of()) > 0.55 && p.beats.len() > 8 {
+        let long = p.bar
+        // bars shorter than a second and a half are read two at a time
+        while 60.0 / p.main * long.to_f32() < 1.5 { long *= 2 }
+        let i = p.first % long
+        if p.beats[i] > 0.6 { out.push(0.0) }
+        while i < p.beats.len() { out.push(if out.len() == 0 && p.beats[i] < 0.6 { 0.0 } else { p.beats[i] }); i += long }
+        return (move out, true)
+    }
+    let t: f32 = 0.0
+    let step = if every > 0.0 { every } else { 2.0 }
+    while t < d.seconds - 0.3 { out.push(t); t += step }
+    (move out, false)
+}
+
+/// What a listener would notice, in order. `every` sets the seconds a line covers; 0 picks bars or two seconds.
+pub fn Heard.say(d: Heard, cues: Vec<Cue>, every: f32) -> str {
+    let h: view Nerve = d.nerve
+    let t: view Tones = d.tones
+    let p: view Pulse = d.pulse
+    let m: view Mind = d.mind
+    let n = h.steps
+    let o = ""
+    if peak(h.sone.view_of(), 0, n) < 0.5 { return "There is nothing to hear in these ${clock(d.seconds)}: it never rises above the threshold of hearing by more than a little.\n" }
+    // ---- the whole
+    let clear = mean(p.clear.view_of())
+    let slow = smooth(h.sone.view_of(), 10)
+    let top: u64 = 0
+    for i in 0..n { if slow[i] > slow[top] { top = i } }
+    let (line, beat, wash, none, live): (f32, f32, f32, f32, f32) = (0.0, 0.0, 0.0, 0.0, 0.0)
+    for i in 0..n { if h.sone[i] < 0.5 { continue }; live += 1.0; let k = m.leads[i]; if k == 1u8 { line += 1.0 } else if k == 2u8 { beat += 1.0 } else if k == 3u8 { wash += 1.0 } else { none += 1.0 } }
+    live = std.num.max(live, 1.0)
+    o.push("IN SHORT\n")
+    o.push("  ${clock(d.seconds)} long. Mostly ${loud_word(rank(h.sone.view_of(), 0.5))} (${f0(rank(h.sone.view_of(), 0.5))} sones); quietest tenth ${f0(rank(h.sone.view_of(), 0.1))}, loudest moment ${f0(slow[top])} at ${clock(top.to_f32() / PACE)}.\n")
+    if clear > 0.3 { o.push("  Pulse: ${pulse_word(clear)} (${f2(clear)} of 1), near ${f0(p.main)} beats a minute; the next likely tap is ${f0(p.other)}.${if p.bar_sure > 0.35 { " Beats go in ${p.bar}s (sure ${f1(p.bar_sure)})." } else { " How beats group is not clear." }}\n") }
+    else { o.push("  Pulse: ${pulse_word(clear)} (${f2(clear)} of 1). A foot would not know where to land.\n") }
+    if mean(t.pitched.view_of()) < 0.12 { o.push("  No key: it is mostly noise, not notes.\n") }
+    else { o.push("  Home: ${m.home.name()} (fits ${f2(m.home.fit)}, lead over unrelated keys ${f2(m.home.lead)}${if m.home.lead < 0.08 { ", so not a sure thing" } else { "" }}). Its A lies ${f0(t.tuning)} cents from 440 Hz.\n") }
+    o.push("  What leads: a line ${percent(line / live)} of the time, the beat ${percent(beat / live)}, a texture ${percent(wash / live)}, nothing ${percent(none / live)}.\n")
+    o.push("  At once: ${f1(mean(m.strands.view_of()))} strands moving on their own, ${f1(mean(m.voices.view_of()))} notes, ${f1(mean(p.busy.view_of()))} starts a second.\n")
+    o.push("  Colour: sharpness ${f1(mean(h.sharp.view_of()))} acum (${if mean(h.sharp.view_of()) < 0.9 { "dark" } else if mean(h.sharp.view_of()) < 1.6 { "warm to neutral" } else { "bright" }}), roughness ${f1(mean(h.rough.view_of()))} asper (${if mean(h.rough.view_of()) > 0.7 { "gritty" } else if mean(h.rough.view_of()) > 0.3 { "some grain" } else { "smooth" }}), width ${f2(mean(h.wide.view_of()))} of 1.\n")
+    // ---- the parts
+    o.push("\nPARTS\n")
+    for i in 0..m.sections.len() {
+        let s = m.sections[i]
+        o.push("  ${clock(s.from)} to ${clock(s.to)}  ${pad(loud_word(s.sone), 12)} ${pad(f0(s.sone), 3)} sones  ${pad(s.key.name(), 10)} pulse ${pulse_word(s.clear)}${if s.clear > 0.3 { " at ${f0(s.tempo)}" } else { "" }}, sharpness ${f1(s.sharp)}, roughness ${f1(s.rough)}\n")
+    }
+    // ---- moment by moment
+    let (starts, bars) = d.lines(every)
+    o.push("\nMOMENT BY MOMENT (${if bars { "by bars of ${p.bar} beats" } else { "by time" }}; S sones, T tension 0 to 1, C chance of a shiver 0 to 1)\n")
+    let (was_loud, was_key, was_chord): (f32, u8, str) = (0.0, 255u8, "")
+    let (was_sharp, was_rough, was_wide): (f32, f32, f32) = (1.2, 0.3, 0.3)
+    let was_lead: u8 = 9
+    for i in 0..starts.len() {
+        let from = starts[i]
+        let to = if i + 1 < starts.len() { starts[i + 1] } else { d.seconds }
+        let a = std.num.min((from * PACE).to_u64(), n - 1)
+        let b = std.num.clamp((to * PACE).to_u64(), a + 1, n)
+        let half = (a + b) / 2
+        let loud = over(h.sone.view_of(), a, b)
+        let say: Vec<str> = []
+        // loudness and how it moves
+        let within = phon_step(over(h.sone.view_of(), a, half), over(h.sone.view_of(), half, b))
+        let step = phon_step(was_loud, loud)
+        if loud < 1.0 { say.push("Near silence") }
+        else if i > 0 && step > 9.0 { say.push("Suddenly much louder") } else if i > 0 && step < -9.0 { say.push("Drops right back") }
+        else if within > 7.0 { say.push("Grows all through") } else if within < -7.0 { say.push("Dies away") }
+        // what leads
+        let kind: Vec<f32> = Vec.filled(4, 0.0)
+        for j in a..b { kind[m.leads[j].to_u64()] += 1.0 }
+        let k: u64 = 0
+        for j in 0..4u64 { if kind[j] > kind[k] { k = j } }
+        let clear_ = over(m.front.view_of(), a, b)
+        if loud >= 1.0 {
+            if k == 1 {
+                let l: Vec<f32> = []
+                for j in a..b { if t.line[j] > 0.0 { l.push(t.line[j]) } }
+                if l.len() > 2 {
+                    let (x, y) = (rank(l[0..(l.len() / 3 + 1)], 0.5), rank(l[(l.len() * 2 / 3)..l.len()], 0.5))
+                    say.push("A line leads (${f2(clear_)}), ${if std.f32.abs(y - x) < 0.8 { "around ${note_name(x)}" } else if y > x { "rising ${note_name(x)} to ${note_name(y)}" } else { "falling ${note_name(x)} to ${note_name(y)}" }}")
+                } else { say.push("A line leads (${f2(clear_)})") }
+            } else if k == 2 { say.push(if was_lead == 2u8 { "The beat still leads (${f2(clear_)})" } else { "The beat takes the lead (${f2(clear_)}), ${f0(p.tempo[half])} a minute" }) }
+            else if k == 3 { say.push("A held texture is in front (${f2(clear_)}), mostly ${REGISTER_NAMES[m.focus[half].to_u64()]}") }
+            else { say.push("Nothing leads (${f2(clear_)})") }
+        }
+        // harmony
+        let (c1, c2) = (chord_over(t, a, half), chord_over(t, half, b))
+        let ch = if c1 == c2 || c2.is_empty() { c1.clone() } else if c1.is_empty() { c2.clone() } else { "${c1} to ${c2}" }
+        let away = over(m.away.view_of(), a, b)
+        if loud >= 1.0 {
+            if ch.is_empty() { if over(t.pitched.view_of(), a, b) > 0.4 { say.push("no plain chord") } }
+            else if ch != was_chord { say.push("${ch}${if away > 0.55 { ", far from home" } else if away > 0.40 { ", leaning away from home" } else { "" }}") }
+            let key = m.key[half]
+            if key != was_key && was_key != 255u8 { say.push("the key turns to ${NAMES[key.to_u64() % 12]} ${if key < 12u8 { "major" } else { "minor" }}") }
+            was_key = key
+        }
+        // colour, only when it changes
+        let (sh, ro, wi) = (over(h.sharp.view_of(), a, b), over(h.rough.view_of(), a, b), over(h.wide.view_of(), a, b))
+        if loud >= 2.0 {
+            if i == 0 { was_sharp = sh; was_rough = ro; was_wide = wi }
+            if sh > was_sharp * 1.35 { say.push("brighter (${f1(sh)} acum)") } else if sh < was_sharp * 0.70 { say.push("darker (${f1(sh)} acum)") }
+            if ro > was_rough + 0.6 { say.push("rougher (${f1(ro)} asper)") } else if ro < was_rough - 0.6 { say.push("smoother (${f1(ro)} asper)") }
+            if wi > was_wide + 0.22 { say.push("wider") } else if wi < was_wide - 0.22 { say.push("narrower") }
+            was_sharp = sh; was_rough = ro; was_wide = wi
+        }
+        let clash = over(m.bite.view_of(), a, b)
+        if clash > 0.6 { say.push("it grates (${f2(clash)})") }
+        let crowd = over(m.crowd.view_of(), a, b)
+        if crowd > 0.45 { say.push("too much to follow: ${f1(over(m.strands.view_of(), a, b))} strands, ${f0(over(p.busy.view_of(), a, b))} starts a second") }
+        if m.key.len() > half && p.clear[half] < 0.15 && loud > 3.0 && clear > 0.3 { say.push("the pulse is lost") }
+        let (sur, old) = (peak(m.surprise.view_of(), a, b), over(m.known.view_of(), a, b))
+        if old > 0.65 { say.push("heard this before") } else if sur > 0.80 && i > 0 { say.push("not what one expected (${f2(sur)})") }
+        let low = trough(h.sone.view_of(), a, b)
+        if low < 0.25 * loud && loud > 4.0 && i + 1 < starts.len() { say.push("a hole in it") }
+        for g in m.triggers { if g.at >= from && g.at < to && weight_of(g.why) * g.strength > 0.06 { say.push("at ${clock(g.at)} ${g.say()}") } }
+        for c in cues { if c.at >= from && c.at < to { say.push("CUE ${clock(c.at)} ${c.name}") } }
+        let ten = over(m.tension.view_of(), a, b)
+        o.push("  ${pad(clock(from), 7)} S ${pad(f0(loud), 3)} T ${f2(ten)} C ${f2(peak(m.chill.view_of(), a, b))}  ${std.text.join(say, "; ")}.\n")
+        was_loud = loud; was_lead = k.to_u8()
+        if !ch.is_empty() { was_chord = ch }
+    }
+    // ---- cues
+    if cues.len() > 0 {
+        o.push("\nCUES (people notice sound more than about 45 ms early or 125 ms late)\n")
+        for c in cues {
+            let best: f32 = 9.0
+            let who: u64 = 0
+            // the strongest start near the cue, nearness counting too
+            let top_: f32 = 0.0
+            for j in 0..p.onsets.len() { let e = p.onsets[j].at - c.at; let v = p.onsets[j].salience * std.f32.exp(-e * e / 0.045); if std.f32.abs(e) < 0.45 && v > top_ { top_ = v; best = e; who = j } }
+            let a = std.num.min((c.at * PACE).to_u64(), n - 1)
+            let step = phon_step(over(h.sone.view_of(), a - std.num.min(a, 10), std.num.max(a, 1)), over(h.sone.view_of(), a + 1, a + 9))
+            o.push("  ${clock(c.at)} ${c.name}: ")
+            if c.at >= d.seconds { o.push("the sound is over by then.\n"); continue }
+            if best > 8.0 || top_ < 0.05 { o.push("nothing starts here") }
+            else { o.push("${if std.f32.abs(best) < 0.045 { "lands on it" } else if best < 0.0 { "sound comes early" } else if best < 0.125 { "a little late, still together" } else { "sound comes late" }} (${f0(best * 1000.0)} ms), a ${if p.onsets[who].salience > 1.0 { "big" } else if p.onsets[who].salience > 0.35 { "clear" } else { "small" }} start, ${f0(p.onsets[who].rise)} ms to speak") }
+            o.push("; loudness ${if step >= 0.0 { "up" } else { "down" }} ${f0(std.f32.abs(step))} phon.\n")
+        }
+    }
+    // ---- shivers
+    o.push("\nWHERE A SHIVER COULD COME (chance is relative, from known triggers; it does not mean anybody was moved)\n")
+    let all = d.shivers()
+    let told: u64 = 0
+    for s in all {
+        if s.chance < 0.08 || told >= 8 { break }
+        told += 1
+        let why = ""
+        for r in s.reasons { why = if why.is_empty() { r.clone() } else { "${why}; ${r}" } }
+        o.push("  ${clock(s.at)}  ${f2(s.chance)}  ${why}.${if s.but.is_empty() { "" } else { " But ${s.but}." }}\n")
+    }
+    if told == 0 { o.push("  nowhere: no trigger is strong enough\n") }
+    o
+}

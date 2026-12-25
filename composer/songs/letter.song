@@ -1,0 +1,30 @@
+// The smallest complete piece: one cell, three players, twelve bars.
+title  "Letter"
+key    G minor
+metre  4/4
+tempo  69
+hall   ROOM
+feel   tender
+style  lyrical
+seed   3
+
+cell ask = 5,q 1e 2e 4q~ 3q      // a reach, then a lean that gives way
+
+part tune  = violin 1 octave 4 as tune
+part floor = cello 6 octave 3 as bass
+part under = viola 6 octave 3 as pad
+
+section alone bars 4 phrases 4 "a letter, read once"
+  chords | Gm | Eb | Cm | D7sus4 . D7 . |
+  tune:  | p (ask) | < (5q.~ 4e 3h) | mp > (2q.~ 1e 6,h) | p (1h~ #7,q) rq |
+  under: R*3 | rh pp &1+&2h |
+
+section again bars 8 phrases 4+4 "read again, and understood"
+  peak 5:1
+  allow V08 "the violin is meant to be alone up there"
+  lift 5:1
+  rit  7:1 8:4 0.7
+  chords | Gm/Bb | Eb | Cm . Cm/Bb . | F/A . D7/F# . | Gm | Ebmaj7 | Cm6 . D7 . | Gm |
+  tune:  | mp < (ask) | mf (6q. 5e 3h) , | mp < (1q 2e 3e 5q~ 4q) | mf < (3h~ 2q) 5q | f > (2'q.~ 1'e 5h) | mp (6h 5q) 3q | p > (4q 3e~ 2e 1q~ #7,q) | pp 1w |
+  floor: | p < @b,w | mp @b,w | p < @b,h @b,h | mf < @b,h @b,h | f > @b,w | mp @b,w | p > @b,h @b,h | pp @b,w |
+  under: | pp < &1+&2+&3w | p &1+&2+&3w | pp < &1+&2+&3h &1+&2+&3h | p < &1+&2+&3h &1+&2+&3h | mf > &1+&2+&3w | p &1+&2+&3w | pp > &1+&2+&3h &1+&2+&3h | pp &1+&2+&3w |

@@ -1,0 +1,60 @@
+/// Things no player would do, looked for one player at a time, before the room can hide them.
+namespace orchestra
+
+/// `orchestra faults SCORE`: every part alone and dry. For each: snaps that are nobody's note, how much noise is left in
+/// a note that ought to have ended, how much each stroke differs from the one before, and how often a stroke misses its pitch.
+fn faults(s: Score) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
+    let work: Vec<(Part, Player)> = []
+    for p in s.parts { if p.notes.len() == 0 { continue }; let m: Vec<f32> = []; for n in p.notes { m.push(n.midi) }; work.push((p.clone(), ready(p.who, m))) }
+    let said = std.tasks.par_map_dynamic(work.view_of(), 1, |w| {
+        let (p, me) = w
+        let notes = by_start(p.notes)
+        let end: f32 = 0.0
+        for n in notes { end = std.num.max(end, n.at + n.long) }
+        let r = Row.new(end + 2.0)
+        let voices: Vec<Vec<Note>> = if is_struck(p.who) || p.how == "pluck" { [notes.clone()] } else { lines_of(p.notes) }
+        for v in voices { r.act(p.who, p.how, v, 0, std.num.min(p.seats, 2), std.num.min(p.seats, 2), me) }
+        r.box(p.who)
+        let x: Vec<f32> = []
+        for i in 0..r.a.len() { x.push(r.a[i] + r.b[i]) }
+        // a snap is a rush of high sound far above its neighbours on both sides, away from any start
+        let top = filter(7000.0, 0.7)
+        let e: Vec<f32> = []
+        let sum: f32 = 0.0
+        for i in 0..x.len() { top.feed(x[i]); sum += top.high * top.high; if i % 96 == 95 { e.push(sum); sum = 0.0 } }
+        let loud: f32 = 0.0
+        for v in e { loud += v / e.len().to_f32() }
+        let (snaps, worst, worst_at): (u32, f32, f32) = (0, 0.0, 0.0)
+        let j: u64 = 0
+        for k in 25..(e.len() - 25) {
+            let at = k.to_f32() * 0.002
+            let near = false
+            for n in notes { if at > n.at - 0.03 && at < n.at + 0.06 || at > n.at + n.long - 0.02 && at < n.at + n.long + 0.04 { near = true; break } }
+            if near || e[k] < loud * 0.3 { continue }
+            let (a, b): (Vec<f32>, f32) = ([], 0.0)
+            for d in 3..24u64 { a.push(e[k - d]); a.push(e[k + d]) }
+            b = middle_of(a)
+            let over = db(e[k] / std.num.max(b, 0.0000000001))
+            if over > 12.0 { snaps += 1; if over > worst { worst = over; worst_at = at } }
+        }
+        // strokes: loudness and pitch of each against what was asked
+        let (offs, louds): (Vec<f32>, Vec<f32>) = ([], [])
+        let (missed, tried): (u32, u32) = (0, 0)
+        let last: f32 = -100.0
+        for i in 0..notes.len() {
+            let n = notes[i]
+            if is_struck(p.who) || n.long < 0.07 { continue }
+            let from = frame(n.at + std.num.min(0.05, n.long * 0.35))
+            let (l, good) = wave(x, from, hz(n.midi))
+            tried += 1
+            let cents = 1731.234 * std.f32.ln(RATE / l / hz(n.midi))
+            if good < 0.6 || std.f32.abs(cents) > 40.0 { missed += 1 }
+            offs.push(std.f32.abs(cents))
+            let q = db(power(x, from, 2400)) - 26.0 * std.f32.ln(std.num.max(n.v, 0.05)) / 2.302585
+            if last > -99.0 { louds.push(std.f32.abs(q - last)) }
+            last = q
+        }
+        "${p.id} (${p.who} ${p.how}): ${snaps} snaps${if snaps > 0 { ", worst ${worst} dB at ${worst_at} s" } else { "" }}; ${missed} of ${tried} notes miss; usual miss ${middle_of(offs)} cents; stroke to stroke ${middle_of(louds)} dB"
+    })
+    for l in said { std.sys.Stdio.eprintln(l) }
+}

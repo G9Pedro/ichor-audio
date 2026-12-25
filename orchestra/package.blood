@@ -1,0 +1,7 @@
+/// An orchestra worked out from how things move, a hall to put it in, and an ear to hear it with.
+Package {
+    name: "orchestra"
+    entry: "orchestra.main"
+    caps: [.Fs, .Env, .Stdio, .Clock, .Scheduler]
+    deps: [Dep { name: "audio", source: .Blood, caps: [.Fs] }]
+}

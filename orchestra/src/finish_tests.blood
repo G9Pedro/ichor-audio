@@ -1,0 +1,23 @@
+/// The last stage may turn the music up and down. It may not bend it.
+namespace orchestra
+
+fn drum_over_strings() -> Hall {
+    let h = Hall.new(6.0, room("HALL"), 1.0)
+    for i in 0..h.out.a.len() {
+        let u = i.to_f32() / RATE
+        let held = 0.10 * std.f32.sin(TAU * 220.0 * u) + 0.08 * std.f32.sin(TAU * 277.2 * u)
+        let since = u - std.f32.floor(u)
+        let hit = 1.6 * std.f32.sin(TAU * 90.0 * since) * std.f32.exp(-since * 14.0)
+        h.out.a[i] = held + hit; h.out.b[i] = held * 0.8 + hit
+    }
+    h
+}
+
+test "finish: nothing is added that nobody played" { let (_, t) = drum_over_strings().print(-15.0, 0.0); assert t.dirt < -45.0 }
+test "finish: no peak is leaned on by more than three decibels" { let (_, t) = drum_over_strings().print(-9.0, 0.0); assert t.worst < 3.2 }
+test "finish: nothing pokes out between the samples" { let (b, _) = drum_over_strings().print(-9.0, 0.0); assert audio.measure_lufs(b.samples.view_of(), 48000u32).true_peak_dbtp < -0.9 }
+test "finish: a bent wave is noticed" {
+    let (x, y): (Vec<f32>, Vec<f32>) = ([], [])
+    for i in 0..96000u64 { let v = 0.9 * std.f32.sin(TAU * 220.0 * i.to_f32() / RATE); x.push(v); x.push(v); y.push(std.f32.tanh(2.0 * v)); y.push(std.f32.tanh(2.0 * v)) }
+    assert toll(x.view_of(), y.view_of()).dirt > -25.0
+}

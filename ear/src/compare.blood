@@ -1,0 +1,179 @@
+/// Two recordings side by side: what a listener would say is different, most noticeable first.
+///
+/// Every difference is counted in steps of what people can just notice, so that a step in loudness and a step in
+/// width can stand in one list: 1 dB (Zwicker and Fastl 2007), 0.08 acum of sharpness (You and Jeon 2008), a sixth
+/// of the roughness (Zwicker and Fastl 2007), 0.075 of width (ISO 3382-1), 4 parts in 100 of tempo from memory
+/// (Drake and Botte 1993). Where no such figure is known the step is a cautious guess, and the list says so.
+namespace ear
+
+/// One thing that differs. `steps` counts just noticeable steps; `known` is false where the size of a step is a guess.
+pub struct Difference { pub steps: f32, pub what: str, pub why: str, pub known: bool = true }
+/// A stretch where two takes of the same piece part company.
+pub struct Parting { pub from: f32, pub to: f32, pub steps: f32, pub what: str }
+/// How two recordings compare.
+pub struct Contrast {
+    pub differences: Vec<Difference>
+    /// Only when both are the same music on the same clock: where they differ most.
+    pub places: Vec<Parting>
+    /// 1 when both are the same music at the same moments, 0 when they have nothing to do with each other.
+    pub same_music: f32
+    /// How far the sound of one lies from anything in the other, against how far the sounds of one piece usually lie
+    /// from each other; -1 when either is under five seconds. Near 1 or below, both could come from one record; above 2 they are different worlds.
+    pub palette: f32
+}
+
+fn Contrast.note(mut c: Contrast, steps: f32, what: str, why: str, known: bool) { if steps >= 1.0 { c.differences.push(Difference { steps, what: what.clone(), why: why.clone(), known }) } }
+
+/// The tone of each second that is not silent.
+fn palette_of(d: Heard) -> Vec<Vec<f32>> {
+    let out: Vec<Vec<f32>> = []
+    let i: u64 = 0
+    while i + 20 <= d.nerve.steps { if over(d.nerve.sone.view_of(), i, i + 20) > 1.5 { out.push(tone_of(d.mind, i, i + 20)) }; i += 20 }
+    out
+}
+/// The typical way from a second in `a` to the nearest second in `b`. Within one piece the seconds around are left out.
+fn nearest(a: Vec<Vec<f32>>, b: Vec<Vec<f32>>, own: bool) -> f32 {
+    let far_: Vec<f32> = []
+    for i in 0..a.len() {
+        let low: f32 = 99.0
+        for j in 0..b.len() { if own && (if i > j { i - j } else { j - i }) < 4 { continue }; low = std.num.min(low, tone_gap(a[i].view_of(), b[j].view_of())) }
+        if low < 98.0 { far_.push(low) }
+    }
+    rank(far_.view_of(), 0.5)
+}
+fn palette_gap(a: Heard, b: Heard) -> f32 {
+    let (x, y) = (palette_of(a), palette_of(b))
+    if x.len() < 5 || y.len() < 5 { return -1.0 }
+    let own = 0.5 * (nearest(x, x, true) + nearest(y, y, true))
+    let across = 0.5 * (nearest(x, y, false) + nearest(y, x, false))
+    across / std.num.max(own, 0.5)
+}
+
+/// Are these the same notes at the same moments? Chroma and loudness, step by step.
+fn same_music(a: Heard, b: Heard) -> f32 {
+    let n = std.num.min(a.nerve.steps, b.nerve.steps)
+    if n < 20 || std.f32.abs(a.seconds - b.seconds) > 0.1 * std.num.max(a.seconds, b.seconds) { return 0.0 }
+    let (s, w): (f32, f32) = (0.0, 0.0)
+    for i in 0..n {
+        let g = std.num.min(a.nerve.sone[i], b.nerve.sone[i])
+        if g < 0.5 { continue }
+        let (x, y): (Vec<f32>, Vec<f32>) = ([], [])
+        for k in 0..12u64 { x.push(a.tones.chroma[i][k]); y.push(b.tones.chroma[i][k]) }
+        s += g * alike(x.view_of(), y.view_of()); w += g
+    }
+    if w <= 0.0 { return 0.0 }
+    let l = alike(a.nerve.sone[0..n], b.nerve.sone[0..n])
+    let steady = spread(a.nerve.sone[0..n]) < 0.1 * mean(a.nerve.sone[0..n])
+    ramp(s / w, 0.35, 0.85) * (if steady { 1.0 } else { ramp(l, 0.35, 0.85) })
+}
+
+fn middle_loud(x: [f32]) -> Vec<f32> { let y: Vec<f32> = []; for v in x { if v > 1.0 { y.push(v) } }; if y.len() == 0 { y.push(0.1) }; y }
+/// The mean of a list over the steps where there is something to hear.
+fn heard_mean(x: [f32], sone: [f32]) -> f32 { let (s, w): (f32, f32) = (0.0, 0.0); for i in 0..std.num.min(x.len(), sone.len()) { if sone[i] > 1.0 { s += x[i]; w += 1.0 } }; if w > 0.0 { s / w } else { 0.0 } }
+
+const TONE_NAMES: [str; 5] = ["below 150 Hz", "150 to 500 Hz", "500 to 1500 Hz", "1.5 to 4 kHz", "above 4 kHz"]
+const TONE_TOP: [f32; 5] = [150.0, 500.0, 1500.0, 4000.0, 99999.0]
+
+/// Says how `b` differs from `a`.
+pub fn compare(a: Heard, b: Heard) -> Contrast {
+    let c = Contrast { differences: [], places: [], same_music: same_music(a, b), palette: palette_gap(a, b) }
+    let (h, g): (view Nerve, view Nerve) = (a.nerve, b.nerve)
+    let (m, o): (view Mind, view Mind) = (a.mind, b.mind)
+    let (p, q): (view Pulse, view Pulse) = (a.pulse, b.pulse)
+    // ---- how loud, and how far it moves
+    let (la, lb) = (middle_loud(h.sone.view_of()), middle_loud(g.sone.view_of()))
+    let level = phon_step(rank(la.view_of(), 0.8), rank(lb.view_of(), 0.8))
+    // a decibel moves the loudness of music by about 0.6 phon as counted here, and a decibel is what people notice
+    c.note(std.f32.abs(level) / 0.6, if level > 0.0 { "louder" } else { "quieter" }, "${f1(std.f32.abs(level))} phon in its loud passages (${f0(rank(la.view_of(), 0.8))} to ${f0(rank(lb.view_of(), 0.8))} sones)", true)
+    let (ra, rb) = (phon_step(rank(la.view_of(), 0.1), rank(la.view_of(), 0.9)), phon_step(rank(lb.view_of(), 0.1), rank(lb.view_of(), 0.9)))
+    c.note(std.f32.abs(rb - ra) / 2.0, if rb > ra { "more light and shade" } else { "flatter in loudness" }, "${f0(ra)} to ${f0(rb)} phon between quiet and loud", false)
+    // ---- tone
+    let (ta, tb) = (heard_mean(h.sharp.view_of(), h.sone.view_of()), heard_mean(g.sharp.view_of(), g.sone.view_of()))
+    c.note(std.f32.abs(tb - ta) / 0.08, if tb > ta { "brighter" } else { "darker" }, "sharpness ${f2(ta)} to ${f2(tb)} acum", true)
+    let (fa, fb): (Vec<f32>, Vec<f32>) = (Vec.filled(5, 0.0), Vec.filled(5, 0.0))
+    let (wa, wb): (f32, f32) = (0.0, 0.0)
+    for i in 0..m.bands.len() { for k in 0..19u64 { let f = place_hz(k * 4 + 1); let r: u64 = 0; while f > TONE_TOP[r] { r += 1 }; fa[r] += m.bands[i][k]; wa += m.bands[i][k] } }
+    for i in 0..o.bands.len() { for k in 0..19u64 { let f = place_hz(k * 4 + 1); let r: u64 = 0; while f > TONE_TOP[r] { r += 1 }; fb[r] += o.bands[i][k]; wb += o.bands[i][k] } }
+    for r in 0..5u64 {
+        let (x, y) = (fa[r] / std.num.max(wa, 0.001), fb[r] / std.num.max(wb, 0.001))
+        let d = 10.0 * ln2((y + 0.04) / (x + 0.04))
+        c.note(std.f32.abs(d) / 1.8, "${if d > 0.0 { "more" } else { "less" }} ${TONE_NAMES[r]}", "${percent(x)} to ${percent(y)} of the loudness", true)
+    }
+    let (xa, xb) = (heard_mean(h.rough.view_of(), h.sone.view_of()), heard_mean(g.rough.view_of(), g.sone.view_of()))
+    c.note(std.f32.abs(ln2((xb + 0.10) / (xa + 0.10))) / 0.24, if xb > xa { "rougher" } else { "smoother" }, "roughness ${f2(xa)} to ${f2(xb)} asper", true)
+    let (sa, sb) = (heard_mean(h.wide.view_of(), h.sone.view_of()), heard_mean(g.wide.view_of(), g.sone.view_of()))
+    c.note(std.f32.abs(sb - sa) / 0.075, if sb > sa { "wider" } else { "narrower" }, "width ${f2(sa)} to ${f2(sb)} of 1", true)
+    let (na, nb) = (heard_mean(h.lean.view_of(), h.sone.view_of()), heard_mean(g.lean.view_of(), g.sone.view_of()))
+    c.note(std.f32.abs(nb - na) / 0.12, if nb > na { "sits further right" } else { "sits further left" }, "balance ${f2(na)} to ${f2(nb)}, 0 is the middle", true)
+    // ---- time
+    let (ca, cb) = (mean(p.clear.view_of()), mean(q.clear.view_of()))
+    c.note(std.f32.abs(cb - ca) / 0.10, if cb > ca { "easier to tap to" } else { "harder to tap to" }, "pulse clearness ${f2(ca)} to ${f2(cb)} of 1", false)
+    if ca > 0.35 && cb > 0.35 && !same_tempo(p.main, q.main) { c.note(std.num.min(std.f32.abs(ln2(q.main / p.main)) / 0.0566, 8.0), if q.main > p.main { "faster" } else { "slower" }, "${f0(p.main)} to ${f0(q.main)} beats a minute (half and double count as the same)", true) }
+    else if ca > 0.35 && cb > 0.35 && c.same_music > 0.5 { c.note(std.f32.abs(ln2(q.main / p.main)) / 0.0566, if q.main > p.main { "faster" } else { "slower" }, "${f0(p.main)} to ${f0(q.main)} beats a minute", true) }
+    let (ba, bb) = (mean(p.busy.view_of()), mean(q.busy.view_of()))
+    c.note(std.f32.abs(ln2((bb + 0.5) / (ba + 0.5))) / 0.40, if bb > ba { "busier" } else { "sparser" }, "${f1(ba)} to ${f1(bb)} starts a second", false)
+    // ---- lines and harmony
+    let (ea, eb) = (heard_mean(m.strands.view_of(), h.sone.view_of()), heard_mean(o.strands.view_of(), g.sone.view_of()))
+    c.note(std.f32.abs(eb - ea) / 0.5, if eb > ea { "more going on at once" } else { "less going on at once" }, "${f1(ea)} to ${f1(eb)} strands moving on their own", false)
+    let (ga, gb) = (heard_mean(m.front.view_of(), h.sone.view_of()), heard_mean(o.front.view_of(), g.sone.view_of()))
+    c.note(std.f32.abs(gb - ga) / 0.08, if gb > ga { "clearer what to follow" } else { "less clear what to follow" }, "foreground ${f2(ga)} to ${f2(gb)} of 1", false)
+    let (ia, ib) = (heard_mean(m.bite.view_of(), h.sone.view_of()), heard_mean(o.bite.view_of(), g.sone.view_of()))
+    c.note(std.f32.abs(ib - ia) / 0.08, if ib > ia { "harsher harmony" } else { "sweeter harmony" }, "dissonance ${f2(ia)} to ${f2(ib)} of 1", false)
+    if m.home.lead > 0.05 && o.home.lead > 0.05 && !m.home.open && !o.home.open && m.home.which != o.home.which {
+        let turned = (m.home.which < 12) != (o.home.which < 12)
+        c.note(if turned { 3.0 } else { 1.2 }, if turned { "${if o.home.which < 12 { "major" } else { "minor" }} now" } else { "in another key" }, "${m.home.name()} to ${o.home.name()}${if turned { "" } else { "; few people notice this without hearing both close together" }}", false)
+    }
+    let long = std.f32.abs(b.seconds - a.seconds)
+    c.note(long / std.num.max(0.05 * a.seconds, 1.0), if b.seconds > a.seconds { "longer" } else { "shorter" }, "${clock(a.seconds)} to ${clock(b.seconds)}", false)
+    c.differences.sort_by(|x, y| order(y.steps, x.steps))
+    // ---- the same music twice: where do they part?
+    if c.same_music > 0.5 {
+        let n = std.num.min(h.steps, g.steps)
+        let (gap, up): (Vec<f32>, Vec<f32>) = ([], [])
+        for i in 0..n {
+            // loudness apart from the level of the whole, and the tone
+            let s = phon_step(h.sone[i], g.sone[i]) - (if std.f32.abs(level) < 20.0 { level } else { 0.0 })
+            up.push(if std.num.max(h.sone[i], g.sone[i]) > 1.0 { s } else { 0.0 })
+            let t = if std.num.min(h.sone[i], g.sone[i]) > 1.0 { tone_gap(tone_of(m, i, i + 1).view_of(), tone_of(o, i, i + 1).view_of()) } else { 0.0f32 }
+            gap.push(t)
+        }
+        let (up, gap) = (smooth(up.view_of(), 5), smooth(gap.view_of(), 5))
+        let usual = rank(gap.view_of(), 0.3)
+        let yes: Vec<bool> = []
+        for i in 0..n { yes.push(std.f32.abs(up[i]) > 2.0 || gap[i] > usual + 1.2) }
+        for (x, y) in spans(yes, 0.3) {
+            let (i, j) = ((x * PACE).to_u64(), std.num.min((y * PACE).to_u64(), n))
+            let (s, t) = (over(up.view_of(), i, j), over(gap.view_of(), i, j) - usual)
+            let steps = std.num.max(std.f32.abs(s) / 1.0, t / 0.8)
+            let what = if std.f32.abs(s) >= t { "${f1(std.f32.abs(s))} phon ${if s > 0.0 { "louder" } else { "quieter" }} than the rest would lead one to expect" } else {
+                // which band moved most
+                let (u, v) = (tone_of(m, i, j), tone_of(o, i, j))
+                let k: u64 = 0
+                for r in 0..19u64 { if std.f32.abs(v[r] - u[r]) > std.f32.abs(v[k] - u[k]) { k = r } }
+                "the tone moved, most of all ${if v[k] > u[k] { "more" } else { "less" }} around ${f0(place_hz(k * 4 + 1))} Hz"
+            }
+            c.places.push(Parting { from: x, to: y, steps, what })
+        }
+        c.places.sort_by(|x, y| order(y.steps * (y.to - y.from + 0.5), x.steps * (x.to - x.from + 0.5)))
+    }
+    c
+}
+
+/// The comparison as text. The names are what to call the two.
+pub fn Contrast.say(c: Contrast, a: str, b: str) -> str {
+    let o = "A is ${a}\nB is ${b}\n\n"
+    let music = if c.same_music > 0.8 { "the same music on the same clock" } else if c.same_music > 0.5 { "very likely the same music, changed" } else { "different music, or not lined up in time" }
+    let stuff = if c.palette < 0.0 { "too short to say whether the sounds are related" } else if c.palette < 1.35 { "the sounds could come from one record (${f1(c.palette)}; 1 is as alike as one piece is to itself)" } else if c.palette < 2.0 { "the sounds are cousins (${f1(c.palette)}; 1 is as alike as one piece is to itself)" } else { "the sounds are of different worlds (${f1(c.palette)}; 1 is as alike as one piece is to itself)" }
+    o.push("They are ${music}; ${stuff}.\n\nWHAT A LISTENER WOULD SAY OF B AGAINST A (in just noticeable steps; under 1 is left out)\n")
+    if c.differences.len() == 0 { o.push("  no difference anybody would hear\n") }
+    for d in c.differences { o.push("  ${pad(f1(d.steps), 5)} ${pad(d.what, 26)} ${d.why}${if d.known { "" } else { " *" }}\n") }
+    let guess = false
+    for d in c.differences { if !d.known { guess = true } }
+    if guess { o.push("  * the size of a step is a cautious guess here, not a measured one\n") }
+    if c.same_music > 0.5 {
+        o.push("\nWHERE THEY PART\n")
+        if c.places.len() == 0 { o.push("  nowhere in particular: the differences above hold throughout\n") }
+        for i in 0..std.num.min(c.places.len(), 12) { let p = c.places[i]; o.push("  ${clock(p.from)} to ${clock(p.to)}  ${pad(f1(p.steps), 5)} ${p.what}\n") }
+    }
+    o
+}

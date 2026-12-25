@@ -1,0 +1,76 @@
+/// The command line.
+namespace ear
+
+const HELP: str = "ear: what a person would notice in a piece of music, for those who cannot hear it
+
+  ear hear FILE.wav [--cues FILE] [--every S]    an account, moment by moment
+  ear picture FILE.wav OUT.png [--cues FILE] [--from S] [--to S]
+                                                 the same as one image with a shared time axis
+  ear judge FILE.wav                             what is wrong, where, and what to change; scores
+  ear compare A.wav B.wav                        what a listener would say is different, biggest first
+  ear real PERFORMANCE.wav --like DIR_OR_PREFIX  how far a played note or phrase lies from real players
+  ear selftest                                   checks every measure on sounds with known answers
+
+Cues are lines of `seconds name` or `minutes:seconds name`. Times for --from and --to are written the same way.
+The ear reports what listeners tend to notice. It does not know whether anybody will be moved."
+
+/// What was asked for: the words that are not options, and the options.
+struct Asked { words: Vec<str>, cues: str, like: str, every: f32, from: f32, to: f32, wrong: str }
+fn seconds_of(t: str) -> f32 { let s: f64 = 0.0; for part in t.split(":") { let v = std.num.parse_f64(part) catch { _ => { return -1.0 } }; s = s * 60.0 + v }; s.to_f32() }
+fn asked(args: Vec<str>) -> Asked {
+    let a = Asked { words: [], cues: "", like: "", every: 0.0, from: 0.0, to: 0.0, wrong: "" }
+    let i: u64 = 0
+    while i < args.len() {
+        let w = args[i].clone()
+        if !w.starts_with("--") { a.words.push(w); i += 1; continue }
+        if i + 1 >= args.len() { a.wrong = "${w} needs something after it"; return a }
+        let v = args[i + 1].clone()
+        i += 2
+        if w == "--cues" { a.cues = v; continue }
+        if w == "--like" { a.like = v; continue }
+        let t = seconds_of(v)
+        if w != "--every" && w != "--from" && w != "--to" { a.wrong = "there is no option ${w}"; return a }
+        if t < 0.0 { a.wrong = "${w} wants a time, not ${v}"; return a }
+        if w == "--every" { a.every = t } else if w == "--from" { a.from = t } else { a.to = t }
+    }
+    a
+}
+/// The last part of a path.
+fn base_name(path: str) -> str { let cut: u64 = 0; for i in 0..path.len() { if path.byte(i) == 47u8 { cut = i + 1 } }; "${path[cut..path.len()]}" }
+fn told(text: str) -> u8 needs { std.sys.Stdio } { std.sys.Stdio.write_out("${text}\n") catch { _ => { return 1 } }; 0 }
+fn sorry(text: str) -> u8 needs { std.sys.Stdio } { std.sys.Stdio.eprintln("ear: ${text}"); 2 }
+
+/// Does what the arguments ask and gives back the exit code: 0 done, 1 a check failed, 2 it could not be done.
+pub fn serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
+    let a = asked(args)
+    if !a.wrong.is_empty() { return sorry(a.wrong) }
+    let verb = a.words.get_cloned(0) ?? "help"
+    if verb == "help" { return told(HELP) }
+    if verb == "selftest" { let (text, bad) = selftest(); let _done = told(text); return if bad > 0 { 1 } else { 0 } }
+    let need: u64 = if verb == "hear" || verb == "judge" || verb == "real" { 2 } else if verb == "picture" || verb == "compare" { 3 } else { 0 }
+    if need == 0 { return sorry("there is no command ${verb}; try ear help") }
+    if a.words.len() != need { return sorry("${verb} wants ${if need == 2 { "one file" } else { "two files" }}; try ear help") }
+    let s = Sound.read(a.words[1]) catch { Deaf { why } => { return sorry(why) } }
+    if verb == "real" {
+        if a.like.is_empty() { return sorry("real wants --like and a directory or prefix of recordings by real players") }
+        let files = recordings(a.like)
+        if files.len() == 0 { return sorry("no .wav file starts with ${a.like}") }
+        let first = touches(s, 3.0)
+        let long = body_length(first)
+        return told(against(touches(s, long), players(files, long, 160)).say())
+    }
+    let cues: Vec<Cue> = if a.cues.is_empty() { [] } else { cues_from(std.sys.Fs.read_text(a.cues) catch { _ => { return sorry("${a.cues} cannot be opened") } }) }
+    let d = listen(s)
+    if verb == "hear" { return told(d.say(cues, a.every)) }
+    if verb == "judge" { return told(judge(s, d).say(d)) }
+    if verb == "compare" {
+        let t = Sound.read(a.words[2]) catch { Deaf { why } => { return sorry(why) } }
+        return told(compare(d, listen(t)).say(base_name(a.words[1]), base_name(a.words[2])))
+    }
+    if a.to > 0.0 && a.to <= a.from { return sorry("--to must come after --from") }
+    let c = d.picture(judge(s, d), cues, base_name(a.words[1]), a.from, a.to)
+    std.sys.Fs.write(a.words[2], c.png()) catch { _ => { return sorry("${a.words[2]} cannot be written") } }
+    0
+}
+
+pub fn main() -> u8 { provide { std.sys.Host, std.tasks.PoolTasks } { serve(std.os.args()) } }

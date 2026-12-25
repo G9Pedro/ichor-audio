@@ -1,0 +1,11 @@
+steady 0.24
+mix solo 5 -9
+mix harp 9 -3
+mix bonea 1 -14
+mix first 0
+mix cellos 1
+mix trumpa -4
+mix trumpb -4
+ride 0 0
+ride 204.5 0
+ride 209.6 -26

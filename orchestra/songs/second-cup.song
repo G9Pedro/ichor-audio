@@ -1,0 +1,114 @@
+// Love that keeps its habits after someone has gone. Two cups put out in the morning; then one is put back.
+// The high C leans on B every time, until the last page, where it is C sharp.
+title  "The Second Cup"
+key    E minor
+metre  3/4
+tempo  58
+hall   HALL
+feel   tender
+seed   7
+
+allow L01 "the F sharp falls through E to D: two steps, one sigh"
+allow V02 "violins and seconds are one voice in octaves; the piano's left hand is the bass"
+
+allow L04 "the last note of the phrase already belongs to the next one"
+part cello   = cello 1 long as tune
+part keys    = piano 1 felt as colour
+part left    = piano 1 felt as bass
+part first   = violin 12 long as tune
+part second  = violin 10 long as inner
+part violas  = viola 8 long as inner
+part celli   = cello 6 long as counter
+part basses  = bass 3 long as bass
+part flute   = flute 1 long as tune
+part clar    = clarinet 1 long as counter
+part horn    = horn 1 long as pad
+
+section table bars 4 "the bass alone; the room is set before anyone sings"
+  lead left
+  chords | Em | Em/D | C | B7sus4 |
+  left:  | pp E3h. | D3h. | C3h. | B2h. |
+  cello: | R*3 | ppp rh E3q |
+
+section cup bars 17 phrases 4+4+4+5 "the tune, plain"
+  lead cello
+  chords | Em | Em/D | Am/C | Am | G/B | C/E | Am7 | B7sus4 B7 . | Em | Em/D | Am/C | Am | C | G/B | Am | B7 | Em |
+  rit 12:1 13:1 0.88
+  rit 16:2 18:1 0.80
+  cello: | pp < (C4q.~ B3e) G3q p | (A3q~ G3q) F#3q | < (D4q.~ C4e) A3q | (B3q~ A3q) G3q | mp (E4q.~ D4e) B3q | < (C4q D4q E4q) | mf (G4h F#4q) | > (E4q~ D#4e!) re p E3q |
+         | (C4q.~ B3e) G3q | (A3q~ G3q) F#3q | mp < (D4q.~ C4e) A3q | (B3q~ C4q) E4q | mf (A4h~ G4q) | > (F#4q~ E4q) D4q | mp (C4q. B3e A3q) | > (G3q~ F#3q) D#3q! | p E3h. |
+  left:  | pp E3h. | D3h. | C3h. | A2h. | B2h. | E3h. | A2h. | B2h. | E3h. | D3h. | C3h. | A2h. | C3h E3q | B2h. | A2h. | B2h. | E3h. |
+  keys:  | pp rq G3+E4q G3+E4q | rq B3+E4q B3+E4q | rq A3+E4q A3+E4q | rq A3+E4q C4+E4q | rq G3+D4q G3+D4q | rq G3+C4q G3+C4q | rq C4+E4q C4+E4q | rq B3+F#4q A3+D#4q! |
+         | rq G3+E4q G3+E4q | rq B3+E4q B3+E4q | rq A3+E4q A3+E4q | rq A3+E4q C4+E4q | rq G3+E4q G3+E4q | rq G3+D4q G3+D4q | rq A3+E4q A3+E4q | rq A3+D#4q! F#3+A3q | rq G3+B3q rq |
+
+section memory bars 8 phrases 4+4 "when there were two; nobody sighs on the downbeat"
+  lead flute
+  tempo 63
+  chords | G | Bm/F# | Em7 | C | Am7 | Em/G | F#m7b5/A | B7 |
+  rit 8:1 9:1 0.8
+  cello: rest
+  left:  | pp G2h. | F#2h. | E2h. | C3h. | A2h. | G2h. | A2h. | B2h. |
+  keys: | ppp rq B3+G4h | rq B3+D4h | rq G3+E4h | rq G3+C4h | rq A3+C4h | rq B3+E4h | rq A3+C4h | rq A3+B3q A3+D#4q! |
+  celli: rest
+  basses: rest
+  horn: rest
+  flute: | p (D5q. E5e D5q) | (B4h F#5q) , | < (G5q A5q B5q) | mp > (E5h D5q) , | p (C5q. D5e C5q) | (B4h E5q) , | < (A4q B4q C5q) | mp (F#5q > E5q~ D#5q!) p |
+  clar: | p (B4q. C5e B4q) | (D4h D4q) , | < (E4q F#4q G4q) | mp > (G4h F#4q) , | p (E4q. F#4e E4q) | (G4h G4q) , | < (C4q D4q E4q) | mp (A4q > G4q F#4q) p |
+
+section reach bars 4 "only the reach, three times, and no fall"
+  lead cello
+  tempo 54
+  chords | Am7 | C | F#m7b5 | F#m7b5 . B7 |
+  fermata 4:2 1.5
+  second: | R*3 | rh p < E4q |
+  violas: | R*1 | p rq < (E4q C5q) | mp C5h. | > C5h B4q |
+  celli:  | pp A2h. | C3h. | < A2h. | mp A2h > B2q |
+  basses: | pp A2h. | C3h. | A2h. | p A2h B2q |
+  horn:   rest
+  cello:  | p < E3q C4h | mp > C4h. | R*2 |
+  first:  | R*2 | p < rq (E4q C5q) | mp C5h < E5q |
+  flute: rest
+  clar: rest
+
+section return bars 17 phrases 4+4+4+5 "the same tune, carried by everyone"
+  lead first
+  tempo 58
+  chords | Em | Em/D | Am/C | Am | G/B | C/E | Am7 | B7sus4 B7 . | Em | Em/D | Am/C | Am | C | G/B | Am | B7 | Em |
+  peak 13:1
+  rit 11:3 13:1 0.82
+  tempo 13:1 55
+  rit 15:1 18:1 0.72
+  first:  | mf (C5q.~ B4e) G4q | (A4q~ G4q) F#4q | < (D5q.~ C5e) A4q | (B4q~ A4q) G4q | mf (E5q.~ D5e) B4q | < (C5q D5q E5q) | f (G5h F#5q) | > (E5q~ D#5e!) re mf E4q |
+          | (C5q.~ B4e) G4q | (A4q~ G4q) F#4q | < (D5q.~ C5e) A4q | (B4q~ C5q) E5q | ff (A5h~ G5q) | (F#5q~ E5q) D5q | f > (C5q. B4e A4q) | (G4q~ F#4q) D#4q! | mp > E4h. |
+  second: | mf (C4q.~ B3e) G3q | (A3q~ G3q) F#4q | < (D4q.~ C4e) A3q | (B3q~ A3q) G3q | mf (E4q.~ D4e) B3q | < (C4q D4q E4q) | f (G4h F#4q) | > (E4q~ D#4e!) re mf E4q |
+          | (C4q.~ B3e) G3q | (A3q~ G3q) F#4q | < (D4q.~ C4e) A3q | (B3q~ C4q) E4q | ff (A4h~ G4q) | (F#4q~ E4q) D4q | f > (C4q. B3e A3q) | (G3q~ F#4q) D#4q! | mp > B3h. |
+  violas: | p G3h. | G3h. | A3h. | A3h. | G3h. | G3h. | < C4h. | > B3h A3q |
+          | p G3h. | (B3q C4q B3q) | < A3h E3q | (E4q D4q C4q) | f (E3q G3q C4q) | (D4h G3q) | > (E4h C4q) | (B3q A3h) | p > G3h. |
+  celli:  | mp E3h. | D3h. | C3h. | A2h. | B2h. | E3h. | < A2h. | > B2h. |
+          | mf G3h. | (B3q C4q B3q) | < A3h E3q | (E4q D4q C4q) | f (E3q G3q C4q) | (D4h G3q) | > (E4h C4q) | (B3q A3h) | p > G3h. |
+  basses: | p R*8 | mp E2h. | D2h. | < C3h. | A2h rq | f C3h E3q | B2h. | > A2h. | B2h. | p > E2h. |
+  horn: | R*12 | mf G4h. , | D4h. , | > E4h. , | D#4h.! , | p > E4h. |
+  left:   | mp E2+E3h. | D2+D3h. | C3h. | A2+A3h. | B2h. | E2+E3h. | A2h. | B2h. | E2+E3h. | D2+D3h. | < C3h. | A2h. | f C3h E3q | B2h. | > A2h. | B2h. | p E2+E3h. |
+  keys: | p rq E4+G4q E4+G4q | rq B3+E4q B3+E4q | rq A3+E4q A3+E4q | rq C4+E4q C4+E4q | rq D4+G4q D4+G4q | rq C4+G4q C4+G4q | < rq C4+E4q C4+E4q | > rq A3+F#4q A3+B3q |
+         | R*8 | p rq G3+B3q rq |
+
+section cups bars 4 "everyone leaves; the four notes of the beginning"
+  lead left
+  tempo 54
+  chords | Em | Em/D | C | B7sus4 . - |
+  rit 3:1 5:1 0.8
+  others rest
+  left:  | p E3h. | > D3h. | pp C3h. | B2h rq |
+  celli: | pp > E3h. | R*3 |
+  cello: | R*3 | rh p E3q |
+
+section light bars 8 phrases 4+4 "the same reach. It is C sharp now"
+  lead cello
+  key E major
+  tempo 50
+  chords | E | E | E | E | - | - | E | E |
+  rit 6:1 8:1 0.8
+  others rest
+  cello: | p < C#4h~ > B3q | > B3h. | pp (F#3h~ E3q) | > E3h. | R*2 | cold ppp rq B3h | > B3h. ppp |
+  left: | ppp E3h. | E3h. | E3h. | E3h. | E3h. | E3h. | R*2 |
+  keys:  | pp rq B3h | rh G#3q | rq B3h | rh G#3q | rh pp E4q | C#5h. | R*2 |

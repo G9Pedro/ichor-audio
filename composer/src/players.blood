@@ -1,0 +1,95 @@
+/// Who can be asked to play, and what suits them.
+namespace composer
+
+/// The families, which decide how loud a player is beside the others and what a line needs from them.
+@derive(Copy, Eq) pub enum Family { Strings, Brass, Woods, Keys, Drums }
+
+/// One instrument: its range, the part of it that sings, and how a composer should treat it.
+pub struct Tool {
+    pub name: str
+    pub family: Family
+    /// The lowest and highest notes, as MIDI numbers.
+    pub low: i64
+    pub high: i64
+    /// The part of the range that sounds easy and full.
+    pub from: i64
+    pub to: i64
+    /// How many players sit there when nobody says.
+    pub seats: i64
+    /// The weight of one player beside one trumpet, played loud and played softly. After Rimsky-Korsakov: loud, a trumpet
+    /// equals a trombone, a tuba, two horns or four woodwinds, and a string section about two woodwinds; softly all are near equal.
+    pub loud: f64
+    pub soft: f64
+    /// The longest breath or bow, in seconds, played softly. Zero for instruments that ring or need no breath.
+    pub breath: f64
+    /// The most notes a second in a comfortable quick passage.
+    pub quick: f64
+    /// What the bottom and the top of the range sound like.
+    pub below: str
+    pub above: str
+}
+
+/// Everybody in the room.
+pub fn everybody() -> Vec<Tool> {
+    [
+        Tool { name: "violin", family: .Strings, low: 55, high: 96, from: 57, to: 88, seats: 12, loud: 0.05, soft: 0.08, breath: 8.0, quick: 13.0, below: "dark and husky on the lowest string", above: "thin and glassy" }
+        Tool { name: "viola", family: .Strings, low: 48, high: 86, from: 50, to: 76, seats: 8, loud: 0.055, soft: 0.09, breath: 8.0, quick: 12.0, below: "dark and grainy", above: "pinched" }
+        Tool { name: "cello", family: .Strings, low: 36, high: 76, from: 38, to: 69, seats: 8, loud: 0.07, soft: 0.11, breath: 7.0, quick: 11.0, below: "growling", above: "tense and pleading" }
+        Tool { name: "bass", family: .Strings, low: 28, high: 60, from: 31, to: 52, seats: 4, loud: 0.09, soft: 0.12, breath: 6.0, quick: 9.0, below: "felt more than heard", above: "nasal" }
+        Tool { name: "horn", family: .Brass, low: 34, high: 77, from: 43, to: 70, seats: 4, loud: 0.5, soft: 1.0, breath: 9.0, quick: 8.0, below: "loose and dark", above: "straining" }
+        Tool { name: "trumpet", family: .Brass, low: 54, high: 84, from: 58, to: 79, seats: 2, loud: 1.0, soft: 1.0, breath: 10.0, quick: 11.0, below: "breathy and dull", above: "piercing" }
+        Tool { name: "trombone", family: .Brass, low: 40, high: 72, from: 43, to: 67, seats: 3, loud: 1.0, soft: 1.0, breath: 8.0, quick: 7.0, below: "rough", above: "tense" }
+        Tool { name: "tuba", family: .Brass, low: 26, high: 58, from: 29, to: 53, seats: 1, loud: 1.0, soft: 1.0, breath: 5.0, quick: 7.0, below: "loose", above: "thick" }
+        Tool { name: "flute", family: .Woods, low: 60, high: 96, from: 64, to: 91, seats: 1, loud: 0.25, soft: 0.9, breath: 8.0, quick: 13.0, below: "breathy and easily covered", above: "shrill" }
+        Tool { name: "oboe", family: .Woods, low: 58, high: 89, from: 62, to: 84, seats: 1, loud: 0.25, soft: 1.1, breath: 14.0, quick: 10.0, below: "honking and hard to play softly", above: "thin" }
+        Tool { name: "clarinet", family: .Woods, low: 50, high: 91, from: 52, to: 84, seats: 1, loud: 0.25, soft: 0.9, breath: 11.0, quick: 13.0, below: "dark and hollow", above: "shrill" }
+        Tool { name: "bassoon", family: .Woods, low: 34, high: 72, from: 36, to: 65, seats: 1, loud: 0.25, soft: 1.0, breath: 9.0, quick: 10.0, below: "reedy and gruff", above: "strained and plaintive" }
+        Tool { name: "piano", family: .Keys, low: 21, high: 108, from: 33, to: 96, seats: 1, loud: 0.6, soft: 0.9, breath: 0.0, quick: 15.0, below: "rumbling", above: "wooden" }
+        Tool { name: "harp", family: .Keys, low: 24, high: 103, from: 36, to: 91, seats: 1, loud: 0.15, soft: 0.6, breath: 0.0, quick: 12.0, below: "slow to clear", above: "short and dry" }
+        Tool { name: "marimba", family: .Keys, low: 45, high: 96, from: 48, to: 84, seats: 1, loud: 0.25, soft: 0.7, breath: 0.0, quick: 13.0, below: "round", above: "dry" }
+        Tool { name: "timpani", family: .Drums, low: 38, high: 57, from: 40, to: 55, seats: 1, loud: 1.0, soft: 0.8, breath: 0.0, quick: 12.0, below: "flabby", above: "tight" }
+        Tool { name: "bassdrum", family: .Drums, low: 36, high: 36, from: 36, to: 36, seats: 1, loud: 1.0, soft: 0.7, breath: 0.0, quick: 8.0, below: "", above: "" }
+        Tool { name: "snare", family: .Drums, low: 38, high: 38, from: 38, to: 38, seats: 1, loud: 0.8, soft: 0.8, breath: 0.0, quick: 16.0, below: "", above: "" }
+        Tool { name: "cymbals", family: .Drums, low: 49, high: 49, from: 49, to: 49, seats: 1, loud: 1.0, soft: 0.6, breath: 0.0, quick: 5.0, below: "", above: "" }
+        Tool { name: "tambourine", family: .Drums, low: 54, high: 54, from: 54, to: 54, seats: 1, loud: 0.4, soft: 0.6, breath: 0.0, quick: 12.0, below: "", above: "" }
+        Tool { name: "woodblock", family: .Drums, low: 76, high: 76, from: 76, to: 76, seats: 1, loud: 0.5, soft: 0.7, breath: 0.0, quick: 12.0, below: "", above: "" }
+    ]
+}
+/// Whether an instrument plays hits rather than notes.
+pub fn Tool.plain_drum(t: Tool) -> bool { t.low == t.high }
+/// Whether it can only play one note at a time.
+pub fn Tool.single(t: Tool) -> bool { t.family == .Brass || t.family == .Woods }
+
+/// Finds an instrument by the name people use, one or many of them.
+pub fn find_tool(all: Vec<Tool>, word: str) -> Option<u64> {
+    let w = word.clone()
+    if w == "contrabass" || w == "basses" || w == "doublebass" { w = "bass" }
+    if w == "celli" { w = "cello" }
+    if w == "kettles" || w == "kettledrums" || w == "timps" { w = "timpani" }
+    if w == "cymbal" { w = "cymbals" }
+    for i in 0..all.len() { if all[i].name == w || "${all[i].name}s" == w { return .Some(i) } }
+    .None
+}
+
+/// How a note is made. `Shaken` is a bowed tremolo or a drum roll.
+@derive(Copy, Eq) pub enum Style { Long, Short, Pluck, Hit, Shaken, Felt }
+pub fn read_style(w: str) -> Option<Style> {
+    if w == "long" || w == "arco" || w == "legato" { return .Some(.Long) }
+    if w == "short" || w == "spicc" || w == "spiccato" || w == "staccato" { return .Some(.Short) }
+    if w == "pluck" || w == "pizz" || w == "pizzicato" { return .Some(.Pluck) }
+    if w == "hit" { return .Some(.Hit) }
+    if w == "roll" || w == "trem" || w == "tremolo" { return .Some(.Shaken) }
+    if w == "felt" { return .Some(.Felt) }
+    .None
+}
+/// The word a note file uses for a style.
+pub fn Style.word(s: Style) -> str { match s { .Long => "long", .Short => "short", .Pluck => "pluck", .Hit => "hit", .Shaken => "roll", .Felt => "felt" } }
+
+/// What a part is for. The critic judges a tune and a bass line by different rules.
+@derive(Copy, Eq) pub enum Role { Tune, Counter, Inner, Bass, Engine, Pad, Colour, Drum }
+pub fn read_role(w: str) -> Option<Role> {
+    if w == "tune" || w == "melody" { .Some(.Tune) } else if w == "counter" { .Some(.Counter) } else if w == "inner" { .Some(.Inner) } else if w == "bass" { .Some(.Bass) }
+    else if w == "engine" { .Some(.Engine) } else if w == "pad" { .Some(.Pad) } else if w == "colour" || w == "color" { .Some(.Colour) } else if w == "drum" || w == "drums" { .Some(.Drum) } else { .None }
+}
+/// The word a score uses for a job.
+pub fn Role.word(r: Role) -> str { match r { .Tune => "tune", .Counter => "counter", .Inner => "inner", .Bass => "bass", .Engine => "engine", .Pad => "pad", .Colour => "colour", .Drum => "drum" } }

@@ -1,0 +1,49 @@
+// An original piece for the desk. One cell, call, is the whole tune: a reach, then a note that leans on the next.
+title  "Lantern"
+key    D minor
+metre  3/4
+tempo  72
+hall   HALL
+feel   tender
+style  lyrical
+target tears
+seed   11
+cue    20.1 turn "Lit"
+
+cell call = 5,e 1e 2q.~ 3e
+
+part tune   = violin 12 octave 4 as tune
+part oboe   = oboe octave 5 as tune
+part low    = cello 8 octave 3 as bass
+part inner  = viola 8 octave 4 as pad
+part horns  = horn 4 octave 3 as pad
+part harp   = harp octave 3 as engine
+
+section dusk bars 8 phrases 4+4 "a small light, far off"
+  lead oboe
+  chords | Dm | Bb | Gm | A7sus4 . A7 | Dm/F | Gm | Em7b5 . A7 | Dm |
+  oboe:  | p (call) | < (6h 5q) | mp > (5q~ 4e 3e 4q) | p (3q~ 2h) , | rq. < (call+2.dim) | mp (6h 5q) | > (4q 3e~ 2e #7,q) | p 1h rq |
+  inner: | pp &1+&2h. | &1+&2h. | &1+&2h. | &1+&2h &1+&2q | &1+&2h. | &1+&2h. | &1+&2h &1+&2q | &1+&2h. |
+  low:   R*4 | pizz p @bh rq | @bh rq | @bh @bq | arco pp < @bh. |
+
+section lit at 20.1 bars 10 phrases 4+6 "somebody opens the door"
+  key  F major
+  lead tune
+  peak 6:1
+  chords | F | C/E | Dm . Dm/C | Bb | F/A | Gm7 | Dm/A | Gm/Bb . A7 | Dm | Dm/F |
+  tune:  | mp (call) | < (5h 4q) | (3q 5q~ 6q) | mf (6q. 5e 4q) , | < (call') | ff (5'q~ 4'h) | p < (3'q. 2'e 1'q) | f (2'q 1'~ 7) | mp > (1'h 6q) | p 6h rq |
+  inner: | p < &1+&2h. | &1+&2h. | mp &1+&2h &1+&2q | &1+&2h. | < &1+&2h. | f &1+&2h. | p < &1+&2h. | mf &1+&2h &1+&2q | > &1+&2h. | pp &1+&2h rq |
+  horns: R*4 | pp < &1+&2h. | f &1+&2h. | p &1+&2h. , | mp &1+&2h &1+&2q | > &1+&2h. | pp &1+&2h rq |
+  harp:  | p [e: @1> @5 @1' . @1' @5] | %*8 | [e: @1> @5 @1' _] rq |
+  low:   | p < @bh. | @bh. | mp @bh @bq | @bh. | < @bh. | f @bh. | p < @bh. | mf @bh @bq | > @bh. | pp @bh. |
+
+section home bars 6 phrases 4+2 "the same three words, and this time an answer"
+  lead oboe tune
+  rit 4:1 6:3 0.65
+  chords | Dm/F | Bb | Em7b5 | A7sus4 . A7 | D | D |
+  oboe:  | p (call.aug) | (4q 2q 1q) | (1h #7,q) | > 1h. | pp R |
+  tune:  R*4 | pp < (call.to(#3)) | p > _h pp _q |
+  inner: | pp &1+&2h. | &1+&2h. | &1+&2h. | &1+&2h &1+&2q | &1+&2h. | &1+&2h. |
+  harp: rest
+  horns: rest
+  low:   | pp _h. | @bh. | @bh. | @bh @bq | @1h. | _h. |

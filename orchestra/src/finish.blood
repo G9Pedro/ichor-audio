@@ -1,0 +1,132 @@
+/// The last pair of hands. An orchestra is not made loud by bending its waves: that adds notes nobody played, and a
+/// limiter that lets go quickly makes everything else swell after each drum. So nothing in here bends a wave. Peaks are
+/// leaned on slowly, both ways in time, and what is still too tall is met by a gain that moves slower than a bass note.
+namespace orchestra
+
+/// What the finishing did to the music, so that nobody has to guess.
+pub struct Toll {
+    /// Decibels taken off at the worst moment, and on average while anything sounds.
+    pub worst: f32, pub usual: f32, pub at: f32
+    /// How far the gain swings within a fifth of a second, 95 times in 100 less than this: pumping, in decibels.
+    pub pump: f32
+    /// What was added that nobody played, in decibels under the music, at the worst half second.
+    pub dirt: f32, pub dirt_at: f32
+}
+
+/// The gain that would turn `raw` into `done`, sixty times a second, and what no gain explains.
+pub fn toll(raw: [f32], done: [f32]) -> Toll {
+    let hop: u64 = 480
+    let n = raw.len / 2 / hop
+    let gains: Vec<f32> = []
+    let (loud, top): (Vec<f32>, f32) = ([], 0.0)
+    for k in 0..n {
+        let (xy, xx): (f32, f32) = (0.0, 0.0)
+        for i in (k * hop * 2)..((k + 1) * hop * 2) { xy += raw[i] * done[i]; xx += raw[i] * raw[i] }
+        gains.push(if xx > 0.0000001 { db(std.num.max(xy / xx, 0.0000001)) * 2.0 } else { -999.0 })
+        loud.push(xx); top = std.num.max(top, xx)
+    }
+    // the gain of the quietest moments that still sound is the gain nobody touched
+    let known: Vec<f32> = []
+    for k in 0..n { if loud[k] > top * 0.0001 { known.push(gains[k]) } }
+    if known.len() < 8 { return Toll { worst: 0.0, usual: 0.0, at: 0.0, pump: 0.0, dirt: -99.0, dirt_at: 0.0 } }
+    known.sort_by(|a, b| if a < b { std.Ordering.Less } else if a > b { std.Ordering.Greater } else { std.Ordering.Equal })
+    let free = known[known.len() * 97 / 100]
+    let out = Toll { worst: 0.0, usual: 0.0, at: 0.0, pump: 0.0, dirt: -99.0, dirt_at: 0.0 }
+    let swings: Vec<f32> = []
+    let count: f32 = 0.0
+    for k in 0..n {
+        if loud[k] <= top * 0.0001 { continue }
+        let off = free - gains[k]
+        if off > out.worst { out.worst = off; out.at = k.to_f32() * 0.01 }
+        out.usual += std.num.max(off, 0.0); count += 1.0
+        let (lo, hi) = (gains[k], gains[k])
+        for d in 1..20u64 { if k + d < n && loud[k + d] > top * 0.0001 { lo = std.num.min(lo, gains[k + d]); hi = std.num.max(hi, gains[k + d]) } }
+        swings.push(hi - lo)
+    }
+    out.usual /= std.num.max(count, 1.0)
+    swings.sort_by(|a, b| if a < b { std.Ordering.Less } else if a > b { std.Ordering.Greater } else { std.Ordering.Equal })
+    out.pump = swings[swings.len() * 95 / 100]
+    for h in 0..(n / 50) {
+        let (left, all): (f32, f32) = (0.0, 0.0)
+        for k in (h * 50)..(h * 50 + 50) {
+            if loud[k] <= top * 0.0001 { continue }
+            for i in (k * hop)..((k + 1) * hop) {
+                // the gain slides from one hop's middle to the next
+                let x = (i - k * hop).to_f32() / hop.to_f32() - 0.5
+                let j = if x < 0.0 { if k > 0 { k - 1 } else { k } } else if k + 1 < n { k + 1 } else { k }
+                let g = std.f32.exp(0.11512925 * mix(gains[k], if gains[j] > -900.0 { gains[j] } else { gains[k] }, std.f32.abs(x)))
+                for c in 0..2u64 { let d = done[i * 2 + c] - raw[i * 2 + c] * g; left += d * d; all += done[i * 2 + c] * done[i * 2 + c] }
+            }
+        }
+        if all > 0.01 { let r = db(left / all + 0.0000000001); if r > out.dirt { out.dirt = r; out.dirt_at = h.to_f32() * 0.5 } }
+    }
+    out
+}
+
+/// The tallest a sample may stand, a little under full so that nothing between the samples pokes out.
+const ROOF: f32 = 0.84
+/// The most a peak may be leaned on, in decibels. Past this a drum starts to push the orchestra around.
+const LEAN: f32 = 3.0
+
+/// Turns the music up to `loudness`, or as near as it gets without leaning on any peak by more than `LEAN`. The gain
+/// sees `reach` seconds both ways and moves on a slow curve, so it has no edge to hear and nothing to let go of.
+fn settle(mut x: Vec<f32>, loudness: f32, reach: f32) {
+    let hop: u64 = 48
+    let n = (x.len() / 2 + hop - 1) / hop
+    let tall: Vec<f32> = []
+    let top: f32 = 0.000001
+    for k in 0..n {
+        let m: f32 = 0.0
+        for i in (k * hop * 2)..std.num.min((k + 1) * hop * 2, x.len()) { m = std.num.max(m, std.f32.abs(x[i])) }
+        tall.push(m); top = std.num.max(top, m)
+    }
+    let w = (reach * 1000.0).to_u64()
+    let bell: Vec<f32> = []
+    let area: f32 = 0.0
+    for d in 0..(2 * w + 1) { let b = 0.5 + 0.5 * std.f32.cos(PI * (d.to_f32() - w.to_f32()) / (w.to_f32() + 1.0)); bell.push(b); area += b }
+    let now = audio.measure_lufs(x.view_of(), 48000u32).integrated_lufs
+    let most = ROOF * std.f32.exp(LEAN * 0.11512925) / top
+    let drive = std.f32.exp((loudness - now) * 0.11512925)
+    // leaning on peaks costs a little loudness; two looks are enough to find it again
+    let gain: Vec<f32> = []
+    for look in 0..3u64 {
+        drive = std.num.min(drive, most)
+        // every moment takes the lowest gain anyone within reach needs, and the bell rounds the corners of that
+        let need: Vec<f32> = []
+        for k in 0..n { need.push(std.num.min(1.0, ROOF / std.num.max(tall[k] * drive, 0.000001))) }
+        let low: Vec<f32> = []
+        for k in 0..n { let m: f32 = 1.0; for j in (if k > w { k - w } else { 0 })..std.num.min(k + w + 1, n) { m = std.num.min(m, need[j]) }; low.push(m) }
+        gain = []
+        for k in 0..n { let s: f32 = 0.0; for d in 0..(2 * w + 1) { let j = if k + d < w { 0 } else { std.num.min(k + d - w, n - 1) }; s += low[j] * bell[d] }; gain.push(s / area) }
+        if look == 2 { break }
+        let y: Vec<f32> = Vec.with_capacity(x.len())
+        for i in 0..x.len() { y.push(x[i] * drive * gain[i / 2 / hop]) }
+        let off = loudness - audio.measure_lufs(y.view_of(), 48000u32).integrated_lufs
+        if std.f32.abs(off) < 0.1 { break }
+        drive *= std.f32.exp(off * 0.11512925)
+    }
+    for i in 0..(x.len() / 2) {
+        let u = i.to_f32() / hop.to_f32() - 0.5
+        let k = if u <= 0.0 { 0 } else { u.to_u64() }
+        let g = mix(gain[k], gain[std.num.min(k + 1, n - 1)], std.num.clamp(u - k.to_f32(), 0.0, 1.0)) * drive
+        x[i * 2] *= g; x[i * 2 + 1] *= g
+    }
+}
+
+pub fn Hall.print(h: Hall, loudness: f32, shine: f32) -> (audio.Buffer, Toll) {
+    let n = h.out.a.len()
+    let out = audio.Buffer.silent(48000, n)
+    let (a, b, a2, b2) = (filter(36.0, 0.54), filter(36.0, 0.54), filter(36.0, 1.31), filter(36.0, 1.31))
+    let (ha, hb) = (filter(4200.0, 0.5), filter(4200.0, 0.5))
+    for i in 0..n {
+        a.feed(h.out.a[i]); b.feed(h.out.b[i]); a2.feed(a.high); b2.feed(b.high)
+        ha.feed(a2.high); hb.feed(b2.high)
+        let g = std.num.min(1.0, std.num.min(i.to_f32() / 96.0, (n - 1 - i).to_f32() / 24000.0))
+        out.samples[i * 2] = (a2.high + shine * ha.high) * g
+        out.samples[i * 2 + 1] = (b2.high + shine * hb.high) * g
+    }
+    let raw = out.samples.clone()
+    settle(mut out.samples, loudness, 0.09)
+    let t = toll(raw.view_of(), out.samples.view_of())
+    (out, t)
+}

@@ -1,0 +1,522 @@
+/// Instruments you breathe into.
+///
+/// Breath leans on a pair of lips, or on a sliver of cane. They open, air rushes in, the air already in the tube
+/// pushes back, and the two of them settle on a note together. Nobody tells them the note: the player picks a
+/// length of tube and a tension, listens, and corrects. That is all that is in here.
+///
+/// The lips are a weight on a spring (Elliott and Bowsher 1982; the figures are those of Velut, Vergez and
+/// Gilbert 2017). The tube is its own resonances. On the way to the bell the crest of each wave travels faster
+/// than the trough and overtakes it, which is what makes brass brassy (Hirschberg 1996).
+namespace orchestra
+
+/// How much of the note is already in the lips when the tongue lets go. Players buzz it before they blow.
+const KICK: f32 = 0.50
+/// How much harder than the note needs they blow until it has spoken.
+const BITE: f32 = 0.55
+const FAST: f32 = 96000.0
+const AIR: f32 = 1.2
+
+/// How a wind instrument is built.
+@derive(Copy)
+pub struct Pipe {
+    /// Lips swing outward with the breath; a reed is blown shut by it.
+    pub lips: bool
+    /// The lowest note of the shortest tube, in hertz. Longer tubes go a tritone below it.
+    pub pedal: f32
+    /// Every resonance, or only the odd ones.
+    pub odd: bool
+    /// How tall the resonances stand (Pa s/m3), how narrow they are, and where the bell lets the sound out instead.
+    /// The cup and backbore lift the ones around `cup` hertz.
+    pub peak: f32, pub narrow: f32, pub cut: f32, pub cup: f32
+    /// The gap at rest (m, at 200 Hz for lips), its width (m), its weight (m2/kg), how it is damped.
+    pub gap: f32, pub width: f32, pub light: f32, pub calm: f32
+    /// Where the lip sits below the note it plays, as a share of it; or the reed's own pitch in hertz.
+    pub sit: f32
+    /// Which partial to reach for beyond the usual one: 0 is the shortest tube that has the note, 1 the next longer.
+    pub longer: f32
+    /// How far apart the lips are held, against the usual.
+    pub apart: f32
+    /// The most breath a player has for it (Pa).
+    pub loud: f32
+    /// How far the crest overtakes on its way out (s/Pa).
+    pub steep: f32
+    /// Rush of air, tremble (semitones), its speed (Hz), and how long the breath takes to arrive (s).
+    pub rush: f32, pub deep: f32, pub rate: f32, pub tongue: f32
+    /// How hard the air beats at the lips when the player gives everything (Pa), and what the bell makes of it.
+    pub gain: f32, pub bell: f32
+    /// Where the bell stops holding the low part in (Hz), and how steady the player is: 0 a machine, 1 a nervous student.
+    pub flare: f32, pub nerve: f32
+    /// A flute has neither lips nor reed: a sheet of air flips in and out over an edge.
+    pub jet: bool
+    /// Above this note (Hz) a hole opens and the tube is made to sing its next resonance instead. 0 for brass.
+    pub flip: f32
+    /// How many decibels lie between softest and loudest inside the tube, and how many more outside it.
+    pub span: f32, pub hush: f32
+    /// How much of a sharp edge gets past each quarter of the tube: 1 is glass, less is brass with air dragging along it.
+    pub wall: f32 = 0.80
+}
+
+pub const HORN: Pipe = Pipe { lips: true, pedal: 58.27, odd: false, peak: 70000000.0, narrow: 32.0, cut: 900.0, cup: 480.0, gap: 0.00037, width: 0.010, light: 0.11, calm: 7.0, sit: 0.85, longer: 0.0, apart: 1.0, loud: 7000.0, steep: 0.000000150, rush: 0.004, deep: 0.03, rate: 4.8, tongue: 0.005, gain: 2600.0, bell: 420.0, flare: 260.0, nerve: 0.4, jet: false, flip: 0.0, span: 21.0, hush: 13.0, wall: 0.65 }
+pub const TRUMPET: Pipe = Pipe { lips: true, pedal: 116.54, odd: false, peak: 100000000.0, narrow: 34.0, cut: 1300.0, cup: 850.0, gap: 0.00034, width: 0.009, light: 0.13, calm: 7.0, sit: 0.85, longer: 0.0, apart: 1.0, loud: 10000.0, steep: 0.000000125, rush: 0.004, deep: 0.06, rate: 5.2, tongue: 0.005, gain: 4200.0, bell: 560.0, flare: 450.0, nerve: 0.4, jet: false, flip: 0.0, span: 21.0, hush: 13.0, wall: 0.65 }
+pub const TROMBONE: Pipe = Pipe { lips: true, pedal: 58.27, odd: false, peak: 55000000.0, narrow: 32.0, cut: 800.0, cup: 480.0, gap: 0.00037, width: 0.012, light: 0.11, calm: 7.0, sit: 0.85, longer: 0.0, apart: 1.0, loud: 7000.0, steep: 0.000000150, rush: 0.004, deep: 0.03, rate: 4.8, tongue: 0.005, gain: 2600.0, bell: 480.0, flare: 260.0, nerve: 0.4, jet: false, flip: 0.0, span: 21.0, hush: 13.0, wall: 0.65 }
+pub const TUBA: Pipe = Pipe { lips: true, pedal: 29.14, odd: false, peak: 45000000.0, narrow: 44.0, cut: 450.0, cup: 140.0, gap: 0.00037, width: 0.016, light: 0.10, calm: 6.0, sit: 0.85, longer: 0.0, apart: 1.0, loud: 5000.0, steep: 0.000000075, rush: 0.004, deep: 0.02, rate: 4.4, tongue: 0.005, gain: 1800.0, bell: 260.0, flare: 130.0, nerve: 0.4, jet: false, flip: 0.0, span: 21.0, hush: 13.0, wall: 0.65 }
+
+/// A cylinder and one reed: only the odd resonances, until the register hole turns them into something else.
+pub const CLARINET: Pipe = Pipe { lips: false, pedal: 146.0, odd: true, peak: 45000000.0, narrow: 24.0, cut: 1500.0, cup: 500.0, gap: 0.0004, width: 0.012, light: 8.5, calm: 1.1, sit: 1900.0, longer: 0.0, apart: 1.0, loud: 6000.0, steep: 0.0, rush: 0.070, deep: 0.01, rate: 4.5, tongue: 0.028, gain: 2000.0, bell: 420.0, flare: 180.0, nerve: 0.3, jet: false, flip: 427.0, span: 11.0, hush: 17.0 }
+/// A cone and two reeds.
+pub const OBOE: Pipe = Pipe { lips: false, pedal: 233.0, odd: false, peak: 70000000.0, narrow: 20.0, cut: 1500.0, cup: 900.0, gap: 0.00022, width: 0.009, light: 7.5, calm: 1.1, sit: 3000.0, longer: 0.0, apart: 1.0, loud: 9000.0, steep: 0.0, rush: 0.045, deep: 0.13, rate: 5.4, tongue: 0.018, gain: 3000.0, bell: 420.0, flare: 300.0, nerve: 0.3, jet: false, flip: 540.0, span: 9.0, hush: 15.0 }
+pub const BASSOON: Pipe = Pipe { lips: false, pedal: 58.0, odd: false, peak: 60000000.0, narrow: 28.0, cut: 480.0, cup: 350.0, gap: 0.0004, width: 0.012, light: 6.0, calm: 1.1, sit: 1500.0, longer: 0.0, apart: 1.0, loud: 7000.0, steep: 0.0, rush: 0.045, deep: 0.03, rate: 4.9, tongue: 0.010, gain: 2800.0, bell: 420.0, flare: 120.0, nerve: 0.3, jet: false, flip: 180.0, span: 11.0, hush: 17.0 }
+/// A tube open at both ends and a breath aimed at the far edge of a hole.
+pub const FLUTE: Pipe = Pipe { lips: false, pedal: 262.0, odd: false, peak: 1.0, narrow: 34.0, cut: 1900.0, cup: 700.0, gap: 0.42, width: 1.0, light: 2.2, calm: 1.0, sit: 1.0, longer: 0.0, apart: 1.0, loud: 2600.0, steep: 0.0, rush: 0.30, deep: 0.11, rate: 5.1, tongue: 0.022, gain: 700.0, bell: 420.0, flare: 200.0, nerve: 0.4, jet: true, flip: 600.0, span: 16.0, hush: 12.0 }
+
+const MODES: u64 = 16
+
+/// The state of one player's breath, lips and tube.
+struct Blown {
+    p: Pipe
+    re: Vec<f32>, im: Vec<f32>                 // the air in the tube, one resonance each
+    cs: Vec<f32>, sn: Vec<f32>, drive: Vec<f32>  // how each resonance turns, and how hard it is pushed
+    y: f32, v: f32                             // the lips
+    f: f32, n: f32                             // the note, and which resonance it sits on
+    lip: f32, rest: f32, light: f32
+    press: f32
+    line: Vec<f32>, head: u64
+    s1: f32, s2: f32, s3: f32, s4: f32
+    bell: Filter, bell2: Filter
+    air: f32
+    reach: [f32; 4]
+}
+
+fn Blown.new(p: Pipe) -> Blown {
+    Blown { p, re: Vec.filled(MODES, 0.0), im: Vec.filled(MODES, 0.0), cs: Vec.filled(MODES, 0.0), sn: Vec.filled(MODES, 0.0), drive: Vec.filled(MODES, 0.0), y: 0.0, v: 0.0, f: 0.0, n: 1.0, lip: 0.0, rest: 0.0, light: p.light, press: 0.0, line: Vec.filled(4096, 0.0), head: 0, s1: 0.0, s2: 0.0, s3: 0.0, s4: 0.0, bell: filter(p.cut * 0.5, 0.6), bell2: filter(p.flare, 0.6), air: 0.0, reach: [24.0; 4] }
+}
+
+/// Which partial of which tube a player would reach for: the shortest tube that has the note.
+fn Pipe.partial(p: Pipe, f: f32) -> f32 { std.num.max(std.f32.ceil(f / p.pedal - 0.02), 1.0) + p.longer }
+
+/// Fingers and lips move to a note. `k` is the player's own correction, near 1.
+fn Blown.finger(mut b: Blown, f: f32, k: f32, wide: f32) {
+    let p = b.p
+    if p.lips { b.n = p.partial(f) } else { b.n = 1.0 }
+    b.f = f
+    let ground = f * k / b.n
+    for j in 0..MODES {
+        let m = j.to_f32() + 1.0
+        // with the hole open the lowest resonance is spoilt and the next one up is the note
+        let over_ = p.flip > 0.0 && f > p.flip
+        let order = if p.odd { (2.0 * m - 1.0) / (if over_ { 3.0 } else { 1.0 }) } else if over_ { 0.5 * m } else { m }
+        // the lowest resonance of a brass tube is flat of the row, and everybody ignores it
+        let fj = ground * order * (if p.lips && j == 0 && b.n > 1.0 { 0.70 } else { 1.0 })
+        let q = p.narrow * std.f32.sqrt(fj / 200.0) / (1.0 + (fj / p.cut) * (fj / p.cut) * 0.9)
+        let w = TAU * fj
+        let far = (fj - p.cup) / (p.cup * 0.8)
+        // the cup lifts a brass tube's middle; a wooden tube with holes just loses strength upward
+        let tall = p.peak * (if p.lips { 0.55 + 0.45 / (1.0 + far * far) } else { std.f32.exp(-0.45 * std.f32.ln(std.num.max(fj / f, 1.0))) }) / (1.0 + (fj / p.cut) * (fj / p.cut) * 0.8) * (if over_ && j == 0 { 0.10 } else { 1.0 })
+        let fade = std.f32.exp(-w / (2.0 * std.num.max(q, 1.0)) / FAST)
+        b.cs[j] = std.f32.cos(w / FAST) * fade
+        b.sn[j] = std.f32.sin(w / FAST) * fade
+        b.drive[j] = if fj > 9000.0 { 0.0 } else { tall * w / (2.0 * std.num.max(q, 1.0)) / FAST }
+    }
+    b.lip = if p.lips { TAU * f * k * p.sit } else { TAU * p.sit }
+    // the higher the note, the less of the lip is let swing
+    b.light = p.light * (if p.lips { f / (p.cup * 0.5) } else { 1.0 })
+    if p.jet { b.light = FAST / (2.0 * f * k) }
+    b.rest = wide * p.apart * (if p.lips { p.gap * 200.0 / std.num.max(f, 60.0) } else { p.gap })
+}
+
+/// One moment. `breath` is the pressure in the mouth, `hiss` a pinch of chance. Gives back what leaves the bell.
+@inline
+fn Blown.step(mut b: Blown, breath: f32, hiss: f32) -> f32 {
+    let p = b.p
+    let sum: f32 = 0.0
+    for j in 0..MODES { sum += b.re[j] }
+    let press = 2.0 * sum
+    if p.jet { return b.edge(breath, hiss, press) }
+    let over = breath - press
+    // the lips, or the reed
+    let pull = if p.lips { over * b.light } else { 0.0 - over * b.light }
+    let dt: f32 = 1.0 / FAST
+    b.v += (pull - b.lip * b.lip * (b.y - b.rest) - b.lip / p.calm * b.v) * dt
+    b.y += b.v * dt
+    // they can touch, and then they are soft
+    let open = if b.y > 0.0 { b.y } else { if b.v < 0.0 { b.v *= 0.90 }; 0.0f32 }
+    b.air += (hiss - b.air) * 0.35
+    let speed = std.f32.sqrt(2.0 * std.f32.abs(over) / AIR)
+    let u = p.width * open * (if over >= 0.0 { speed } else { 0.0 - speed }) * (1.0 + p.rush * b.air)
+    for j in 0..MODES {
+        let (x, z) = (b.re[j], b.im[j])
+        b.re[j] = x * b.cs[j] - z * b.sn[j] + b.drive[j] * u
+        b.im[j] = x * b.sn[j] + z * b.cs[j]
+    }
+    b.press = press
+    // down the tube in four stretches; in each the crest gains a little, and the walls round it off a little
+    let x: f32 = press
+    if p.steep > 0.0 {
+        b.head = (b.head + 1) % 1024
+        for part in 0..4u64 {
+            let at = part * 1024
+            b.line[at + b.head] = x
+            // a crest can catch the trough in front of it but never climb over: past upright, the edge is spent as heat
+            let back = std.num.clamp(24.0 - x * p.steep * 0.25 * FAST, b.reach[part] - 0.92, b.reach[part] + 0.92)
+            b.reach[part] = back
+            let whole = back.to_u64()
+            let t = back - whole.to_f32()
+            let i = b.head + 1024 - whole
+            let y = b.line[at + i % 1024] * (1.0 - t) + b.line[at + (i + 1023) % 1024] * t
+            if part == 0 { b.s1 += (y - b.s1) * p.wall; x = b.s1 } else if part == 1 { b.s2 += (y - b.s2) * p.wall; x = b.s2 } else if part == 2 { b.s3 += (y - b.s3) * p.wall; x = b.s3 } else { b.s4 += (y - b.s4) * p.wall; x = b.s4 }
+        }
+    }
+    // the bell keeps the low part in and lets the high part go
+    b.bell.feed(x)
+    b.bell2.feed(b.bell.high + 0.5 * b.bell.band)
+    b.bell2.high + 0.5 * b.bell2.band
+}
+
+/// A sheet of air across an edge. The sound in the tube pushes it aside at the lips, the push rides along the sheet, and
+/// half a wave later it lands inside or outside the edge and pushes back (Fletcher; Verge and Hirschberg 1997).
+@inline
+fn Blown.edge(mut b: Blown, breath: f32, hiss: f32, press: f32) -> f32 {
+    let p = b.p
+    b.head = (b.head + 1) % 2048
+    b.line[b.head] = press
+    let whole = b.light.to_u64()
+    let t = b.light - whole.to_f32()
+    let was = b.line[(b.head + 2048 - whole) % 2048] * (1.0 - t) + b.line[(b.head + 2047 - whole) % 2048] * t
+    b.air += (hiss - b.air) * 0.25
+    // the sheet is never aimed quite at the edge, which is where the even partials come from
+    let aside = p.gap - was / (breath * p.width + 1.0) * 3.6 + p.rush * b.air
+    let u = breath * (std.f32.tanh(aside * 1.6) - std.f32.tanh(p.gap * 1.6)) * p.apart
+    for j in 0..MODES {
+        let (x, z) = (b.re[j], b.im[j])
+        b.re[j] = x * b.cs[j] - z * b.sn[j] + b.drive[j] * u * 0.5
+        b.im[j] = x * b.sn[j] + z * b.cs[j]
+    }
+    b.press = press
+    b.bell.feed(press + 0.05 * p.rush * breath * b.air)
+    b.bell2.feed(b.bell.high + 0.5 * b.bell.band)
+    b.bell2.high + 0.5 * b.bell2.band
+}
+
+/// The lips and the air just behind them already moving together, a little: a sine of `size` Pa (rms) on the note itself,
+/// with the lips where that sine would have them.
+fn Blown.buzz(mut b: Blown, size: f32) {
+    let j = std.num.min(b.n.to_u64(), MODES) - 1
+    let a = size * 1.4142
+    if b.re[j] * b.re[j] + b.im[j] * b.im[j] > 0.25 * a * a { return }
+    let w = TAU * b.f
+    b.re[j] = 0.5 * a; b.im[j] = 0.0
+    b.y = b.rest + b.light * a / std.num.max(w * w - b.lip * b.lip, 0.1 * w * w)
+    b.v = 0.0
+}
+
+/// Plays one note to nobody, and says what came out: the pitch it settled on (hertz), how loud, and how far from a plain
+/// sine (1 is a sine, 2 is already full of edge).
+fn Pipe.hum(p: Pipe, f: f32, k: f32, wide: f32, breath: f32, long: f32, size: f32) -> (f32, f32, f32) {
+    let b = Blown.new(p)
+    b.finger(f, k, wide)
+    b.y = b.rest
+    if p.lips { b.buzz(size) }
+    let c = Luck { s: 77u32 }
+    let n = (long * FAST).to_u64()
+    let half = n * 3 / 5
+    let (last, first, turns): (f32, f32, f32) = (-1.0, -1.0, 0.0)
+    let (was, sum, mean, top): (f32, f32, f32, f32) = (0.0, 0.0, 0.0, 0.0)
+    for i in 0..n {
+        let ramp = std.num.min(i.to_f32() / (p.tongue * FAST), 1.0)
+        let _ = b.step(breath * ramp, c.next())
+        mean += (b.press - mean) * 0.0004
+        let now = b.press - mean
+        if i > half {
+            sum += now * now
+            top += (now - was) * (now - was)
+            if was < 0.0 && now >= 0.0 && std.f32.abs(now - was) > 0.0 {
+                let t = i.to_f32() - now / (now - was)
+                if first < 0.0 { first = t; last = t } else if t - last > FAST / f * 0.55 { last = t; turns += 1.0 }
+            }
+        }
+        was = now
+    }
+    (if turns > 0.0 { turns * FAST / (last - first) } else { 0.0 }, std.f32.sqrt(sum / (n - half).to_f32()), std.f32.sqrt(top / std.num.max(sum, 0.000001)) * FAST / (TAU * f))
+}
+
+// ------------------------------------------------------------------------------------------ the player
+
+/// How many weights of breath a player practises on every note.
+const STEPS: u64 = 8
+
+/// What a player remembers about one note: how to set the lips, and at each loudness how hard to blow and how far
+/// to bend it true. `ease` is how well it went, 1 at best.
+struct Habit { midi: f32, sit: f32, light: f32, calm: f32, longer: f32, apart: f32, ease: f32, breath: Vec<f32>, bend: Vec<f32>, size: Vec<f32> }
+
+/// How much a player minds an edge on a soft note.
+const EDGE: f32 = 0.5
+
+/// Softly, the lips lie nearly shut. A reed is only pinched a little.
+fn Pipe.aperture(p: Pipe, v: f32) -> f32 { if p.lips { 0.06 + 0.16 * v * v + 0.10 * v } else { 0.60 + 0.40 * v } }
+
+/// Practises one note with one set of the lips, until every loudness comes out at the size it was meant to and in tune.
+/// With `quick`, only three weights, roughly.
+fn Pipe.study(p: Pipe, midi: f32, quick: bool) -> Habit {
+    let f = hz(midi)
+    let (breath, bend, sizes): (Vec<f32>, Vec<f32>, Vec<f32>) = (Vec.filled(STEPS, 0.0), Vec.filled(STEPS, 1.0), Vec.filled(STEPS, 0.0))
+    let k: f32 = 0.985
+    let (well, ceiling): (f32, f32) = (0.0, p.gain)
+    for back in 0..STEPS {
+        // the loudest first: it says how loud this note can be at all
+        let i = STEPS - 1 - back
+        if quick && i != 7 && i != 4 && i != 1 { continue }
+        let v = i.to_f32() / (STEPS - 1).to_f32()
+        // softly it takes longer to be all there
+        let long: f32 = (if f < 90.0 { 0.26 } else { 0.15 }) * (1.0 + 0.6 * (1.0 - v))
+        let goal = ceiling * std.f32.exp(0.11512925 * p.span * (v - 1.0))
+        let (best, kk, miss, off_, size_, edge_): (f32, f32, f32, f32, f32, f32) = (std.f32.ln(p.loud), k, 1000.0, 9.0, 0.0, 9.0)
+        let step: f32 = 0.30
+        for pass in 0..(if quick { 2u32 } else { 4 }) {
+            let (from, until) = if pass == 0 { (std.f32.ln(160.0), std.f32.ln(p.loud)) } else { (best - step, std.num.min(best + step, std.f32.ln(p.loud) + 0.01)) }
+            step = if pass == 0 { 0.30 } else { step * 0.36 }
+            let x = from
+            while x <= until + 0.001 {
+                let (got, size, edge) = p.hum(f, k, p.aperture(v), std.f32.exp(x), long, goal * 0.15)
+                let off = if got > 0.0 { got / f } else { 9.0f32 }
+                if off > 0.945 && off < 1.058 && size > p.gain * 0.004 {
+                    let far = std.f32.abs(std.f32.ln(size / goal)) + 5.0 * std.f32.abs(std.f32.ln(off))
+                    if far < miss { miss = far; best = x; kk = std.num.clamp(k / off, 0.90, 1.06); off_ = off; size_ = size; edge_ = edge }
+                    if pass == 0 && size > goal * 1.6 { break }
+                }
+                x += step
+            }
+            k = kk
+        }
+        if back == 0 && size_ > 0.0 { ceiling = std.num.min(ceiling, size_) }
+        if size_ > 0.0 { well += std.num.clamp(1.0 - std.f32.abs(std.f32.ln(size_ / goal)) * 0.9 - std.num.max(std.f32.abs(off_ - 1.0) - 0.003, 0.0) * 40.0 - (if p.lips { EDGE } else { 0.0 }) * std.num.max(edge_ - 1.10 - 1.1 * v * v, 0.0), 0.0, 1.0) }
+        breath[i] = std.f32.exp(best); bend[i] = kk; sizes[i] = std.f32.ln(std.num.max(goal, 0.001))
+    }
+    // a note that can only be soft is worth less
+    Habit { midi, sit: p.sit, light: p.light, calm: p.calm, longer: p.longer, apart: p.apart, ease: well / (if quick { 3.0 } else { STEPS.to_f32() }) * (0.6 + 0.4 * std.num.min(ceiling / p.gain * 1.4, 1.0)), breath, bend, size: sizes }
+}
+
+/// Holds every loudness for a while and corrects what only shows once a note has settled.
+fn Pipe.settle(p: Pipe, h: Habit) -> Habit needs { std.tasks.Tasks } {
+    let q = p.with(h)
+    let f = hz(h.midi)
+    let steps: Vec<u64> = []
+    for i in 0..STEPS { steps.push(i) }
+    let long: f32 = if f < 90.0 { 0.9 } else { 0.6 }
+    let top = h.size[STEPS - 1]
+    let done = std.tasks.par_map_dynamic(steps.view_of(), 1, |i| {
+        let v = i.to_f32() / (STEPS - 1).to_f32()
+        let goal = top + 0.11512925 * p.span * (v - 1.0)
+        let (x, k): (f32, f32) = (std.f32.ln(h.breath[i]), h.bend[i])
+        let (bx, bk, bs, miss): (f32, f32, f32, f32) = (x, k, goal, 1000.0)
+        // the least breath known to speak too loud, and the most known to speak too soft or not at all
+        let (over, under): (f32, f32) = (std.f32.ln(p.loud) + 0.2, std.f32.ln(120.0))
+        for _ in 0..9u32 {
+            let (got, size, _edge) = q.hum(f, k, p.aperture(v), std.f32.exp(x), long, std.f32.exp(goal))
+            let off = if got > 0.0 { got / f } else { 9.0f32 }
+            let far = std.f32.ln(std.num.max(size, 0.001)) - goal
+            if off > 0.93 && off < 1.07 {
+                k = std.num.clamp(k / off, 0.90, 1.06)
+                // a note that dies is worse than one a little too loud
+                let m = (if far > 0.0 { far } else { -2.0 * far }) + 20.0 * std.f32.abs(std.f32.ln(off))
+                if m < miss { miss = m; bx = x; bk = k; bs = goal + far }
+            }
+            if far > 0.0 { over = std.num.min(over, x) } else { under = std.num.max(under, x) }
+            x = if off > 0.93 && off < 1.07 && std.f32.abs(far) < 0.35 { std.num.clamp(x - far * 0.6, under - 0.02, over + 0.02) } else { 0.5 * (over + under) }
+        }
+        (bx, bk, bs)
+    })
+    let out = h.clone()
+    for i in 0..STEPS { let (x, k, z) = done[i]; out.breath[i] = std.f32.exp(x); out.bend[i] = k; out.size[i] = z }
+    // louder is never less breath
+    out
+}
+
+/// Does the note still come when the player is not quite set for it: lips a touch off, blown too hard, begun from nothing?
+fn Pipe.sure(p: Pipe, h: Habit) -> f32 {
+    let f = hz(h.midi)
+    let (good, all): (f32, f32) = (0.0, 0.0)
+    for i in [2u64, 5, 7] {
+        let v = i.to_f32() / (STEPS - 1).to_f32()
+        for slip in [0.992f32, 1.008] { for harder in [1.0f32, 1.35] {
+            let q = p.with(h)
+            q.sit *= slip
+            let (got, _, _) = q.hum(f, h.bend[i], p.aperture(v), h.breath[i] * harder, 0.25, std.f32.exp(h.size[i]) * 0.1)
+            all += 1.0
+            if got > f * 0.965 && got < f * 1.035 { good += 1.0 }
+        } }
+    }
+    0.3 + 0.7 * good / all
+}
+
+/// Tries many ways of setting the lips and both lengths of tube, roughly; practises the likeliest properly.
+fn Pipe.practise(p: Pipe, midi: f32) -> Habit needs { std.tasks.Tasks } {
+    let ways: Vec<Pipe> = []
+    if p.jet { return p.settle(p.study(midi, false)) }
+    if !p.lips { for apart in [0.6f32, 0.8, 1.0, 1.3, 1.7] { for light in [0.45f32, 0.7, 1.0, 1.5] { let q = p; q.apart = apart; q.light = p.light * light; ways.push(q) } } }
+    let n = p.partial(hz(midi))
+    for longer in [0.0f32, 1.0] {
+        if !p.lips { break }
+        if longer > 0.5 && hz(midi) / (n + 1.0) < p.pedal * 0.70 { continue }
+        for calm in [7.0f32, 10.5] { for sit in [0.76f32, 0.81, 0.86] { for light in [0.06f32, 0.13, 0.27, 0.55, 1.1] { for apart in [0.5f32, 1.0, 2.2] {
+            let q = p
+            q.apart = apart
+            q.sit = sit; q.light = p.light * light; q.calm = calm; q.longer = longer
+            ways.push(q)
+        } } } }
+    }
+    let tries = std.tasks.par_map_dynamic(ways.view_of(), 1, |q| q.study(midi, true).ease)
+    let few: Vec<Pipe> = []
+    for _ in 0..8u32 {
+        let top: u64 = 0
+        for i in 0..tries.len() { if tries[i] > tries[top] { top = i } }
+        few.push(ways[top]); tries[top] = -1.0
+    }
+    let done = std.tasks.par_map_dynamic(few.view_of(), 1, |q| { let h = q.study(midi, false); h.ease *= q.sure(h); h })
+    let best: u64 = 0
+    for i in 0..done.len() { if done[i].ease > done[best].ease { best = i } }
+    p.settle(done[best].clone())
+}
+
+fn Pipe.with(p: Pipe, h: Habit) -> Pipe { let q = p; q.sit = h.sit; q.light = h.light; q.calm = h.calm; q.longer = h.longer; q.apart = h.apart; q }
+
+/// Everything a player knows, kept on disk so nobody has to practise twice. The first line says which instrument it was.
+fn Pipe.stamp(p: Pipe) -> str { "v17 ${p.pedal} ${p.odd} ${p.peak} ${p.narrow} ${p.cut} ${p.cup} ${p.gap} ${p.width} ${p.light} ${p.calm} ${p.sit} ${p.loud} ${p.gain} ${p.tongue}" }
+fn num(s: str) -> f32 { (std.num.parse_f64(s) ?? 0.0).to_f32() }
+
+fn Pipe.recall(p: Pipe, who: str, notes: Vec<f32>) -> Vec<Habit> needs { std.sys.Fs, std.sys.Env, std.tasks.Tasks } {
+    let path = "${std.os.env("ICHOR") ?? "."}/habits/${who}.txt"
+    let known: Vec<Habit> = []
+    let text = std.sys.Fs.read_text(path) catch { _ => "" }
+    let lines = text.lines()
+    if lines.len() > 0 && lines[0] == p.stamp() {
+        for l in lines {
+            let w = l.split(" ")
+            if w.len() != 7 + STEPS * 3 || w[0] == "v17" { continue }
+            let (breath, bend, size): (Vec<f32>, Vec<f32>, Vec<f32>) = ([], [], [])
+            for i in 0..STEPS { size.push(num(w[7 + STEPS * 2 + i])); breath.push(num(w[7 + i])); bend.push(num(w[7 + STEPS + i])) }
+            known.push(Habit { midi: num(w[0]), sit: num(w[1]), light: num(w[2]), calm: num(w[3]), longer: num(w[4]), apart: num(w[5]), ease: num(w[6]), breath, bend, size })
+        }
+    }
+    let missing: Vec<f32> = []
+    for m in notes {
+        let have = false
+        for h in known { if std.f32.abs(h.midi - m) < 0.01 { have = true } }
+        for x in missing { if std.f32.abs(x - m) < 0.01 { have = true } }
+        if !have { missing.push(m) }
+    }
+    if missing.len() > 0 {
+        for m in missing { known.push(p.practise(m)) }
+        let out = "${p.stamp()}\n"
+        for h in known {
+            out = "${out}${h.midi} ${h.sit} ${h.light} ${h.calm} ${h.longer} ${h.apart} ${h.ease}"
+            for x in h.breath { out = "${out} ${x}" }
+            for x in h.bend { out = "${out} ${x}" }
+            for x in h.size { out = "${out} ${x}" }
+            out = "${out}\n"
+        }
+        std.sys.Fs.make_dir_all("${std.os.env("ICHOR") ?? "."}/habits") catch { _ => {} }
+        std.sys.write_text(path, out) catch { _ => {} }
+    }
+    known
+}
+
+fn ladder(x: Vec<f32>, v: f32) -> f32 {
+    let at = std.num.clamp(v, 0.0, 0.9999) * (STEPS - 1).to_f32()
+    let i = at.to_u64()
+    x[i] + (x[i + 1] - x[i]) * (at - i.to_f32())
+}
+
+/// One part, for one or more players on the same line. Each has their own instrument, breath and nerves.
+pub fn Row.wind(mut t: Row, line: Vec<Note>, habits: Vec<Habit>, p0: Pipe, seats: u32) {
+    let which: Vec<u64> = []
+    for note in line { let j: u64 = 0; while std.f32.abs(habits[j].midi - note.midi) >= 0.01 { j += 1 }; which.push(j) }
+    // from ninety-six thousand moments a second to forty-eight
+    let comb: Vec<f32> = []
+    for i in 0..31u32 {
+        let x = i.to_f32() - 15.0
+        let w = 0.42 + 0.5 * std.f32.cos(PI * x / 16.0) + 0.08 * std.f32.cos(TAU * x / 16.0)
+        comb.push(0.46 * w * (if i == 15 { 1.0 } else { std.f32.sin(PI * 0.46 * x) / (PI * 0.46 * x) }))
+    }
+    let last = line[line.len() - 1]
+    for seat in 0..seats {
+        let c = luck(line[0].at + seat.to_f32() * 2.3, line[0].midi, 90 + seat)
+        let p = p0
+        let own = if p.lips { 1.0 + 0.004 * c.next() } else { 1.0f32 }
+        p.rate = p0.rate * (1.0 + 0.08 * c.next())
+        p.deep = p0.deep * (1.0 + 0.35 * c.next())
+        p.rush = p0.rush * (1.0 + 0.25 * c.next())
+        let b = Blown.new(p)
+        let late = 0.007 * c.next() + 0.006
+        let sour = 0.035 * c.next()
+        let side = chair(seat, seats)
+        let from = std.num.max(line[0].at - 0.02, 0.0)
+        let start = frame(from)
+        let n = frame(last.at + last.long + 0.35 - from)
+        let (idx, press, want): (u64, f32, f32) = (0, 0.0, 0.0)
+        let (now, drift, nerves): (f32, f32, f32) = (line[0].midi - 0.25, 0.0, 0.0)
+        let (vib, tongue): (f32, f32) = (0.0, 0.0)
+        let past: Vec<f32> = Vec.filled(32, 0.0)
+        let h: u64 = 0
+        let nudge = 0.006 * c.next()
+        let shut: f32 = 0.0
+        let fresh = true
+        // the ear: how long each wave took, and the correction it has led to so far
+        let (mean, was, since, mend): (f32, f32, f32, f32) = (0.0, 0.0, 0.0, 0.0)
+        let (small, hush): (f32, f32) = (std.f32.exp(-0.11512925 * p.hush * (1.0 - line[0].v)), std.f32.exp(-0.11512925 * p.hush * (1.0 - line[0].v)))
+        let (heard_, wish, push): (f32, f32, f32) = (0.0, 0.0, 0.0)
+        for i in 0..n {
+            for half in 0..2u64 {
+                if half == 0 && i % 24 == 0 {
+                    let s = from + i.to_f32() / RATE - late
+                    while idx + 1 < line.len() && s >= line[idx + 1].at + nudge { idx += 1; nudge = 0.006 * c.next(); vib = 0.0; fresh = !line[idx].slur }
+                    let note = line[idx]
+                    let u = s - note.at
+                    let on = u >= 0.0 && u < note.long
+                    let x = std.num.clamp(u / std.num.max(note.long, 0.01), 0.0, 1.0)
+                    let loud = if note.to < 0.0 { note.v } else { mix(note.v, note.to, ease(x)) }
+                    nerves += (c.next() - nerves) * 0.02
+                    drift += (0.10 * p.nerve * c.next() - drift) * 0.003
+                    vib += TAU * p.rate * 24.0 / RATE * (1.0 + 0.3 * drift)
+                    // lips and valves: a slur bends through, a tongued note is set before the air comes
+                    now += (note.midi - now) * (if note.slur { 0.045 } else { 0.22 })
+                    let habit = which[idx]
+                    let v = std.num.clamp(loud + 0.02 * p.nerve * nerves, 0.0, 1.0)
+                    let shake = p.deep * note.shake * ease((u - 0.18) / 0.45) * std.f32.sin(vib)
+                    let k = ladder(habits[habit].bend, v) * std.f32.exp(0.057762265 * (now - note.midi + sour + drift + shake + mend))
+                    b.p.sit = habits[habit].sit * own; b.p.light = habits[habit].light; b.p.calm = habits[habit].calm; b.p.longer = habits[habit].longer; b.p.apart = habits[habit].apart
+                    b.finger(hz(note.midi), k, p.aperture(v))
+                    // the lips are already moving when the tongue lets go
+                    if fresh && on { if p.lips { b.buzz(KICK * std.f32.exp(ladder(habits[habit].size, v))) }; fresh = false }
+                    // the tongue shuts the air off for a moment before every note that is not slurred
+                    shut = 0.0
+                    if idx + 1 < line.len() && !line[idx + 1].slur { let d = line[idx + 1].at + nudge - s; if d < 0.022 { shut = 1.0 } }
+                    wish = ladder(habits[habit].size, v)
+                    small = std.f32.exp(-0.11512925 * p.hush * (1.0 - v))
+                    // until it has spoken they blow harder than it needs, and more so when it is soft
+                    let there = std.f32.sqrt(heard_) * std.f32.exp(0.0 - wish)
+                    let bite = 1.0 + BITE * (1.0 - 0.7 * v) * std.num.clamp(1.0 - 1.15 * there, 0.0, 1.0)
+                    if on && there > 0.7 && there < 1.5 { push = std.num.clamp(push + (wish - 0.5 * std.f32.ln(heard_)) * 0.006, -0.5, 0.5) } else { push *= 0.995 }
+                    want = if on && shut < 0.5 { ladder(habits[habit].breath, v) * std.f32.exp(push) * bite * (1.0 + 0.03 * p.nerve * nerves + 0.04 * p.deep * std.f32.sin(vib)) } else { 0.0 }
+                    tongue = if want > press { 1.0 / (p.tongue * (1.6 - 0.8 * v) * FAST * 0.45) } else if shut > 0.5 { 1.0 / (0.007 * FAST) } else { 1.0 / (0.028 * FAST) }
+                }
+                press += (want - press) * std.num.min(tongue, 1.0)
+                h = (h + 1) % 32
+                past[h] = b.step(press, c.next())
+                heard_ += ((b.press - mean) * (b.press - mean) - heard_) * 0.0005
+                mean += (b.press - mean) * 0.0006
+                let here = b.press - mean
+                since += 1.0
+                if was < 0.0 && here >= 0.0 && since > FAST / b.f * 0.6 {
+                    let cents = 12.0 * 1.442695 * std.f32.ln(FAST / b.f / since)
+                    if press > 0.7 * want && want > 0.0 && std.f32.abs(cents) < 1.2 { mend = std.num.clamp(mend - (cents - (now - line[idx].midi)) * std.num.min(5.0 / b.f, 0.06), -1.4, 1.4) } else { mend *= 0.98 }
+                    since = 0.0
+                }
+                was = here
+            }
+            let y: f32 = 0.0
+            for j in 0..31u64 { y += past[(h + 32 - j) % 32] * comb[j] }
+            hush += (small - hush) * 0.0008
+            t.add(start + i, y / p.bell * 0.25 * hush, side)
+        }
+    }
+}

@@ -1,0 +1,291 @@
+/// The critic. It cannot hear, but it can read, and it says no with reasons.
+///
+/// The rules carry the letters and numbers of `craft/rules.txt`, where each one's reason and source is given. A few more
+/// are the desk's own and have names of one letter and a word.
+namespace composer
+
+/// One sounding pitch, with doublings worked out.
+@derive(Copy) struct Sound { at: i64, end: i64, midi: i64, part: u64, tool: u64, seats: i64, loud: f64, fades: f64, role: Role, ev: u64, tune: bool }
+/// What the critic works out once and uses many times.
+struct Study {
+    clock: Clock
+    sounds: Vec<Sound>
+    /// The tune, whoever has it, one note at a time.
+    tune: Vec<Ev>
+    phrases: Vec<Phrase>
+    /// The first and last tick, and the seconds they fall on.
+    from: i64
+    to: i64
+    begin: f64
+    end: f64
+    lyrical: bool
+    /// The tick of the high point.
+    peak: i64
+}
+fn Study.secs(q: Study) -> f64 { q.end - q.begin }
+
+/// Reads the whole score and adds a remark for everything it finds.
+pub fn criticise(mut s: Song) {
+    if s.notes.len() == 0 { s.say(.Error, "empty", 0, 0, "", "there is not a single note in the piece", "write one"); return }
+    s.hear_cells()
+    let q = s.study()
+    check_time(mut s, q)
+    check_players(mut s, q)
+    check_harmony(mut s, q)
+    check_voices(mut s, q)
+    check_balance(mut s, q)
+    if q.tune.len() > 3 { check_tune(mut s, q) } else if !s.has_style("minimal") { s.say(.Hint, "M00 no tune", 0, 0, "", "nobody is said to carry a tune, so nothing can be said about it", "give a part the job `as tune`, or write `lead NAME` in a section") }
+    check_form(mut s, q)
+    check_unity(mut s, q)
+    check_pulse(mut s, q)
+    check_target(mut s, q)
+    // rules broken on purpose are reported as kept, never as faults
+    for i in 0..s.remarks.len() {
+        if s.remarks[i].rule == "notation" || s.remarks[i].level == .Kept { continue }
+        let why = ""
+        for (rule, reason) in s.allow { if names_rule(rule, s.remarks[i].rule) { why = reason.clone() } }
+        for k in 0..s.sections.len() { for (rule, reason) in s.sections[k].allow { if names_rule(rule, s.remarks[i].rule) && (s.remarks[i].sec < 0 || s.remarks[i].sec == k.to_i64()) { why = reason.clone() } } }
+        if why != "" { s.remarks[i].level = .Kept; s.remarks[i].fix = why }
+    }
+}
+/// `H04` and `spoiled lean` both name the rule `H04 spoiled lean`.
+fn names_rule(asked: str, rule: str) -> bool { asked == rule || rule.starts_with("$asked ") || rule.ends_with(" $asked") }
+
+fn Song.has_style(s: Song, w: str) -> bool { s.style.contains(w) }
+fn Song.plays_in(s: Song, part: u64, sec: u64) -> bool { for e in s.notes { if e.part == part && e.sec == sec { return true } }; false }
+
+fn Song.study(s: Song) -> Study {
+    let clock = s.written_clock().pinned(s.pins())
+    let (from, to) = s.edges()
+    let tune: Vec<Ev> = []
+    for k in 0..s.sections.len() {
+        let mine: Vec<Ev> = []
+        for p in s.sections[k].lead { for e in s.notes {
+            if e.part != p || e.sec != k || e.hit != 0 || e.voice != e.stack - 1 { continue }
+            let free = true
+            for m in mine { if m.part != p && m.at < e.end() && m.end() > e.at { free = false } }
+            if free { mine.push(e) }
+        } }
+        for m in mine { tune.push(m) }
+    }
+    tune.sort_by({ (a: Ev, b: Ev) -> std.Ordering => a.at.cmp(b.at) })
+    let sounds: Vec<Sound> = []
+    for i in 0..s.notes.len() {
+        let e = s.notes[i]
+        if e.hit != 0 { continue }
+        for d in s.parts[e.part].desks {
+            let t = s.tools[d.tool].clone()
+            if t.plain_drum() { continue }
+            sounds.push(Sound { at: e.at, end: e.end(), midi: e.midi + d.shift, part: e.part, tool: d.tool, seats: d.seats, loud: e.loud, fades: e.fades, role: s.parts[e.part].role, ev: i, tune: s.leads(e.part, e.sec) })
+        }
+    }
+    let q = Study { from, to, begin: clock.time(from), end: clock.time(to), clock, sounds, tune, phrases: s.phrases(), lyrical: s.has_style("lyrical") || (s.style.len() == 0 && s.feel != "driving" && s.feel != "strict"), peak: -1 }
+    q.peak = s.find_peak(q)
+    q
+}
+
+/// How much is going on at a tick: loudness, height and number of players, each from 0 to 1.
+fn Song.heat(s: Song, q: Study, from: i64, to: i64) -> (f64, f64, f64) {
+    let (loud, high, busy): (f64, f64, f64) = (0.0, 0.0, 0.0)
+    let parts: Vec<u64> = []
+    for e in s.notes {
+        if e.at >= to || e.end() <= from { continue }
+        let v = (if e.at >= from { e.loud } else { (e.loud + e.fades) * 0.5 }) + (if e.marks.accent || e.marks.strong || e.hit == 2 { 0.05 } else { 0.0 })
+        loud = std.num.max(loud, v)
+        if e.hit == 0 { high = std.num.max(high, (e.midi - 36).to_f64() / 60.0) }
+        if !parts.contains(e.part) { parts.push(e.part) }
+        if e.at >= from { busy += 1.0 }
+    }
+    let _ = q
+    (loud, within(high, 0.0, 1.0), within(parts.len().to_f64() / most(3, s.parts.len().to_i64()).to_f64() * 0.7 + busy * 0.01, 0.0, 1.0))
+}
+fn Song.find_peak(s: Song, q: Study) -> i64 {
+    for c in s.sections { if c.peak >= 0 { return c.peak } }
+    let (best, at): (f64, i64) = (-1.0, 0)
+    for c in s.sections { for b in 0..c.bars { let t = c.at + b * c.metre.bar(); let (l, h, d) = s.heat(q, t, t + c.metre.bar()); let v = l * 1.5 + h + d; if v > best + 0.001 { best = v; at = t } } }
+    at
+}
+
+/// A remark about one note.
+fn Song.fault(mut s: Song, level: Level, rule: str, e: Ev, says: str, fix: str) {
+    let place = "${s.place(e.at)}, ${s.parts[e.part].name}"
+    let was = s.remarks.len()
+    s.say(level, rule, e.line, e.col, place, says, fix)
+    if s.remarks.len() > was { s.remarks[was].sec = e.sec.to_i64() }
+}
+/// A remark about a moment that belongs to everyone.
+fn Song.fault_at(mut s: Song, level: Level, rule: str, tick: i64, says: str, fix: str) {
+    let k = s.section_at(tick)
+    let place = s.place(tick)
+    let line = s.sections[k].line
+    let was = s.remarks.len()
+    s.say(level, rule, line, 1, place, says, fix)
+    if s.remarks.len() > was { s.remarks[was].sec = k.to_i64() }
+}
+/// A remark about the whole piece.
+fn Song.fault_all(mut s: Song, level: Level, rule: str, says: str, fix: str) { s.say(level, rule, 0, 0, "", says, fix) }
+
+fn Study.long(q: Study, e: Ev) -> f64 { q.clock.time(e.end()) - q.clock.time(e.at) }
+fn Song.name_of(s: Song, e: Ev) -> str { s.sections[e.sec].key.name(e.pitch) }
+fn step_words(n: i64) -> str {
+    let d = size(n)
+    let w: [str; 13] = ["the same note", "a half step", "a step", "a minor third", "a third", "a fourth", "a tritone", "a fifth", "a minor sixth", "a sixth", "a seventh", "a major seventh", "an octave"]
+    if d < 13 { w[d.to_u64()].clone() } else { "more than an octave" }
+}
+
+// ------------------------------------------------------------------------------------------------------------- time
+
+/// Cues, seconds, and the length of the whole.
+fn check_time(mut s: Song, q: Study) {
+    let pins = s.pins()
+    for i in 1..pins.len() {
+        let p = pins[i].clone()
+        let off = apart(p.strain, 1.0)
+        if off < 0.03 { continue }
+        let beat = s.sections[s.section_at(p.tick - 1)]
+        let want = beat.tempo / p.strain
+        let short = (p.strain - 1.0) * (p.second - pins[i - 1].second) / p.strain
+        let beats = apart(short, 0.0) / 60.0 * beat.tempo
+        s.fault_at(if off > 0.06 { .Error } else { .Warning }, "C02 stretched time", pins[i - 1].tick, "to reach `${p.name}` at ${plain(p.second)} s the music from here must go ${fixed(off * 100.0, 0)} percent ${if p.strain > 1.0 { "slower" } else { "faster" }} than written, and that will be heard", "write tempo ${plain(want)} here, or ${if p.strain > 1.0 { "add" } else { "take away" }} about ${plain(beats)} beats")
+    }
+    for c in s.cues.clone() {
+        let (gap, tick): (f64, i64) = (1000.0, 0)
+        for e in s.notes { let d = apart(q.clock.time(e.at), c.second); if d < gap { gap = d; tick = e.at } }
+        if c.second > q.end + 0.05 { s.say(.Error, "C01 missed cue", c.line, 1, "", "the picture has `${c.name}` at ${plain(c.second)} s, and the music has already ended at ${plain(q.end)} s", "write more bars, or move the cue"); continue }
+        let (strong_gap, strong): (f64, i64) = (1000.0, 0)
+        for t in s.strong_ticks() { let d = apart(q.clock.time(t), c.second); if d < strong_gap { strong_gap = d; strong = t } }
+        if gap > 0.045 || (c.kind == "hit" && strong_gap > 0.045) {
+            let when = q.clock.time(strong)
+            s.say(.Error, "C01 missed cue", c.line, 1, s.place(strong), "the picture has `${c.name}` at ${plain(c.second)} s and nothing strong lands there; the nearest is at ${plain(when)} s", "write `land BAR:BEAT \"${c.name}\"` on the beat that should meet it, or start a section `at ${plain(c.second)}`")
+            continue
+        }
+        if c.kind == "hit" {
+            let (n, loud): (i64, f64) = (0, 0.0)
+            for e in s.notes { if e.at == strong { n += 1; loud = std.num.max(loud, e.loud + (if e.marks.accent || e.marks.strong { 0.1 } else { 0.0 })) } }
+            if n < 3 || loud < 0.45 { s.say(.Warning, "C03 weak hit", c.line, 1, s.place(strong), "`${c.name}` is a hit in the picture, and here only $n notes start, ${dynamic(loud)}", "bring more players in on this beat, with an accent, or call the cue a turn") }
+        } else {
+            let bar = s.sections[s.section_at(tick)].metre.bar()
+            let (a, z): (Vec<u64>, Vec<u64>) = ([], [])
+            for e in s.notes { if e.at >= tick && e.at < tick + bar && !z.contains(e.part) { z.push(e.part) }; if e.at < tick && e.end() > tick - bar && !a.contains(e.part) { a.push(e.part) } }
+            let new = false
+            for p in z { if !a.contains(p) { new = true } }
+            for p in a { if !z.contains(p) { new = true } }
+            if !new && s.chord_change(tick) == false { s.say(.Warning, "C03 weak hit", c.line, 1, s.place(tick), "`${c.name}` falls here and the music does not turn: same players, same chord", "change the chord, the colour or the register on this beat") }
+        }
+    }
+    if s.length > 0.0 && q.end > s.length - 0.2 { s.fault_all(.Error, "C04 too long", "the last bar ends at ${plain(q.end)} s and the piece may last ${plain(s.length)} s", "take away bars, or go faster; leave a second or two for the hall to empty") }
+}
+fn Song.chord_change(s: Song, tick: i64) -> bool { for c in s.chords { if c.at == tick { return true } }; false }
+
+// --------------------------------------------------------------------------------------------------------- the players
+
+fn check_players(mut s: Song, q: Study) {
+    // range, and the ends of the range
+    for p in 0..s.parts.len() {
+        let line = s.line_of(p)
+        for d in s.parts[p].desks.clone() {
+            let t = s.tools[d.tool].clone()
+            if t.plain_drum() { for e in line { if e.hit == 0 { s.fault(.Error, "I01 range", e, "a ${t.name} has no pitches", "write strokes: xq, Xe, or [s: x . . x]"); break } }; continue }
+            let (edge, all): (i64, i64) = (0, 0)
+            let first: Option<Ev> = .None
+            for e in line {
+                if e.hit != 0 { continue }
+                let m = e.midi + d.shift
+                all += 1
+                if m < t.low || m > t.high { s.fault(.Error, "I01 range", e, "${note_name(m)} does not exist on a ${t.name}, which goes from ${note_name(t.low)} to ${note_name(t.high)}", "move it an octave ${if m < t.low { "up with '" } else { "down with ," }}, or give it to ${neighbour(t.name, m < t.low)}"); continue }
+                if (m < t.low + 5 && s.parts[p].role != .Bass && t.name != "cello") || m > t.high - 5 { edge += 1; if first.is_none() { first = .Some(e) } }
+                let long = q.long(e)
+                if e.loud < 0.3 && long > 0.5 && ((t.name == "trumpet" && m > 77) || (t.name == "horn" && m > 72) || (t.name == "trombone" && m > 67) || (t.name == "oboe" && m < 62 && e.loud < 0.25)) { s.fault(.Warning, "I03 soft and hard", e, "${note_name(m)} this softly does not speak on a ${t.name}: it cracks or bulges", "play it louder, or give it to a clarinet, a flute or a muted string") }
+            }
+            if all > 7 && edge * 4 > all && t.family != .Drums && t.family != .Keys { if first is .Some(e) { s.fault(.Warning, "I02 edge of range", e, "${edge * 100 / all} percent of what the ${t.name} plays sits in the last five notes of its range, where it is ${if e.midi + d.shift < t.low + 5 { t.below.clone() } else { t.above.clone() }}", "keep the ends of a range for moments: move the part, or hand it to a neighbour") } }
+            // enough players for the chord
+            for e in line { if e.voice == 0 && e.stack > d.seats && (t.single() || t.family == .Strings && e.stack > d.seats * 2) { s.fault(.Error, "I11 too few players", e, "${e.stack} notes at once for ${d.seats} ${t.name}${if d.seats > 1 { "s" } else { "" }}, who can hold one each", "ask for more players, or write fewer notes"); break } }
+            check_hands(mut s, q, line, t, d)
+        }
+        check_breath(mut s, q, p, line)
+    }
+    // brass that has been away comes back whispering or shouting, not in between
+    for p in 0..s.parts.len() {
+        if s.tools[s.parts[p].desks[0].tool].family != .Brass { continue }
+        let line = s.line_of(p)
+        let was = q.from
+        for e in line {
+            let away = q.clock.time(e.at) - q.clock.time(was)
+            if away > 10.0 && e.loud > 0.38 && e.loud < 0.62 && e.voice == 0 { s.fault(.Hint, "I12 brass entry", e, "the brass has been silent for ${plain(away)} s and comes back ${dynamic(e.loud)}, which is heard as furniture", "bring it in pp and let it grow, or save it and bring it in ff") }
+            was = most(was, e.end())
+        }
+    }
+}
+fn neighbour(name: str, below: bool) -> str {
+    if below { if name == "violin" { "the violas" } else if name == "viola" { "the cellos" } else if name == "cello" { "the basses" } else if name == "flute" || name == "oboe" { "a clarinet" } else if name == "trumpet" { "a horn" } else if name == "horn" || name == "trombone" { "a tuba" } else if name == "clarinet" { "a bassoon" } else { "somebody lower" } }
+    else { if name == "viola" { "the violins" } else if name == "cello" { "the violas" } else if name == "bass" { "the cellos" } else if name == "bassoon" { "a clarinet" } else if name == "oboe" || name == "clarinet" { "a flute" } else if name == "horn" { "a trumpet" } else if name == "trombone" { "a horn" } else if name == "tuba" { "a trombone" } else { "somebody higher" } }
+}
+/// Speed, hands and drums.
+fn check_hands(mut s: Song, q: Study, line: Vec<Ev>, t: Tool, d: Desk) {
+    // the fastest stretch of eight notes
+    let on: Vec<u64> = []
+    for i in 0..line.len() { if line[i].voice == 0 { on.push(i) } }
+    let told = false
+    for k in 8..on.len() {
+        let (a, b) = (line[on[k - 8]], line[on[k]])
+        let secs = q.clock.time(b.at) - q.clock.time(a.at)
+        if secs <= 0.0 || told { continue }
+        let speed = 8.0 / secs
+        let limit = t.quick * (if b.run { 1.7 } else if b.slur { 1.25 } else { 1.0 })
+        if speed > limit { told = true; s.fault(if speed > limit * 1.35 { .Error } else { .Warning }, "I13 too fast", a, "${plain(speed)} notes a second here, and a ${t.name} is comfortable up to about ${plain(limit)}: it will smear", "use longer notes, slur them in groups, or share the figure between two players") }
+        let same = true
+        for j in k - 8..k { if line[on[j]].midi != line[on[j + 1]].midi { same = false } }
+        if same && t.family == .Keys && speed > 9.0 && !told { told = true; s.fault(.Warning, "I13 too fast", a, "one key repeated ${plain(speed)} times a second is a machine, not a hand", "alternate two notes, or slow the figure") }
+    }
+    if t.family == .Strings || t.single() {
+        for k in 1..on.len() { let (a, b) = (line[on[k - 1]], line[on[k]]); if a.end() == b.at && size(b.midi - a.midi) > 12 && q.long(a) < 0.16 && !b.run && a.stack == 1 { s.fault(.Warning, "I14 awkward leap", b, "a leap of ${size(b.midi - a.midi)} half steps in ${fixed(q.long(a) * 1000.0, 0)} ms is a gamble on a ${t.name}", "bring the notes closer together, or give the outer ones to someone else"); break } }
+    }
+    if t.name == "piano" || t.name == "harp" || t.name == "marimba" {
+        let i: u64 = 0
+        while i < line.len() {
+            let at = line[i].at
+            let keys: Vec<i64> = []
+            let e = line[i]
+            while i < line.len() && line[i].at == at { keys.push(line[i].midi + d.shift); i += 1 }
+            keys.sort()
+            let (reach, fingers): (i64, u64) = if t.name == "marimba" { (19, 2) } else if t.name == "harp" { (16, 4) } else { (16, 5) }
+            // can two hands take it?
+            let fine = false
+            for cut in 0..keys.len() + 1 { let left = cut == 0 || (cut <= fingers && keys[cut - 1] - keys[0] <= reach); let right = cut == keys.len() || (keys.len() - cut <= fingers && keys[keys.len() - 1] - keys[cut] <= reach); if left && right { fine = true } }
+            if !fine { s.fault(if e.marks.rolled { .Warning } else { .Error }, "I15 hands", e, "two hands cannot take ${keys.len()} notes from ${note_name(keys[0])} to ${note_name(keys[keys.len() - 1])} on a ${t.name}", "leave out doubled notes, or keep each hand within a tenth"); break }
+        }
+    }
+    if t.name == "harp" {
+        for k in 1..line.len() { let (a, b) = (line[k - 1], line[k]); if a.at != b.at && wrap(a.pitch.step, 7) == wrap(b.pitch.step, 7) && a.pitch.alter != b.pitch.alter && q.clock.time(b.at) - q.clock.time(a.at) < 0.35 { s.fault(.Warning, "I16 harp pedals", b, "the harp has one pedal for each letter and cannot change ${s.name_of(a)} to ${s.name_of(b)} this fast", "spell one of them as another letter, or leave one out"); break } }
+    }
+    if t.name == "timpani" {
+        for c in 0..s.sections.len() { let heads: Vec<i64> = []; let last: Option<Ev> = .None; for e in line { if e.sec == c && !heads.contains(e.midi) { heads.push(e.midi); last = .Some(e) } }; if heads.len() > 4 { if last is .Some(e) { s.fault(.Warning, "I17 drums to tune", e, "${heads.len()} different notes in one section, and there are four drums", "use the two or three notes that are the bass of most chords") } } }
+    }
+}
+/// Breath for wind and brass, bow for strings.
+fn check_breath(mut s: Song, q: Study, p: u64, line: Vec<Ev>) {
+    let t = s.tools[s.parts[p].desks[0].tool].clone()
+    if t.family == .Keys || t.family == .Drums { return }
+    let solo = s.parts[p].desks[0].seats <= 2
+    let start: Option<Ev> = .None
+    let (from, last, loud, told): (f64, f64, f64, bool) = (0.0, -10.0, 0.0, false)
+    let slur_from: f64 = 0.0
+    for e in line {
+        if e.voice != e.stack - 1 || told { continue }
+        let (a, z) = (q.clock.time(e.at), q.clock.time(e.end()))
+        if t.single() {
+            // a breath mark steals about a quarter of a second from the note before it
+            if a - last >= 0.24 || start.is_none() { start = .Some(e); from = a; loud = 0.0 }
+            loud = std.num.max(loud, e.loud)
+            let limit = if t.name == "tuba" || t.name == "flute" { if loud > 0.7 { 4.0 } else { 8.0 } } else if t.name == "oboe" { if loud > 0.7 { 8.0 } else { 14.0 } } else if loud > 0.7 { 5.0 } else { 8.0 }
+            // players on one line can breathe in turn
+            let room = if s.parts[p].desks[0].seats / e.stack >= 2 { limit * 1.8 } else { limit }
+            if z - from > room + 0.05 { if start is .Some(b) { told = true; s.fault(if z - from > room * 1.25 { .Error } else { .Warning }, "P02 no breath", b, "the ${t.name} plays for ${plain(z - from)} s without a breath, and has about ${plain(room)}: the line sounds like an organ, then like a machine", "put a breath `,` where the phrase turns, or hand the line to another player with =>NAME") } }
+            last = if e.breath || e.hand { z - 0.26 } else { z }
+        } else if solo {
+            if !e.slur { slur_from = a }
+            let limit = if e.loud > 0.7 { 3.0 } else { 7.0 }
+            if z - slur_from > limit && e.style == .Long { told = true; s.fault(if z - slur_from > limit * 1.6 { .Error } else { .Warning }, "I10 bow too long", e, "one bow would have to last ${plain(z - slur_from)} s at ${dynamic(e.loud)}, and it runs out after about ${plain(limit)}", "end the slur earlier, or ask for more players, who can change bow in turn") }
+        }
+    }
+}

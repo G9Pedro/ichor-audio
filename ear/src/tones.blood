@@ -1,0 +1,334 @@
+/// Pitch: which notes sound, how surely they are heard as notes, which one leads, and what key and chord they make.
+///
+/// Pitch strength is a sum over harmonics (Terhardt 1982, Klapuri 2006, Salamon and Gomez 2012). Dissonance between
+/// partials follows Plomp and Levelt 1965 as fitted by Sethares 1993. Chroma folds harmonics as in Gomez 2006. Keys
+/// are matched against the ratings of Krumhansl and Kessler 1982. The six-number tonal space is Harte 2006.
+namespace ear
+
+@derive(Copy)
+struct Partial { f: f32, w: f32, db: f32 }
+/// One note believed to be sounding: its pitch as a MIDI number, and how strong it is.
+@derive(Copy)
+pub struct Pitch { pub midi: f32, pub strength: f32 }
+
+/// The clear peaks of a spectrum, strongest first, weighed by how loud they are to an ear.
+fn partials(mag: [f32], n: u64, places: [f32], keep: u64) -> Vec<Partial> {
+    let out: Vec<Partial> = []
+    let bin = RATE / n.to_f32()
+    let top = std.num.min((8000.0 / bin).to_u64(), mag.len() - 14)
+    // a running average, to tell a peak from the slope of noise it sits on
+    let run: Vec<f32> = [0.0]
+    let s: f32 = 0.0
+    for i in 0..(top + 14) { s += mag[i]; run.push(s) }
+    let best: f32 = 0.0
+    for i in 5..top {
+        let m = mag[i]
+        if m <= mag[i - 1] || m < mag[i + 1] || m <= mag[i - 2] || m < mag[i + 2] { continue }
+        let a = if i > 12 { i - 12 } else { 0 }
+        let around = (run[i + 13] - run[a] - (run[i + 3] - run[i - 2])) / (i + 13 - a - 5).to_f32()
+        if m < around * 2.2 { continue }
+        let (x, y, z) = (std.f32.ln(mag[i - 1] + 0.000000001), std.f32.ln(m + 0.000000001), std.f32.ln(mag[i + 1] + 0.000000001))
+        let d = if x + z - 2.0 * y < 0.0 { std.num.clamp(0.5 * (x - z) / (x + z - 2.0 * y), -0.5, 0.5) } else { 0.0 }
+        let f = (i.to_f32() + d) * bin
+        if f < 30.0 { continue }
+        let p = place_of(f)
+        let k = std.num.min(p.to_u64(), PLACES - 2)
+        let heard = 8.6858896 * (y - 0.25 * (x - z) * d) + FULL_SCALE_DB + mix(places[k], places[k + 1], p - k.to_f32())
+        if heard < 12.0 { continue }
+        best = std.num.max(best, heard)
+        out.push(Partial { f, w: std.f32.exp(heard * 0.0690776), db: heard })
+    }
+    out.sort_by(|a, b| order(b.w, a.w))
+    let kept: Vec<Partial> = []
+    for p in out { if kept.len() < keep && p.db > best - 42.0 { kept.push(p) } }
+    kept
+}
+
+/// Pitch candidates run from about 38 Hz to 2.1 kHz, five to a semitone.
+const LADDER: u64 = 350
+const LADDER_LOW: f32 = 27.0
+fn ladder(parts: [Partial]) -> Vec<f32> {
+    let s: Vec<f32> = Vec.filled(LADDER, 0.0)
+    for p in parts {
+        if p.w <= 0.0 { continue }
+        let g: f32 = 1.0
+        for h in 1..11u32 {
+            let at = (midi_of(p.f / h.to_f32()) - LADDER_LOW) * 5.0
+            if at < 0.0 { break }
+            let c = (at + 0.5).to_u64()
+            for k in (if c > 2 { c - 2 } else { 0 })..std.num.min(c + 3, LADDER) {
+                let off = (k.to_f32() - at) / 2.5
+                if off > -1.0 && off < 1.0 { let v = std.f32.cos(off * PI * 0.5); s[k] += p.w * g * v * v }
+            }
+            g *= 0.82
+        }
+    }
+    s
+}
+
+/// The notes in a list of partials, strongest first. Each one found is taken out before looking for the next.
+fn notes_in(parts: [Partial], most: u64, floor_: f32) -> Vec<Pitch> {
+    let left: Vec<Partial> = []
+    for p in parts { left.push(p) }
+    let out: Vec<Pitch> = []
+    let first: f32 = 0.0
+    while out.len() < most {
+        let s = ladder(left.view_of())
+        let (k, v): (u64, f32) = (0, 0.0)
+        for i in 0..LADDER { if s[i] > v { v = s[i]; k = i } }
+        if first == 0.0 { first = v }
+        if v <= 0.0 || v < first * floor_ { break }
+        let f = hz(LADDER_LOW + k.to_f32() * 0.2)
+        // gather its harmonics
+        let w: Vec<f32> = Vec.filled(17, 0.0)
+        let who: Vec<u64> = Vec.filled(17, 9999)
+        let (sum, fw): (f32, f32) = (0.0, 0.0)
+        for i in 0..left.len() {
+            let h = std.f32.floor(left[i].f / f + 0.5)
+            if h < 1.0 || h > 16.0 || left[i].w <= 0.0 { continue }
+            let off = std.f32.abs(17.31234 * std.f32.ln(left[i].f / (h * f)))
+            if off > 0.45 { continue }
+            let j = h.to_u64()
+            if left[i].w > w[j] { w[j] = left[i].w; who[j] = i }
+        }
+        for j in 1..9u64 { if who[j] < 9999 { let g = w[j] / j.to_f32(); sum += g; fw += g * (midi_of(left[who[j]].f / j.to_f32())) } }
+        let found: u64 = 0
+        for j in 1..7u64 { if w[j] > 0.0 { found += 1 } }
+        if sum <= 0.0 { break }
+        // two partials at least, one of them near the bottom, unless it is a lone pure tone
+        let real = w[1] > 0.0 || (w[2] > 0.0 && w[3] > 0.0)
+        if real { out.push(Pitch { midi: fw / sum, strength: v }) }
+        // take out no more of each partial than its neighbours suggest belongs to this note
+        for j in 1..17u64 {
+            if who[j] == 9999 { continue }
+            let a = if j > 1 { w[j - 1] } else { w[j] }
+            let b = if j < 16 { w[j + 1] } else { 0.0 }
+            let smooth_ = std.num.max((a + w[j] + b) / 3.0, w[j] * 0.35)
+            left[who[j]].w = if real { std.num.max(w[j] - smooth_ * 1.15, 0.0) } else { 0.0 }
+        }
+    }
+    out
+}
+
+/// How much a set of partials grates, 0 for none: the sum over pairs of the Plomp and Levelt curve.
+fn grating(parts: [Partial]) -> f32 {
+    let (s, whole): (f32, f32) = (0.0, 0.0)
+    let n = std.num.min(parts.len(), 30)
+    for i in 0..n {
+        whole += parts[i].w * parts[i].w
+        for j in (i + 1)..n {
+            let (lo, hi) = if parts[i].f < parts[j].f { (parts[i].f, parts[j].f) } else { (parts[j].f, parts[i].f) }
+            let x = 0.24 / (0.0207 * lo + 18.96) * (hi - lo)
+            if x > 1.6 { continue }
+            s += parts[i].w * parts[j].w * (std.f32.exp(-3.5 * x) - std.f32.exp(-5.75 * x)) * 5.5
+        }
+    }
+    if whole <= 0.0 { 0.0 } else { s / whole }
+}
+
+/// The twelve pitch classes in a list of partials, C first. `off` is how far the players' A lies from 440, in semitones.
+fn chroma_of(parts: [Partial], off: f32) -> Vec<f32> {
+    let c: Vec<f32> = Vec.filled(12, 0.0)
+    for p in parts {
+        if p.f < 50.0 || p.f > 5000.0 { continue }
+        let g: f32 = 1.0
+        for h in 1..6u32 {
+            let m = midi_of(p.f / h.to_f32()) - off
+            if m < 24.0 { break }
+            let near = std.f32.floor(m + 0.5)
+            let d = (m - near) / 0.5
+            let v = std.f32.cos(d * PI * 0.5)
+            c[near.to_u64() % 12] += p.w * g * v * v
+            g *= 0.5
+        }
+    }
+    c
+}
+fn scaled(c: [f32]) -> Vec<f32> { let s: f32 = 0.0; for v in c { s += v }; let o: Vec<f32> = []; for v in c { o.push(if s > 0.0 { v / s } else { 0.0f32 }) }; o }
+
+// Krumhansl and Kessler 1982: how well each note is felt to fit a major and a minor key.
+const FIT_MAJOR: [f32; 12] = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88]
+const FIT_MINOR: [f32; 12] = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17]
+const NAMES: [str; 12] = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
+
+/// A key: 0 to 11 is C major to B major, 12 to 23 the minors; how well it fits (up to 1), and by how much it beats
+/// the best key that shares fewer than six notes with it. `open` is true when major and minor fit about as well.
+@derive(Copy)
+pub struct Key { pub which: u64, pub fit: f32, pub lead: f32, pub open: bool = false }
+fn key_fits(chroma: [f32]) -> Vec<f32> {
+    let out: Vec<f32> = []
+    for k in 0..24u64 {
+        let r: Vec<f32> = []
+        for i in 0..12u64 { r.push(if k < 12 { FIT_MAJOR[(i + 12 - k) % 12] } else { FIT_MINOR[(i + 24 - k) % 12] }) }
+        out.push(alike(chroma, r.view_of()))
+    }
+    out
+}
+/// Do two keys share all or all but one of their notes?
+fn close_keys(a: u64, b: u64) -> bool {
+    let (x, y) = (if a < 12 { a } else { (a + 3) % 12 }, if b < 12 { b } else { (b + 3) % 12 })
+    let d = (x + 12 - y) % 12
+    d == 0 || d == 5 || d == 7
+}
+/// The key a collection of notes suggests.
+pub fn Key.of(chroma: [f32]) -> Key {
+    let f = key_fits(chroma)
+    let k: u64 = 0
+    for i in 0..24u64 { if f[i] > f[k] { k = i } }
+    let next: f32 = -1.0
+    for i in 0..24u64 { if !close_keys(i, k) { next = std.num.max(next, f[i]) } }
+    Key { which: k, fit: f[k], lead: f[k] - next, open: std.f32.abs(f[k % 12] - f[k % 12 + 12]) < 0.06 }
+}
+pub fn Key.name(k: Key) -> str { "${NAMES[k.which % 12]} ${if k.open { "(major or minor open)" } else if k.which < 12 { "major" } else { "minor" }}" }
+
+/// Six numbers that put notes a fifth, a minor third and a major third apart close together.
+fn tonal(c: [f32]) -> Vec<f32> {
+    let o: Vec<f32> = Vec.filled(6, 0.0)
+    for i in 0..12u64 {
+        let k = i.to_f32()
+        o[0] += c[i] * std.f32.sin(k * 7.0 * PI / 6.0); o[1] += c[i] * std.f32.cos(k * 7.0 * PI / 6.0)
+        o[2] += c[i] * std.f32.sin(k * 3.0 * PI / 2.0); o[3] += c[i] * std.f32.cos(k * 3.0 * PI / 2.0)
+        o[4] += 0.5 * c[i] * std.f32.sin(k * 2.0 * PI / 3.0); o[5] += 0.5 * c[i] * std.f32.cos(k * 2.0 * PI / 3.0)
+    }
+    o
+}
+fn apart(a: [f32], b: [f32]) -> f32 { let s: f32 = 0.0; for i in 0..std.num.min(a.len(), b.len()) { s += (a[i] - b[i]) * (a[i] - b[i]) }; std.f32.sqrt(s) }
+
+// Chords that have names, as steps above the root.
+const SHAPES: [str; 9] = ["", "m", "dim", "sus4", "5", "7", "m7", "maj7", "aug"]
+const STEPS_IN: [[u8; 4]; 9] = [[0, 4, 7, 255], [0, 3, 7, 255], [0, 3, 6, 255], [0, 5, 7, 255], [0, 7, 255, 255], [0, 4, 7, 10], [0, 3, 7, 10], [0, 4, 7, 11], [0, 4, 8, 255]]
+/// The chord a chroma is most like: root + 12 * shape, how alike (0 to 1), and the lead over the next root.
+fn chord_of(c: [f32], bass: [f32]) -> (u64, f32, f32) {
+    let (best, which, next): (f32, u64, f32) = (-1.0, 0, -1.0)
+    for r in 0..12u64 {
+        let here: f32 = -1.0
+        let shape: u64 = 0
+        for s in 0..9u64 {
+            let t: Vec<f32> = Vec.filled(12, 0.0)
+            for k in 0..4u64 { let d = STEPS_IN[s][k].to_u64(); if d < 12 { t[(r + d) % 12] = 1.0 } }
+            let v = cosine(c, t.view_of()) + 0.10 * bass[r] - (if s == 0 || s == 1 { 0.0f32 } else if s == 4 { 0.02 } else { 0.04 })
+            if v > here { here = v; shape = s }
+        }
+        if here > best { next = best; best = here; which = r + 12 * shape } else if here > next { next = here }
+    }
+    (which, std.num.min(best, 1.0), best - next)
+}
+fn chord_name(k: u64) -> str { "${NAMES[k % 12]}${SHAPES[k / 12]}" }
+
+/// Everything about pitch over time. Lists are by step unless they say otherwise.
+pub struct Tones {
+    /// The notes sounding, strongest first.
+    pub notes: Vec<Vec<Pitch>>
+    /// Twelve pitch classes a step, C first, adding up to 1; and the same for what lies below 200 Hz.
+    pub chroma: Vec<Vec<f32>>, pub bass: Vec<Vec<f32>>
+    /// How much of the sound is notes rather than noise, 0 to 1.
+    pub pitched: Vec<f32>
+    /// How the partials grate on each other, about 0 to 1.
+    pub grate: Vec<f32>
+    /// The leading line: MIDI number or 0 when nothing leads; and its share of all the pitch there is.
+    pub line: Vec<f32>, pub lead: Vec<f32>
+    /// The same line 50 times a second, for vibrato and glides.
+    pub fine: Vec<f32>
+    /// How far the A of this recording lies from 440 Hz, in cents.
+    pub tuning: f32
+}
+
+struct Look { notes: Vec<Pitch>, parts: Vec<Partial>, pitched: f32 }
+
+/// Finds the pitches in a recording.
+pub fn Tones.hear(s: Sound, steps: u64) -> Tones needs { std.tasks.Tasks } {
+    let x = s.middle()
+    let gains: Vec<f32> = []
+    for k in 0..PLACES { gains.push(Place.new(k).gain_db) }
+    let (long, short) = (Fourier.new(16384), Fourier.new(8192))
+    let slow: Vec<u64> = []
+    for i in 0..steps { slow.push(i) }
+    let looks = std.tasks.par_map_dynamic(slow.view_of(), 8, |i| {
+        let mag = long.look(x.view_of(), i * 2400 + 1200)
+        let parts = partials(mag.view_of(), 16384, gains.view_of(), 48)
+        // how much of what is loud is made of peaks
+        let (all, some): (f32, f32) = (0.0, 0.0)
+        for k in 20..2700u64 { all += mag[k] * mag[k] }
+        for p in parts { let b = (p.f / RATE * 16384.0 + 0.5).to_u64(); if b < 2700 && b > 21 { for j in (b - 2)..(b + 3) { some += mag[j] * mag[j] } } }
+        Look { notes: notes_in(parts.view_of(), 7, 0.22), parts: move parts, pitched: std.num.min(some / std.num.max(all, 0.0000000000001), 1.0) }
+    })
+    // where is this recording's A?
+    let (sx, sy): (f32, f32) = (0.0, 0.0)
+    for l in looks { for p in l.parts { if p.f > 200.0 && p.f < 2000.0 { let m = midi_of(p.f); let a = TAU * (m - std.f32.floor(m)); sx += p.w * std.f32.cos(a); sy += p.w * std.f32.sin(a) } } }
+    let off = std.f32.atan2(sy, sx) / TAU
+    let out = Tones { notes: [], chroma: [], bass: [], pitched: [], grate: [], line: [], lead: [], fine: [], tuning: off * 100.0 }
+    for l in looks {
+        let c = chroma_of(l.parts.view_of(), off)
+        for n in l.notes { let m = n.midi - off; c[(m + 0.5).to_u64() % 12] += n.strength * 0.5 }
+        let b: Vec<f32> = Vec.filled(12, 0.0)
+        let low: f32 = 999.0
+        for n in l.notes { if n.midi < 57.0 && n.midi < low && n.strength > l.notes[0].strength * 0.3 { low = n.midi } }
+        if low < 900.0 { b[(low - off + 0.5).to_u64() % 12] = 1.0 }
+        out.chroma.push(scaled(c.view_of())); out.bass.push(move b)
+        out.notes.push(l.notes.clone()); out.pitched.push(l.pitched); out.grate.push(grating(l.parts.view_of()))
+    }
+    // the leading line, 50 times a second
+    let quick: Vec<u64> = []
+    for i in 0..(steps * 5 / 2) { quick.push(i) }
+    let tops = std.tasks.par_map_dynamic(quick.view_of(), 16, |i| {
+        let mag = short.look(x.view_of(), i * 960 + 480)
+        let parts = partials(mag.view_of(), 8192, gains.view_of(), 40)
+        notes_in(parts.view_of(), 5, 0.25)
+    })
+    let path = lead_line(tops)
+    for i in 0..tops.len() { out.fine.push(if path[i] < tops[i].len() { tops[i][path[i]].midi } else { 0.0 }) }
+    for i in 0..steps {
+        // a step is two and a half quick looks
+        let (m, w, all, n): (f32, f32, f32, f32) = (0.0, 0.0, 0.0, 0.0)
+        for j in (i * 5 / 2)..std.num.min(i * 5 / 2 + 3, tops.len()) {
+            for t in tops[j] { all += t.strength }
+            if path[j] < tops[j].len() { m = tops[j][path[j]].midi; w += tops[j][path[j]].strength; n += 1.0 }
+        }
+        out.line.push(if n >= 2.0 { m } else { 0.0 })
+        out.lead.push(if n >= 2.0 && all > 0.0 { w / all } else { 0.0 })
+    }
+    out
+}
+
+/// Which note of each moment belongs to the line a listener would follow: strong, high, and not jumping about.
+/// Returns 9 where nothing leads.
+fn lead_line(tops: Vec<Vec<Pitch>>) -> Vec<u64> {
+    let n = tops.len()
+    let ref_: Vec<f32> = []
+    for t in tops { ref_.push(if t.len() > 0 { t[0].strength } else { 0.0 }) }
+    let usual = std.num.max(rank(ref_.view_of(), 0.7), 0.000001)
+    // six places to be: five notes or none
+    let score: Vec<f32> = Vec.filled(6, 0.0)
+    let back: Vec<Vec<u8>> = []
+    for i in 0..n {
+        let next: Vec<f32> = Vec.filled(6, -1000000000.0)
+        let from: Vec<u8> = Vec.filled(6, 5u8)
+        for s in 0..6u64 {
+            let (gain, here): (f32, f32) = if s < tops[i].len() { let t = tops[i][s]; (std.num.min(t.strength / usual, 1.6) * (0.75 + 0.35 * ramp(t.midi, 45.0, 72.0)) - 0.30, t.midi) } else if s == 5 { (0.0, 0.0) } else { (-1000000.0, 0.0) }
+            for q in 0..6u64 {
+                let cost: f32 = if i == 0 { 0.0 } else if q == 5 || s == 5 { if q == s { 0.0 } else { 0.5 } } else if q < tops[i - 1].len() { let d = std.f32.abs(tops[i - 1][q].midi - here); if d < 0.8 { 0.0 } else { 0.55 + 0.06 * std.num.min(d, 24.0) } } else { 1000000.0 }
+                let v = score[q] + gain - cost
+                if v > next[s] { next[s] = v; from[s] = q.to_u8() }
+            }
+        }
+        for s in 0..6u64 { score[s] = next[s] }
+        back.push(move from)
+    }
+    let at: u64 = 5
+    for s in 0..6u64 { if score[s] > score[at] { at = s } }
+    let out: Vec<u64> = Vec.filled(n, 9)
+    for k in 0..n { let i = n - 1 - k; out[i] = if at == 5 { 9 } else { at }; at = back[i][at].to_u64() }
+    out
+}
+/// A MIDI number as a note name: 69 is A4.
+fn note_name(m: f32) -> str { let k = std.num.max(m + 0.5, 0.0).to_u64(); "${NAMES[k % 12]}${(k / 12).to_i64() - 1}" }
+/// The chord over a stretch of steps, or nothing when no named chord fits.
+fn chord_over(t: Tones, a: u64, b: u64) -> str {
+    let (c, low): (Vec<f32>, Vec<f32>) = (Vec.filled(12, 0.0), Vec.filled(12, 0.0))
+    let p: f32 = 0.0
+    let n = std.num.max(b - a, 1).to_f32()
+    for i in a..std.num.min(b, t.chroma.len()) { p += t.pitched[i] / n; for k in 0..12u64 { c[k] += t.chroma[i][k] * t.pitched[i] / n; low[k] += t.bass[i][k] / n } }
+    if p < 0.25 { return "" }
+    let (which, how, _lead) = chord_of(c.view_of(), low.view_of())
+    if how < 0.80 { "" } else { chord_name(which) }
+}

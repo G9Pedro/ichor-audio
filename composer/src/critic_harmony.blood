@@ -1,0 +1,355 @@
+/// Harmony and voice leading: what each note is to its chord, and how the lines move against each other.
+namespace composer
+
+/// How one note stands in the harmony.
+@derive(Copy, Eq) enum Stand { Chord, Passing, Lean, Colour, Loose, Wrong }
+
+/// The notes of one part in one voice, counted from the top, in order.
+fn Song.voice_line(s: Song, part: u64, from_top: i64) -> Vec<Ev> {
+    let out: Vec<Ev> = []
+    for e in s.notes { if e.part == part && e.hit == 0 && e.stack - 1 - e.voice == from_top { out.push(e) } }
+    out
+}
+
+/// What a note is to the chord it starts on, given its neighbours.
+fn Song.stands(s: Song, line: Vec<Ev>, i: u64) -> Stand {
+    let e = line[i]
+    let .Some(k) = s.chord_at(e.at) else { return .Chord }
+    let c = s.chords[k].chord.clone()
+    if e.tone || c.empty || c.holds(e.midi) { return .Chord }
+    let into = i > 0 && line[i - 1].end() >= e.at - QUARTER / 2 && size(line[i - 1].midi - e.midi) <= 2
+    let out_ = i + 1 < line.len() && line[i + 1].at - e.end() <= QUARTER / 2 && size(line[i + 1].midi - e.midi) <= 2
+    let strong = s.weight(e.at)
+    let next_long = if i + 1 < line.len() { line[i + 1].long } else { 0 }
+    let next_strong = if i + 1 < line.len() { s.weight(line[i + 1].at) } else { 0 }
+    let leaning = strong >= 1 && strong >= next_strong && (e.long * 3 >= next_long)
+    if out_ && leaning && resolves(s, line, i) { return .Lean }
+    if into && out_ { return .Passing }
+    // an escape or a reach: a small weak note that touches its neighbour on one side only
+    if (into || out_) && strong <= 1 && e.long <= QUARTER { return .Passing }
+    if e.long <= QUARTER / 2 && strong == 0 { return .Passing }
+    let near = false
+    for m in c.classes() { let d = wrap(e.midi - m, 12); if d == 1 { near = true } }
+    // ninths, sixths and major sevenths colour a chord; a half step above a chord tone fights it
+    if !near { return .Colour }
+    if s.comes_early(e) { return .Passing }
+    if out_ || (into && strong < 3 && e.long <= s.sections[e.sec].metre.beat()) { .Loose } else { .Wrong }
+}
+/// Whether the note gives way by step to a chord note, at once or after a small turn within the bar.
+fn resolves(s: Song, line: Vec<Ev>, i: u64) -> bool {
+    let e = line[i]
+    let bar = s.sections[e.sec].metre.bar()
+    let j = i + 1
+    while j < line.len() && j <= i + 3 && line[j].at < e.end() + bar {
+        let d = size(line[j].midi - e.midi)
+        if d > 0 && d <= 2 {
+            let .Some(k) = s.chord_at(line[j].at) else { return true }
+            if s.chords[k].chord.empty || s.chords[k].chord.holds(line[j].midi) { return true }
+        }
+        j += 1
+    }
+    // a walk by step, on in one direction, until it reaches a chord note: F# E D over G
+    let (x, way): (u64, i64) = (i + 1, 0)
+    while x < line.len() && x <= i + 3 && line[x].at <= e.end() + bar {
+        let d = line[x].midi - line[x - 1].midi
+        if d == 0 || size(d) > 2 || d * way < 0 { break }
+        way = d
+        let .Some(k) = s.chord_at(line[x].at) else { return true }
+        if s.chords[k].chord.empty || s.chords[k].chord.holds(line[x].midi) { return true }
+        x += 1
+    }
+    // the note stays and the harmony comes to meet it
+    if i + 1 < line.len() && line[i + 1].midi == e.midi && line[i + 1].at - e.end() < QUARTER / 2 {
+        if s.chord_at(line[i + 1].at) is .Some(k) { if s.chords[k].at > e.at && s.chords[k].chord.holds(e.midi) { return true } }
+    }
+    false
+}
+/// Whether a note is the next chord's note come early.
+fn Song.comes_early(s: Song, e: Ev) -> bool {
+    let .Some(k) = s.chord_at(e.end()) else { return false }
+    s.chords[k].at > e.at && e.end() - e.at <= 2 * s.sections[e.sec].metre.beat() && !s.chords[k].chord.empty && s.chords[k].chord.holds(e.midi)
+}
+
+fn check_harmony(mut s: Song, q: Study) {
+    for p in 0..s.parts.len() {
+        // drums mark the ground; their notes are neither right nor wrong against a chord
+        if s.parts[p].role == .Drum { continue }
+        let most_voices: i64 = 0
+        for e in s.notes { if e.part == p { most_voices = most(most_voices, e.stack) } }
+        for v in 0..most_voices {
+            let line = s.voice_line(p, v)
+            for i in 0..line.len() { check_note(mut s, q, line, i) }
+        }
+    }
+    check_spoiled(mut s, q)
+    check_chords(mut s, q)
+}
+
+fn check_note(mut s: Song, q: Study, line: Vec<Ev>, i: u64) {
+    let e = line[i]
+    if e.run { return }
+    let .Some(k) = s.chord_at(e.at) else { return }
+    let c = s.chords[k].chord.clone()
+    let long = q.long(e)
+    let gives = resolves(s, line, i)
+    // a note held into a chord that does not want it
+    if !c.empty {
+        let j = k + 1
+        while j < s.chords.len() && s.chords[j].at < e.end() {
+            let d = s.chords[j].chord.clone()
+            let held = e.end() - s.chords[j].at
+            if !d.empty && !d.holds(e.midi) && held >= QUARTER / 2 && s.chords[j].at > e.at {
+                let near = false
+                for m in d.classes() { if wrap(e.midi - m, 12) == 1 { near = true } }
+                if !gives && near && e.leans != s.chords[j].at { s.fault(.Error, "L02 stuck note", e, "${s.name_of(e)} is still held when the chord turns to ${d.name}, a half step from its ${name_near(d, e.midi)}, and it never gives way", "let it fall or rise a step to a note of ${d.name}, or let it go before ${s.place(s.chords[j].at)}") }
+            }
+            j += 1
+        }
+    }
+    if e.leans >= 0 {
+        let at_chord = s.chord_at(e.leans)
+        let now = if at_chord is .Some(z) { s.chords[z].chord.clone() } else { c.clone() }
+        // the fourth of a sus chord is a lean already, and a sixth, seventh or ninth may be pressed like one
+        if now.holds(e.midi) && !now.empty && !now.plain_tone(e.midi) && !now.sus && !gives { return }
+        if now.holds(e.midi) && !now.empty && now.plain_tone(e.midi) { s.fault(.Warning, "L03 no lean", e, "${s.name_of(e)} is marked as leaning, but it is the ${now.calls(e.midi)} of ${now.name}: there is nothing to ache against", "lean on a note a step away from ${now.name}, or take the ~ away"); return }
+        if !gives {
+            let next = if i + 1 < line.len() && line[i + 1].midi == e.midi { "only says ${s.name_of(e)} again" } else if i + 1 < line.len() { "goes ${step_words(line[i + 1].midi - e.midi)} away to ${s.name_of(line[i + 1])}" } else { "is the last note of the line" }
+            let elsewhere = i + 1 < line.len() && now.holds(line[i + 1].midi) && gap_of(line[i + 1].midi - e.midi) <= 2
+            s.fault(if s.target == "rage" || elsewhere { .Warning } else { .Error }, "L01 unresolved", e, "${s.name_of(e)} leans on ${now.name} as a ${now.calls(e.midi)} and then $next: the ache is asked and never answered", "follow it by step with ${near_tones(s, now, e)}")
+        } else if i + 1 < line.len() && q.long(e) < 0.12 { s.fault(.Hint, "H07 short lean", e, "this lean lasts ${fixed(long * 1000.0, 0)} ms, too short to be felt", "give it at least as long as the note that answers it") }
+        return
+    }
+    let how = s.stands(line, i)
+    if how == .Wrong && long > 0.11 {
+        s.fault(.Error, "L04 wrong note", e, "${s.name_of(e)} is a ${c.calls(e.midi)} over ${c.name}, a half step from its ${name_near(c, e.midi)}, and it neither passes nor resolves: it will sound like a mistake", "use ${near_tones(s, c, e)}, or mark it as a lean with ~ and resolve it by step")
+    } else if how == .Loose && long > 0.2 {
+        s.fault(.Warning, "L04 wrong note", e, "${s.name_of(e)} rubs against the ${name_near(c, e.midi)} of ${c.name} and moves on without settling it", "let the next note be ${near_tones(s, c, e)}, or use one of those here")
+    } else if how == .Lean && (s.parts[e.part].role == .Tune || s.parts[e.part].role == .Counter || s.leads(e.part, e.sec)) && (long > 0.3 && s.weight(e.at) >= 2) {
+        s.fault(.Hint, "L05 unmarked lean", e, "${s.name_of(e)} leans on ${c.name} and resolves, which is good, but nobody told the players", "mark it ~ so they press into it and let the next note go")
+    }
+}
+/// How far apart two notes are when octaves do not count: 0 to 6 half steps.
+fn gap_of(d: i64) -> i64 { least(wrap(d, 12), wrap(0 - d, 12)) }
+fn name_near(c: Chord, midi: i64) -> str { for m in c.classes() { if wrap(midi - m, 12) == 1 { return c.calls(m) } }; "tones" }
+/// The chord notes on either side of a note, as names.
+fn near_tones(s: Song, c: Chord, e: Ev) -> str {
+    let (a, b): (i64, i64) = (0, 0)
+    for d in 1..5i64 { if a == 0 && c.holds(e.midi - d) { a = d }; if b == 0 && c.holds(e.midi + d) { b = d } }
+    let key = s.sections[e.sec].key
+    if a == 0 || b == 0 { return "a note of ${c.name}" }
+    "${key.name(key.spell_in(c, e.midi - a))} or ${key.name(key.spell_in(c, e.midi + b))}"
+}
+
+/// A lean whose answer is already sounding beside it, and plain clashes between parts.
+fn check_spoiled(mut s: Song, q: Study) {
+    for a in q.sounds {
+        let e = s.notes[a.ev]
+        if a.role == .Bass || a.role == .Drum || e.run { continue }
+        let .Some(k) = s.chord_at(e.at) else { continue }
+        // one remark for one lean, about whoever spoils it most
+        let (worst, hard, lasts): (Option<Sound>, bool, f64) = (.None, false, 0.0)
+        for b in q.sounds {
+            if b.at >= a.end { break }
+            if b.end <= a.at || b.part == a.part || b.role == .Bass || b.role == .Drum || b.midi < 48 { continue }
+            let d = size(a.midi - b.midi)
+            if d != 1 && d != 13 { continue }
+            let secs = q.clock.time(least(a.end, b.end)) - q.clock.time(most(a.at, b.at))
+            if secs < 0.25 { continue }
+            let f = s.notes[b.ev]
+            if f.run { continue }
+            let c = s.chords[k].chord.clone()
+            let both = c.holds(e.midi) && c.holds(f.midi) && !c.empty
+            if both { if d == 13 && secs > 0.6 && a.midi < b.midi && !s.has_style("minimal") { s.fault(.Warning, "H04 spoiled lean", e, "${s.name_of(e)} and the ${s.name_of(f)} of ${s.parts[b.part].name} stand a flat ninth apart for ${plain(secs)} s: both belong to ${c.name}, and it still grates", "turn the chord over so the lower one is on top, or drop one of them") }; continue }
+            if c.holds(f.midi) && !c.holds(e.midi) {
+                let leaning = e.leans >= 0 || s.weight(e.at) >= 2
+                // an answer lying an octave under the lean is the old and good way to do it
+                if !leaning || a.midi - b.midi == 13 { continue }
+                let harsh = d == 1 && secs > 0.5 && s.tools[b.tool].breath > 0.0 && s.notes[b.ev].style != .Pluck
+                if worst.is_none() || (harsh && !hard) { worst = .Some(b); hard = harsh; lasts = secs }
+            } else if !c.holds(e.midi) && !c.holds(f.midi) && a.part < b.part { s.fault(.Error, "L06 clash", e, "${s.name_of(e)} here and ${s.name_of(f)} in ${s.parts[b.part].name} grind against each other for ${plain(secs)} s, and neither belongs to ${c.name}", "move one of them to a note of ${c.name}") }
+        }
+        if worst is .Some(b) {
+            let f = s.notes[b.ev]
+            s.fault(if hard { .Error } else { .Warning }, "H04 spoiled lean", e, "${s.name_of(e)} leans, and ${s.parts[b.part].name} is already holding ${s.name_of(f)}, the answer, ${if size(a.midi - b.midi) == 1 { "a half step away" } else { "a flat ninth above" }} for ${plain(lasts)} s: the question is spoiled${if hard { " and it sounds like a mistake" } else { "" }}", "take ${s.name_of(f)} out of ${s.parts[b.part].name} until the lean resolves, or put it an octave lower than the lean")
+        }
+    }
+}
+
+/// The chords as a story: variety, inversions, loops.
+fn check_chords(mut s: Song, q: Study) {
+    let real: Vec<u64> = []
+    for i in 0..s.chords.len() { if !s.chords[i].chord.empty { real.push(i) } }
+    let bars: i64 = 0
+    for c in s.sections { bars += c.bars }
+    let plain_style = s.has_style("dance") || s.has_style("minimal") || s.has_style("groove")
+    if real.len() >= 12 && !s.has_style("hymn") && !plain_style {
+        let n: i64 = 0
+        for i in real { if s.chords[i].chord.bass == s.chords[i].chord.root { n += 1 } }
+        if n * 100 > 80 * real.len().to_i64() { s.fault_all(.Warning, "H13 root position", "${n} of ${real.len()} chords stand on their root, so the bass only jumps from floor to floor", "turn some over so the bass walks: Dm, A7/C#, Dm/F, Gm") }
+    }
+    if bars >= 16 && real.len() > 3 && !plain_style {
+        let same = true
+        for i in real { if s.chords[i].long != s.chords[real[0]].long { same = false } }
+        if same { s.fault_all(.Warning, "H09 even harmony", "every chord in $bars bars lasts exactly ${quarters(s.chords[real[0]].long)}: the ear learns the clock and stops listening", "let the chords come quicker toward a cadence and rest after it") }
+    }
+    // chords from outside
+    let (odd, last): (i64, i64) = (0, -1)
+    for i in real { let sp = s.chords[i].clone(); let key = s.sections[sp.sec].key; let out_ = false; for t in 0..3u64 { if sp.chord.tones[t] >= 0 && !key.holds(sp.chord.root + sp.chord.tones[t]) { out_ = true } }; let dominant = key.minor && wrap(sp.chord.root - key.home(), 12) == 7; if out_ && !dominant { odd += 1; last = i.to_i64() } }
+    if q.secs() > 90.0 && odd == 0 { s.fault_all(.Hint, "H10 no surprise", "no chord in ${fixed(q.secs(), 0)} s comes from outside the key: nothing opens under the listener's feet", "once, before or at the peak, use a chord a third away or a borrowed one: bVI, bII, iv in major") }
+    if bars >= 8 && odd * 16 > bars * 4 + 16 { if last >= 0 { s.fault_at(.Warning, "H11 too many surprises", s.chords[last.to_u64()].at, "$odd chords from outside the key in $bars bars: when everything is a surprise, nothing is", "keep one or two and make the rest expected, or change key and say so") } }
+    // a loop with nothing moving over it, across sections too
+    let (prints, starts): (Vec<str>, Vec<i64>) = ([], [])
+    for c in s.sections { for b in 0..c.bars { starts.push(c.at + b * c.metre.bar()); prints.push(s.bar_print(c.at + b * c.metre.bar(), c.metre.bar())) } }
+    let limit: i64 = if plain_style { 8 } else { 3 }
+    for period in 1..9u64 {
+        let (runs, b): (i64, u64) = (1, period)
+        while b + period <= prints.len() {
+            let same = true
+            for x in 0..period { if prints[b + x] != prints[b + x - period] { same = false } }
+            runs = if same { runs + 1 } else { 1 }
+            if runs > limit { s.fault_at(.Error, "H08 dead loop", starts[b], "the same $period bar${if period > 1 { "s" } else { "" }}, every player and every note, for the ${runs}th time: the listener left two rounds ago", "change one thing each time: the tune, the bass, who plays, how high, how loud"); return }
+            b += period
+        }
+    }
+}
+/// Everything that happens in a bar, as text, to see whether another bar is the same.
+fn Song.bar_print(s: Song, at: i64, bar: i64) -> str {
+    let out = ""
+    let (lo, hi): (u64, u64) = (0, s.notes.len())
+    while lo < hi { let mid = (lo + hi) / 2; if s.notes[mid].at < at { lo = mid + 1 } else { hi = mid } }
+    while lo < s.notes.len() && s.notes[lo].at < at + bar { let e = s.notes[lo]; out.push("${e.part}.${e.at - at}.${e.long}.${e.midi}.${(e.loud * 12.0).to_i64()} "); lo += 1 }
+    if out == "" { "silence $at" } else { out }
+}
+
+/// The lowest sounding note at a tick, and the one above it.
+fn low_pair(q: Study, tick: i64) -> (Option<Sound>, Option<Sound>) {
+    let (a, b): (Option<Sound>, Option<Sound>) = (.None, .None)
+    for x in q.sounds {
+        if x.at > tick { break }
+        if x.end <= tick || x.role == .Drum { continue }
+        if a is .Some(l) { if x.midi < l.midi { b = a; a = .Some(x) } else if x.midi > l.midi { if b is .Some(m) { if x.midi < m.midi { b = .Some(x) } } else { b = .Some(x) } } } else { a = .Some(x) }
+    }
+    (a, b)
+}
+
+fn check_voices(mut s: Song, q: Study) {
+    // the ground of the music: which part is the bass
+    let bass: Vec<Ev> = []
+    let low_parts: Vec<u64> = []
+    for p in 0..s.parts.len() { if s.parts[p].role == .Bass { low_parts.push(p) } }
+    for e in s.notes { if e.hit == 0 && low_parts.contains(e.part) && e.voice == 0 && (bass.len() == 0 || bass[bass.len() - 1].at < e.at) { bass.push(e) } }
+    // the tune and the bass must not walk hand in hand
+    let (run, told): (i64, i64) = (0, 0)
+    let (ta, ba): (Option<Ev>, Option<Ev>) = (.None, .None)
+    let (same_way, moves): (i64, i64) = (0, 0)
+    for t in q.tune {
+        if low_parts.contains(t.part) { continue }
+        let b0: Option<Ev> = .None
+        for b in bass { if b.at == t.at { b0 = .Some(b); break }; if b.at > t.at { break } }
+        let .Some(b) = b0 else { continue }
+        if ta is .Some(x) { if ba is .Some(y) {
+            let (i0, i1) = (wrap(x.midi - y.midi, 12), wrap(t.midi - b.midi, 12))
+            if x.midi != t.midi && y.midi != b.midi {
+                moves += 1
+                let up = (t.midi > x.midi) == (b.midi > y.midi)
+                if up { same_way += 1 }
+                if i0 == i1 && (i0 == 0 || i0 == 7) && up && t.at - x.end() <= QUARTER {
+                    run += 1
+                    if run == 1 && told < 4 { told += 1; let word = if i0 == 0 { "octaves" } else { "fifths" }; s.fault(if q.lyrical || s.has_style("hymn") { .Error } else { .Warning }, "V01 parallels", t, "the tune goes ${s.name_of(x)} to ${s.name_of(t)} while ${s.parts[b.part].name} goes ${s.name_of(y)} to ${s.name_of(b)}: parallel $word, and two lines become one hollow one", "move the bass the other way, or hold it; if you want them together, write it as one part with a doubling") }
+                } else { run = 0 }
+            }
+        } }
+        ta = .Some(t); ba = .Some(b)
+    }
+    if moves >= 12 && same_way * 100 > 62 * moves && !s.has_style("hymn") { s.fault_all(.Warning, "V05 same direction", "bass and tune move the same way ${same_way * 100 / moves} percent of the time, like one shape drawn twice", "let the bass fall where the tune climbs: contrary motion is what opens the space") }
+    // a bass that only knows roots
+    let (hops, steps): (i64, i64) = (0, 0)
+    for i in 1..bass.len() {
+        let d = size(bass[i].midi - bass[i - 1].midi)
+        if d == 0 || d == 12 { continue }
+        let .Some(k) = s.chord_at(bass[i].at) else { continue }
+        if (d == 5 || d == 7) && wrap(bass[i].midi - s.chords[k].chord.root, 12) == 0 { hops += 1 } else { steps += 1 }
+    }
+    if hops + steps >= 10 && hops * 100 > 70 * (hops + steps) && q.lyrical { s.fault_all(.Warning, "V06 bass of roots", "the bass jumps from root to root ${hops * 100 / (hops + steps)} percent of the time: it marks the chords and sings nothing", "use inversions, D C# D F G, so the bass is a second tune") }
+    // the other pairs of voices
+    let lines: Vec<u64> = []
+    for p in 0..s.parts.len() { let r = s.parts[p].role; if r == .Tune || r == .Counter || r == .Inner || r == .Pad || r == .Bass { lines.push(p) } }
+    let bars: i64 = 0
+    for c in s.sections { bars += c.bars }
+    let found: Vec<(Ev, Ev, str)> = []
+    let doubled: Vec<str> = []
+    for i in 0..lines.len() { for j in i + 1..lines.len() {
+        let (a, b) = (s.voice_line(lines[i], 0), s.voice_line(lines[j], 0))
+        let tune_bass = (s.parts[lines[i]].role == .Tune && s.parts[lines[j]].role == .Bass) || (s.parts[lines[j]].role == .Tune && s.parts[lines[i]].role == .Bass)
+        if tune_bass { continue }
+        // one pad an octave under another is a colour, not a fault
+        let pads = s.parts[lines[i]].role == .Pad && s.parts[lines[j]].role == .Pad
+        let (x, y): (u64, u64) = (0, 0)
+        let was: Option<(Ev, Ev)> = .None
+        let (hits, both): (Vec<(Ev, Ev, str)>, i64) = ([], 0)
+        // two or fewer in a row is an accident, more is a doubling somebody chose
+        let (row, chosen): (Vec<(Ev, Ev, str)>, i64) = ([], 0)
+        while x < a.len() && y < b.len() {
+            if a[x].at < b[y].at { x += 1; continue }
+            if b[y].at < a[x].at { y += 1; continue }
+            if was is .Some(w) {
+                let (i0, i1) = (wrap(w.0.midi - w.1.midi, 12), wrap(a[x].midi - b[y].midi, 12))
+                if w.0.midi != a[x].midi && w.1.midi != b[y].midi {
+                    both += 1
+                    if i0 == i1 && ((i0 == 0 && !pads) || i0 == 7) && (a[x].midi > w.0.midi) == (b[y].midi > w.1.midi) && a[x].at - w.0.at <= 2 * s.sections[a[x].sec].metre.bar() { row.push((a[x], b[y], if i0 == 0 { "octaves" } else { "fifths" })) }
+                    else { if row.len() > 2 { chosen += row.len().to_i64() } else { for h in row { hits.push((h.0, h.1, h.2.clone())) } }; row = [] }
+                }
+            }
+            was = .Some((a[x], b[y]))
+            x += 1; y += 1
+        }
+        if row.len() > 2 { chosen += row.len().to_i64() } else { for h in row { hits.push((h.0, h.1, h.2.clone())) } }
+        // together nearly all the time: one strand on two lines of paper
+        if both >= 6 && (chosen + hits.len().to_i64()) * 10 >= both * 7 { doubled.push("`${s.parts[lines[i]].name}` and `${s.parts[lines[j]].name}`") }
+        else { for h in hits { found.push((h.0, h.1, h.2.clone())) } }
+    } }
+    if doubled.len() > 0 { let shown = doubled.clone(); shown.truncate(4); s.fault_all(.Hint, "V02 hidden doubling", "${std.text.join(shown, ", ")}${if doubled.len() > 4 { " and ${doubled.len() - 4} more pairs" } else { "" }} move in step almost all the time: each pair is one strand, not two", "that is good scoring if you meant it; a shorter way to write it is one part with a doubling: part tune = violin 12 + viola 8vb") }
+    if found.len().to_i64() * 16 > bars && found.len() > 1 { let f = found[0].clone(); let when: Vec<i64> = []; for h in found { if !when.contains(h.0.at) { when.push(h.0.at) } }; s.fault(if when.len() > 6 && when.len().to_i64() * 3 > bars { .Error } else { .Warning }, "V02 parallels", f.0, "at ${when.len()} moment${if when.len() == 1 { "" } else { "s" }} two voices fall into parallel octaves or fifths and out again; here ${s.parts[f.0.part].name} and ${s.parts[f.1.part].name} in ${f.2}: the harmony goes flat like paper", "hold a common note in one of them, or move it the other way; &1 &2 &3 voices a pad without this") }
+    // inner voices that jump
+    let (jumps, all, where_): (i64, i64, Option<Ev>) = (0, 0, .None)
+    for p in 0..s.parts.len() {
+        if s.parts[p].role != .Inner && s.parts[p].role != .Pad { continue }
+        for v in 0..4i64 { let l = s.voice_line(p, v); for i in 1..l.len() { if l[i].midi != l[i - 1].midi && !l[i].run { all += 1; if size(l[i].midi - l[i - 1].midi) > 5 && l[i].at - l[i - 1].end() < QUARTER { jumps += 1; if where_.is_none() { where_ = .Some(l[i]) } } } } }
+    }
+    if all >= 8 && jumps * 5 > all { if where_ is .Some(e) { s.fault(.Warning, "V03 jumping middle", e, "the middle voices leap in ${jumps * 100 / all} percent of their moves: the ear hears patches, not people", "move each voice to the nearest note of the new chord, or write &1 &2 &3 and let the desk do it") } }
+    check_spacing(mut s, q)
+}
+/// The lowest note on which an interval still sounds as two notes: the wider it is, the lower it may stand.
+fn clear_above(half_steps: i64) -> i64 { if half_steps <= 1 { 52 } else if half_steps == 2 { 50 } else if half_steps == 3 { 48 } else if half_steps == 4 { 46 } else if half_steps <= 6 { 44 } else { 0 } }
+/// Mud at the bottom, and holes in the middle.
+fn check_spacing(mut s: Song, q: Study) {
+    let (mud, hole, far): (i64, i64, i64) = (0, 0, 0)
+    for c in s.sections.clone() {
+        let step = c.metre.beat()
+        let (since, thick): (i64, Option<(Sound, Sound)>) = (0, .None)
+        let t = c.at
+        while t < c.at + c.bars * c.metre.bar() {
+            let (a, b) = low_pair(q, t)
+            if a is .Some(l) { if b is .Some(m) {
+                let d = m.midi - l.midi
+                let secs = q.clock.time(least(l.end, m.end)) - q.clock.time(most(l.at, m.at))
+                if l.midi < clear_above(d) && secs > 0.5 && mud < 6 {
+                    let e = s.notes[m.ev]
+                    let bad = l.midi < 43 && d < 5 && l.loud > 0.2
+                    let was = s.remarks.len()
+                    s.fault(if bad { .Error } else { .Warning }, "V07 mud", e, "${note_name(l.midi)} and ${note_name(m.midi)} are ${step_words(d)} apart down where only fifths and octaves stay clear: a growl, not a chord", "lift the upper one an octave with ', or leave it out")
+                    if s.remarks.len() > was { mud += 1 }
+                }
+                // the bass should not be alone in the cellar while the band is loud
+                if l.loud > 0.6 && m.loud > 0.6 && d > 19 && l.role == .Bass { far += 1; if far == 3 { s.fault(.Warning, "V09 far bass", s.notes[l.ev], "the bass stands ${size(d)} half steps under the next voice while the band plays loud: the bottom falls off", "put cellos, bassoon or a trombone in between, or raise the bass an octave") } }
+            } }
+            // holes between the upper voices
+            let up: Vec<i64> = []
+            let loud: f64 = 0.0
+            for x in q.sounds { if x.at > t { break }; if x.end > t && x.role != .Drum { up.push(x.midi); loud = std.num.max(loud, x.loud) } }
+            if loud > 0.6 && up.len() >= 4 { up.sort(); for i in 2..up.len() { if up[i] - up[i - 1] > 14 { hole += 1; if hole == 2 { s.fault_at(.Warning, "V08 empty middle", t, "loud, with nothing between ${note_name(up[i - 1])} and ${note_name(up[i])}: a big sound with a hole where its body should be", "put horns or violas in the gap") }; break } } }
+            let _ = since; let _ = thick
+            t += step
+        }
+    }
+}

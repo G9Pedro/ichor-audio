@@ -1,0 +1,476 @@
+/// An orchestra worked out from how things move. Nothing in here is a recording.
+///
+/// A bowed string is a wave running between the finger and the bridge, and a bow that grips it and lets
+/// go. A piano note is a felt hammer meeting a stiff string and bouncing off. A drum is a skin with its
+/// own set of shapes. The hall is a box whose walls send every sound back.
+namespace orchestra
+
+pub const RATE: f32 = 48000.0
+const TAU: f32 = 6.2831855
+const PI: f32 = 3.1415927
+
+pub fn hz(midi: f32) -> f32 { 440.0 * std.f32.exp((midi - 69.0) * 0.057762265) }
+fn frame(s: f32) -> u64 { if s <= 0.0 { 0 } else { (s * RATE).to_u64() } }
+fn ease(x: f32) -> f32 { let k = std.num.clamp(x, 0.0, 1.0); k * k * (3.0 - 2.0 * k) }
+fn mix(a: f32, b: f32, k: f32) -> f32 { a + (b - a) * k }
+
+/// A pinch of chance. The same seed always gives the same take.
+@derive(Copy)
+struct Luck { s: u32 }
+@overflow(wrap)
+fn Luck.next(mut k: Luck) -> f32 { k.s = k.s * 1664525u32 + 1013904223u32; (k.s >> 8u32).to_f32() / 8388608.0 - 1.0 }
+@overflow(wrap)
+fn luck(at: f32, midi: f32, salt: u32) -> Luck { let k = Luck { s: (at * 7919.0 + midi * 104.0 + 1700.0).to_u32() * 2654435761u32 + salt * 7919u32 }; let _ = k.next(); let _ = k.next(); k }
+
+/// A state-variable filter: low, band and high at once.
+@derive(Copy)
+struct Filter { k: f32 = 1.0, a: f32 = 0.0, b: f32 = 0.0, c: f32 = 0.0, x: f32 = 0.0, y: f32 = 0.0, low: f32 = 0.0, band: f32 = 0.0, high: f32 = 0.0 }
+fn filter(f: f32, q: f32) -> Filter { let s = Filter {}; s.tune(f, q); s }
+fn Filter.tune(mut s: Filter, f: f32, q: f32) {
+    let w = PI * std.num.clamp(f, 10.0, 21000.0) / RATE
+    let g = std.f32.sin(w) / std.f32.cos(w)
+    s.k = 1.0 / q
+    s.a = 1.0 / (1.0 + g * (g + s.k))
+    s.b = g * s.a
+    s.c = g * s.b
+}
+fn Filter.feed(mut s: Filter, v: f32) {
+    let d = v - s.y
+    let p = s.a * s.x + s.b * d
+    let q = s.y + s.b * s.x + s.c * d
+    s.x = 2.0 * p - s.x
+    s.y = 2.0 * q - s.y
+    s.low = q
+    s.band = p * s.k
+    s.high = v - s.k * p - q
+}
+
+/// What a section plays into: the two ends of the row it sits in.
+pub struct Row { pub a: Vec<f32>, pub b: Vec<f32> }
+pub fn Row.new(seconds: f32) -> Row { let n = (seconds * RATE).to_u64(); Row { a: Vec.filled(n, 0.0), b: Vec.filled(n, 0.0) } }
+fn Row.add(mut t: Row, i: u64, x: f32, side: f32) { if i < t.a.len() { t.a[i] += x * (1.0 - side); t.b[i] += x * side } }
+
+/// One note in somebody's part. `to` is how loud it ends; `slur` keeps the bow going from the note before.
+@derive(Copy)
+pub struct Note { pub at: f32, pub midi: f32, pub long: f32, pub v: f32 = 0.5, pub to: f32 = -1.0, pub slur: bool = false, pub shake: f32 = 1.0 }
+
+// ---------------------------------------------------------------------------------------------- strings
+
+/// A family of bowed instruments: how the string loses its edge, where the bow sits, and how it trembles.
+@derive(Copy)
+pub struct Fiddle { pub dull: f32, pub ring: f32, pub reach: f32, pub press: f32, pub rate: f32, pub deep: f32, pub touch: f32, pub grip: f32, pub haste: f32, pub lean: f32, pub ease_: f32, pub die: f32, pub low: f32, pub even: [f32; 48],
+    /// For bounced strokes: how fast the hand moves, how much the hair hisses, and how much of the bow's own push gets through.
+    pub hand: f32 = 0.02, pub hiss: f32 = 1.0, pub thump: f32 = 1.0 }
+/// No two notes on a wooden box are equally loud. Players hear that and bow around it; these are the decibels.
+const VIOLIN_EVEN: [f32; 48] = [-0.5, -0.2, -0.9, -0.8, -1.8, -0.5, 0.7, 0.0, -3.0, -1.5, -4.4, -0.7, -2.4, -1.9, -1.0, 0.2, -4.7, -3.0, -0.1, 0.7, -1.1, -0.5, 1.6, 1.6, 1.1, 0.9, 1.3, -1.0, -0.9, -2.0, 0.9, 0.8, 1.5, 2.3, 3.7, 4.3, 2.9, 3.9, 4.8, 4.3, 2.3, 3.3, 3.6, 3.2, 1.5, 2.7, 4.2, 5.3]
+pub const VIOLIN: Fiddle = Fiddle { dull: 0.42, ring: 0.9955, reach: 0.115, press: 0.34, rate: 5.9, deep: 0.17, touch: 0.0565, grip: 1.524, haste: 2.374, lean: 0.6, ease_: 0.6, die: 81.7, low: 55.0, even: VIOLIN_EVEN, hand: 0.0283, hiss: 0.935, thump: 0.723 }
+const VIOLA_EVEN: [f32; 48] = [-0.6, 0.4, 1.9, 1.1, -0.1, -1.2, -3.2, 0.3, -1.6, -1.8, -1.6, -3.6, -1.1, -1.5, 1.1, -0.5, -1.6, -1.4, -2.2, -4.3, -4.5, -1.0, 0.1, -1.7, -1.2, -1.7, 0.0, -1.0, -1.8, 0.3, 2.9, 2.0, 3.3, 4.5, 4.8, 4.1, 3.8, 4.8, 4.7, 3.7, 3.6, 5.1, 4.8, 3.8, 3.9, 4.5, 4.8, 4.3]
+pub const VIOLA: Fiddle = Fiddle { dull: 0.50, ring: 0.9950, reach: 0.120, press: 0.34, rate: 5.6, deep: 0.16, touch: 0.0961, grip: 0.858, haste: 1.848, lean: 0.65, ease_: 0.5, die: 66.2, low: 48.0, even: VIOLA_EVEN, hand: 0.01404, hiss: 0.5, thump: 0.866 }
+const CELLO_EVEN: [f32; 48] = [-0.0, 2.5, 0.4, 1.2, -0.5, -1.0, -2.3, -2.5, -1.1, -1.3, 0.7, -1.1, -1.4, -0.8, 2.5, 2.6, -0.1, -1.3, -4.6, -2.4, -5.4, -1.0, 0.5, -2.9, 0.9, 0.8, 1.6, -2.0, -3.8, -0.5, -3.1, 0.3, -0.8, 2.0, 3.1, 2.7, 3.8, 5.8, 6.7, 5.3, 4.7, 6.5, 5.5, 4.8, 5.2, 6.3, 7.8, 7.8]
+pub const CELLO: Fiddle = Fiddle { dull: 0.58, ring: 0.9945, reach: 0.125, press: 0.36, rate: 5.3, deep: 0.15, touch: 0.0541, grip: 0.976, haste: 1.33, lean: 0.55, ease_: 0.4, die: 46.1, low: 36.0, even: CELLO_EVEN, hand: 0.006, hiss: 0.86, thump: 0.529 }
+const BASS_EVEN: [f32; 48] = [-0.6, -0.7, 0.0, -0.8, -0.3, 0.6, -2.2, -4.1, -4.0, 0.0, -0.8, -0.9, 2.9, -1.1, -4.5, -4.8, -5.3, -2.5, -2.2, -8.0, -4.4, -6.3, 0.1, -0.1, 4.7, -3.1, -0.2, -2.7, -6.9, -3.7, 3.9, -1.9, 0.1, -0.6, 1.2, 1.6, 3.5, 3.9, 2.6, 1.1, -0.6, 1.3, 4.2, 3.5, 2.5, 4.9, 5.0, 4.6]
+pub const BASS: Fiddle = Fiddle { dull: 0.68, ring: 0.9930, reach: 0.130, press: 0.38, rate: 4.8, deep: 0.10, touch: 0.0995, grip: 1.262, haste: 1.896, lean: 0.42, ease_: 0.6, die: 39.8, low: 28.0, even: BASS_EVEN, hand: 0.0411, hiss: 0.468, thump: 1.0 }
+
+const HOLD: u64 = 4096
+/// How easily the string twists, against how easily it moves sideways.
+const TWIST: f32 = 0.35
+/// How much the hair hisses.
+const ROSIN: f32 = 0.10
+
+/// Reads a wave between samples.
+fn tap(line: [f32], head: u64, back: f32) -> f32 {
+    let whole = back.to_u64()
+    let t = back - whole.to_f32()
+    let i = head + HOLD - whole
+    let (a, b, c, d) = (line[(i + 1) % HOLD], line[i % HOLD], line[(i - 1) % HOLD], line[(i - 2) % HOLD])
+    let (c1, c2, c3) = (0.5 * (c - a), a - 2.5 * b + 2.0 * c - 0.5 * d, 0.5 * (d - a) + 1.5 * (b - c))
+    ((c3 * t + c2) * t + c1) * t + b
+}
+
+/// One player with one string and one bow, for a whole line of music.
+fn Row.player(mut t: Row, line: Vec<Note>, f: Fiddle, seat: u32, seats: u32, off: bool) {
+    let k = luck(line[0].at + seat.to_f32() * 3.7, line[0].midi, 20 + seat)
+    let _ = k.next()
+    let side = chair(seat, seats)
+    // nobody in a section starts together; the louder the note, the harder they try
+    let loose: f32 = if seats < 3 { 0.004 } else { 0.027 - 0.017 * line[0].v }
+    let late = loose * (k.next() + k.next()) + 0.004 * seat.to_f32() / seats.to_f32()
+    let sour = 0.045 * k.next()
+    let reach = f.reach * (1.0 + 0.16 * k.next())
+    let press = f.press * (1.0 + 0.22 * k.next())
+    let (rate, wide) = (f.rate * (1.0 + 0.09 * k.next()), f.deep * (1.0 + 0.30 * k.next()))
+    let spin = PI * k.next()
+    let nut: Vec<f32> = Vec.filled(HOLD, 0.0)
+    let brg: Vec<f32> = Vec.filled(HOLD, 0.0)
+    let first = line[0].at + late
+    let last = line[line.len() - 1]
+    let from = if first > 0.06 { first - 0.06 } else { 0.0 }
+    let (start, n) = (frame(from), frame(last.at + last.long + 1.1 - from))
+    let (idx, going): (u64, bool) = (0, false)
+    let dir: f32 = if seat % 2 == 0 { 1.0 } else { -1.0 }
+    let (now, slide): (f32, f32) = (line[0].midi, 0.0)
+    let (vb, pr, want_v, want_p): (f32, f32, f32, f32) = (0.0, 0.0, 0.0, 0.0)
+    let (length, step): (f32, f32) = (RATE / hz(now), 0.0)
+    let (lp, dc, grip): (f32, f32, bool) = (0.0, 0.0, true)
+    let hair: f32 = 0.0
+    let drift: f32 = 0.0
+    let (mus, mud, v0): (f32, f32, f32) = (0.8, 0.3, 0.10)
+    let head: u64 = 0
+    // the string also twists under the hair, and the twist runs five times faster than the wave
+    let (tn, tb): (Vec<f32>, Vec<f32>) = (Vec.filled(HOLD, 0.0), Vec.filled(HOLD, 0.0))
+    let (tw1, tw2): (f32, f32) = (0.0, 0.0)
+    let blur = f.dull
+    let lag = blur / (1.0 - blur)
+    let nudge = 0.010 * k.next()
+    let hold: f32 = 1.0
+    let (lean, leaning): (f32, f32) = (1.0, 1.0)
+    let (veil, open_): (f32, f32) = (0.0, 0.5)
+    // how fast the arm gets going: a whisper is drawn out of the string, a shout is thrown at it
+    let zeal: f32 = 1.0
+    let hiss: f32 = if off { f.hiss } else { 1.0 }
+    let (thud, thud2) = (filter(hz(line[0].midi) * 0.7, 0.54), filter(hz(line[0].midi) * 0.7, 1.31))
+    for i in 0..n {
+        let s = from + i.to_f32() / RATE
+        if i % 32 == 0 {
+            // which note, and what the hands are doing
+            while idx + 1 < line.len() && s >= line[idx + 1].at + late + (if line[idx + 1].slur { nudge * 0.6 } else { nudge }) {
+                idx += 1
+                if !line[idx].slur { dir = 0.0 - dir }
+                nudge = 0.009 * k.next()
+            }
+            let note = line[idx]
+            let u = s - note.at - late
+            let on = u >= 0.0 && u < note.long
+            going = on
+            let x = std.num.clamp(u / std.num.max(note.long, 0.01), 0.0, 1.0)
+            let loud = if note.to < 0.0 { note.v * (1.0 + (if note.long > 0.45 { 0.10 * std.f32.sin(PI * x) } else { 0.0 })) } else { mix(note.v, note.to, ease(x)) }
+            now += (note.midi - now) * (if note.slur { 0.045 } else { 0.30 })
+            drift += (k.next() * 0.022 - drift) * 0.02
+            let shake = wide * note.shake * ease((u - 0.10) / 0.38) * std.f32.sin(TAU * rate * s + spin + 0.7 * std.f32.sin(s * 1.9 + spin))
+            let target = RATE / hz(now + sour + drift + shake) - lag - 2.0
+            step = (target - length) / 32.0
+            let at = std.num.clamp(note.midi - f.low, 0.0, 46.9)
+            leaning = std.f32.exp(0.11512925 * mix(f.even[at.to_u64()], f.even[at.to_u64() + 1], at - at.to_u64().to_f32()))
+            if i == 0 { lean = leaning }
+            // softly, the bow drifts toward the fingerboard and the top goes out of the sound
+            open_ += (1.0 - std.f32.exp(-TAU * 850.0 * std.f32.exp(3.0 * loud) / RATE) - open_) * 0.2
+            if i == 0 { length = target; step = 0.0 }
+            if off { thud.tune(hz(note.midi) * 0.7, 0.54); thud2.tune(hz(note.midi) * 0.7, 1.31) }
+            zeal = if note.slur { 1.0 } else { 0.50 + 2.6 * loud * loud }
+            want_v = if on { dir * (0.035 + 0.40 * loud * loud + 0.10 * loud) } else { 0.0 }
+            let bite = if note.slur { 1.0f32 } else { 1.0 + 0.5 * std.f32.exp(-u * 18.0) }
+            want_p = if on { press * f.lean * (0.62 + 0.62 * loud) * bite * std.f32.abs(want_v) / (reach * 0.5) } else { 0.0 }
+            if off {
+                // A bounced stroke. The bow lands while it is still turning round, so the hair has the string before it
+                // pulls; the string lets go just before the bow is at its heaviest; then the bow has left and it rings.
+                let t = (u + 0.22 * f.touch) / std.num.max(f.touch, note.long * 0.9)
+                going = t >= 0.0 && t < 1.0
+                let full = 0.05 + 0.34 * loud * loud + 0.14 * loud
+                want_v = if going { dir * full * f.haste * std.f32.sin(PI * (t - 0.14) / 1.16) } else { 0.0 }
+                want_p = if going { press * f.grip * (0.90 + 0.30 * loud) * full / (reach * 0.5) * std.f32.sin(PI * t) } else { 0.0 }
+            }
+            hold = if off { if going { f.ring } else { std.f32.exp(-0.11512925 * f.die / hz(now)) } } else if on { f.ring } else { f.ring - 0.030 }
+        }
+        length += step
+        vb += (want_v - vb) * (if off { f.hand } else { 0.0014 * f.ease_ * zeal })
+        pr += (want_p - pr) * (if off { f.hand } else if going { 0.0050 } else if off { 0.0200 } else { 0.0011 })
+        hair += (k.next() - hair) * 0.35
+        let lb = length * reach
+        let ln = length - lb
+        let from_nut = 0.0 - tap(nut.view_of(), head, ln)
+        let raw = tap(brg.view_of(), head, lb)
+        lp += (1.0 - blur) * (raw - lp)
+        let from_brg = 0.0 - lp * hold
+        let ta = 0.0 - 0.90 * tn[(head + HOLD - std.num.max(2.0, ln * 0.19).to_u64()) % HOLD]
+        let tz = 0.0 - 0.90 * tb[(head + HOLD - std.num.max(2.0, lb * 0.19).to_u64()) % HOLD]
+        tw1 += 0.5 * (ta - tw1); tw2 += 0.5 * (tz - tw2)
+        let vh = from_nut + from_brg + tw1 + tw2
+        // the bow holds the string until the string pulls harder than the hair can
+        let f_: f32 = 0.0
+        if pr > 0.00001 {
+            let p = pr * (1.0 + 0.10 * hiss * hair) * (1.0 + TWIST)
+            let dh = vh - vb
+            let sg: f32 = if dh >= 0.0 { 1.0 } else { -1.0 }
+            let ah = dh * sg
+            let b = v0 - ah + p * mud
+            let disc = b * b - 4.0 * v0 * (p * mus - ah)
+            let d: f32 = if disc > 0.0 { 0.5 * (std.f32.sqrt(disc) - b) } else { 0.0 }
+            if grip { if ah > p * mus { grip = false } } else if disc <= 0.0 || d <= 0.0 { grip = true }
+            f_ = if grip || d <= 0.0 { if ah > p * mus { 0.0 - sg * p * mus } else { 0.0 - dh } } else { sg * d - dh }
+        } else { grip = false }
+        head = (head + 1) % HOLD
+        let push = f_ / (1.0 + TWIST)
+        nut[head] = from_brg + push
+        brg[head] = from_nut + push
+        tn[head] = tw2 + (f_ - push)
+        tb[head] = tw1 + (f_ - push)
+        dc += (raw - dc) * 0.0012
+        lean += (leaning - lean) * 0.0008
+        // rosin: the hair tears at the string all through the stroke, and most in the first instant
+        veil += open_ * (raw - dc - veil + (k.next() - hair) * pr * ROSIN * hiss)
+        // the bow leaning on the string moves it aside without making a note; the box is too small to say so
+        if off { thud.feed(veil); thud2.feed(thud.high); t.add(start + i, (thud2.high + (veil - thud2.high) * f.thump) * lean, side) } else { t.add(start + i, veil * lean, side) }
+    }
+}
+
+/// A section on one line. `short` lifts the bow after each stroke and lets the string ring.
+pub fn Row.bow(mut t: Row, line: Vec<Note>, f: Fiddle, seats: u32) { for i in 0..seats { t.player(line, f, i, seats, false) } }
+pub fn Row.bounce(mut t: Row, line: Vec<Note>, f: Fiddle, seats: u32) { for i in 0..seats { t.player(line, f, i, seats, true) } }
+/// Only some desks of a bigger section, `from` up to `to`, so that the rest can sit elsewhere.
+pub fn Row.desks(mut t: Row, line: Vec<Note>, f: Fiddle, from: u32, to: u32, seats: u32, off: bool) { for i in from..to { t.player(line, f, i, seats, off) } }
+/// One player sits in the middle; of more, each sits at one end or the other, so nobody is in two places at once.
+fn chair(seat: u32, seats: u32) -> f32 { if seats < 2 { 0.5 } else if seat % 2 == 0 { 0.0 } else { 1.0 } }
+
+const HARP_WOOD: [f32; 24] = [0.0, -13.7, -9.0, -3.2, -32.0, 9.0, 5.6, -12.9, 7.7, 0.3, -1.7, -3.2, 1.5, -13.6, -11.1, -7.0, -24.0, 9.0, -2.8, -4.0, 3.1, 0.0, 0.0, 0.0]
+const VIOLIN_WOOD: [f32; 24] = [-20.0, -20.0, -20.0, -20.0, -20.0, -32.0, -14.3, 0.8, 7.7, 9.0, 4.5, -0.7, 9.0, -3.6, -3.4, 3.0, 6.8, 4.9, 4.4, -9.2, -15.0, -25.6, -32.0, -32.0]
+const VIOLA_WOOD: [f32; 24] = [-20.0, -18.0, -16.0, -32.0, -32.0, -3.4, 6.2, -8.1, 7.7, 5.5, 3.2, -7.3, -7.9, -1.3, -0.0, 1.4, -3.1, 0.7, -5.0, -32.0, -24.6, -32.0, -31.1, -15.7]
+const CELLO_WOOD: [f32; 24] = [-16.0, -32.0, 3.5, 9.0, -2.7, 8.4, 5.1, 8.5, 4.4, -9.8, -2.4, -2.5, -11.5, -6.8, -3.8, -3.4, -3.0, -8.2, -23.5, -28.6, -24.3, -18.6, -14.3, -20.0]
+const BASS_WOOD: [f32; 24] = [-0.7, -7.2, 0.0, 9.0, -15.9, 7.5, -4.5, -32.0, 0.3, -5.7, -9.4, -12.7, -2.2, -4.2, -3.8, -32.0, -32.0, -32.0, -26.2, -15.3, -12.5, -15.5, -18.1, -18.2]
+
+/// The wooden box under the strings: how much of each third of an octave it lets out, from 63 Hz up to 12 kHz,
+/// in decibels. The shapes were fitted to real instruments, which is where the wood gets its say.
+pub fn Row.body(mut t: Row, wood: [f32; 24], floor_: f32) {
+    for ch in 0..2u64 {
+        let skew: f32 = if ch == 0 { 0.985 } else { 1.018 }
+        let bank: Vec<Filter> = []
+        let gain: Vec<f32> = []
+        for j in 0..24u64 { bank.push(filter(62.5 * std.f32.exp(j.to_f32() * 0.23104906) * skew, 4.6)); gain.push(std.f32.exp(wood[j] * 0.11512925)) }
+        let bed = filter(floor_, 0.7)
+        for i in 0..t.a.len() {
+            bed.feed(if ch == 0 { t.a[i] } else { t.b[i] })
+            let y: f32 = 0.0
+            for j in 0..24u64 { bank[j].feed(bed.high); y += bank[j].band * gain[j] }
+            if ch == 0 { t.a[i] = y } else { t.b[i] = y }
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------- struck and plucked
+
+/// Between two measured pianos strings, on a log scale.
+fn between(midi: f32, low: f32, mid: f32, high: f32) -> f32 {
+    let (a, b, c) = (std.f32.ln(low), std.f32.ln(mid), std.f32.ln(high))
+    std.f32.exp(if midi < 60.0 { mix(a, b, std.num.clamp((midi - 36.0) / 24.0, -0.6, 1.0)) } else { mix(b, c, std.num.clamp((midi - 60.0) / 36.0, 0.0, 1.3)) })
+}
+
+/// One key of an upright. The hammer has weight and felt; the string pushes back; the sound is what is
+/// left on the string when they part. `felt` puts a strip of cloth between them.
+pub fn Row.key(mut t: Row, at: f32, midi: f32, v: f32, long: f32, felt: f32) {
+    let k = luck(at, midi, 1)
+    let f0 = hz(midi)
+    let ms = between(midi, 0.0350, 0.00393, 0.000467)      // string, kg
+    let mh = between(midi, 0.0049, 0.00297, 0.0022)        // hammer, kg
+    let stiff = between(midi, 2.2e9, 2.6e10, 4.0e12) * std.f32.exp(-3.4 * felt)
+    let power = (if midi < 60.0 { mix(2.3, 2.5, (midi - 36.0) / 24.0) } else { mix(2.5, 3.0, std.num.min((midi - 60.0) / 36.0, 1.0)) }) + 0.25 * felt
+    let bend = between(midi, 0.00018, 0.00038, 0.0060)     // inharmonicity of an upright
+    let spot: f32 = 0.121
+    let count = std.num.min((10500.0 / f0).to_u64() + 1, 70)
+    let (w, shape, q, qd): (Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>) = ([], [], [], [])
+    for j in 1..(count + 1) { let m = j.to_f32(); w.push(TAU * f0 * m * std.f32.sqrt(1.0 + bend * m * m)); shape.push(std.f32.sin(m * PI * spot)); q.push(0.0); qd.push(0.0) }
+    let sub: f32 = 1.0 / (RATE * 6.0)
+    let (y, yd): (f32, f32) = (0.0, 0.40 + 4.6 * v * v + 1.2 * v)
+    let left: u64 = 0
+    for i in 0..5200u64 {
+        let u: f32 = 0.0
+        for j in 0..count { u += q[j] * shape[j] }
+        let squeeze = y - u
+        let push = if squeeze > 0.0 { stiff * std.f32.exp(power * std.f32.ln(squeeze)) } else { 0.0 }
+        yd -= push / mh * sub
+        y += yd * sub
+        for j in 0..count { qd[j] += (2.0 / ms * shape[j] * push - w[j] * w[j] * q[j]) * sub; q[j] += qd[j] * sub }
+        if squeeze < 0.0 && i > 60 { left += 1; if left > 240 { break } }
+    }
+    // it rings: up and down, which the board drinks quickly, and side to side, which it hardly hears
+    let start = frame(at)
+    let let_go = 0.10 + 0.0014 * std.num.max(72.0 - midi, 0.0)
+    let n = frame(long + let_go * 3.0)
+    let side = std.num.clamp((midi - 30.0) / 66.0, 0.08, 0.92)
+    let life = std.f32.exp((60.0 - midi) * 0.033) * 7.5
+    let scale = 0.50 * ms * f0 * f0 * 0.00052 / 0.00393 * 3.93 * std.f32.exp((60.0 - midi) * 0.018)
+    for j in 0..count {
+        let m = (j + 1).to_f32()
+        let level = m * scale
+        let (a0, b0) = (q[j] * level, qd[j] / w[j] * level)
+        if std.f32.abs(a0) + std.f32.abs(b0) < 0.00000002 { continue }
+        let t60 = life / (1.0 + 0.055 * m + (w[j] / TAU) * (w[j] / TAU) * 0.000000045)
+        for (string, share) in [(0u32, 0.44f32), (1, 0.36), (2, 0.20)] {
+            let detune = 1.0 + (if string == 0 { 0.0 } else if string == 1 { 0.00031 } else { -0.00024 }) * (1.0 + 0.5 * k.next())
+            let c = w[j] * detune / RATE
+            let (cs, sn) = (std.f32.cos(c), std.f32.sin(c))
+            let (x, z) = (a0 * share, b0 * share)
+            let slow = string == 2
+            let fade = std.f32.exp(-6.9 / (RATE * (if slow { t60 } else { t60 * 0.40 })))
+            for i in 0..n {
+                let nx = (x * cs + z * sn) * fade
+                z = (z * cs - x * sn) * fade
+                x = nx
+                let u = i.to_f32() / RATE
+                let g = if u > long { std.f32.exp(-(u - long) / let_go * 2.6) } else { 1.0 }
+                if i % 256 == 255 && std.f32.abs(x) + std.f32.abs(z) < 0.00000005 { break }
+                t.add(start + i, x * g, side)
+            }
+        }
+    }
+}
+
+/// The board behind the strings: hundreds of its own notes, too many to count, all short.
+pub fn Row.board(mut t: Row, wet: f32) {
+    let (l, r) = (board_of(5u32), board_of(77u32))
+    let c = audio.StereoConvolver.from_stereo(l.view_of(), r.view_of(), 1024)
+    let y = c.process_buffer(t.a.view_of(), t.b.view_of(), false)
+    for i in 0..t.a.len() { t.a[i] = t.a[i] * (1.0 - wet) + y.samples[i * 2] * wet; t.b[i] = t.b[i] * (1.0 - wet) + y.samples[i * 2 + 1] * wet }
+}
+fn board_of(seed: u32) -> Vec<f32> {
+    let k = Luck { s: seed }
+    let n = frame(0.34)
+    let out: Vec<f32> = Vec.filled(n, 0.0)
+    let f: f32 = 68.0
+    while f < 9500.0 {
+        let hear = (if f < 180.0 { f / 180.0 } else { 1.0 }) / std.f32.sqrt(1.0 + f * f / 26000000.0)
+        let c = TAU * f / RATE
+        let (cs, sn, fade) = (std.f32.cos(c), std.f32.sin(c), std.f32.exp(-1.0 / (RATE * (0.052 / (1.0 + f / 1400.0) + 0.007))))
+        let (x, z): (f32, f32) = (0.0, hear * (0.6 + 0.4 * k.next()) * (if k.next() > 0.0 { 1.0 } else { -1.0 }) * 0.030)
+        for i in 0..n { let nx = (x * cs + z * sn) * fade; z = (z * cs - x * sn) * fade; x = nx; out[i] += x }
+        f += 17.0 + f * 0.016 + 8.0 * k.next()
+    }
+    out
+}
+
+/// A string pulled aside by a finger and let go. `ringing` is long for a harp, short for a fingered string.
+pub fn Row.pluck(mut t: Row, at: f32, midi: f32, v: f32, ringing: f32, spot: f32, side: f32) {
+    let k = luck(at, midi, 5)
+    let f0 = hz(midi + 0.03 * k.next())
+    let start = frame(at + 0.004 * (1.0 + k.next()))
+    let soft = 600.0 + 3000.0 * v
+    let where_ = spot * (1.0 + 0.12 * k.next())
+    let m: f32 = 1.0
+    let n = frame(ringing * 1.6)
+    while m < 48.0 {
+        let f = f0 * m * std.f32.sqrt(1.0 + 0.00006 * m * m)
+        if f > 12000.0 { break }
+        let a = 0.55 * v * std.f32.sin(m * PI * where_) / (m * where_ * (1.0 - where_) * 9.87) * std.f32.exp(-f / soft)
+        let c = TAU * f / RATE
+        let (cs, sn, fade) = (std.f32.cos(c), std.f32.sin(c), std.f32.exp(-6.9 / (RATE * ringing / (1.0 + 0.09 * m + f * f * 0.00000009))))
+        let (x, z): (f32, f32) = (a, 0.0)
+        for i in 0..n { let nx = (x * cs + z * sn) * fade; z = (z * cs - x * sn) * fade; x = nx; if i % 256 == 255 && std.f32.abs(x) + std.f32.abs(z) < 0.000002 { break }; t.add(start + i, x * (if i < 40 { i.to_f32() / 40.0 } else { 1.0 }), side) }
+        m += 1.0
+    }
+    // the finger leaving
+    let tick = filter(1800.0, 0.8)
+    for i in 0..700u64 { tick.feed(k.next()); t.add(start + i, (tick.band + tick.high * 0.5) * 0.055 * v * std.f32.exp(-i.to_f32() / 160.0), side) }
+}
+/// A whole section with fingers. Nobody is quite together.
+pub fn Row.pizz(mut t: Row, at: f32, midi: f32, v: f32, seats: u32) {
+    let k = luck(at, midi, 6)
+    for i in 0..seats { t.pluck(at + 0.008 + 0.011 * (k.next() + k.next()), midi + 0.05 * k.next(), v * (0.85 + 0.15 * k.next()) * 1.4 / std.f32.sqrt(seats.to_f32()), 0.22 + 190.0 / hz(midi), 0.23, chair(i, seats)) }
+}
+
+// ------------------------------------------------------------------------------------------------- skins
+
+/// A kettledrum: a skin over a bowl of air, which pulls its shapes almost into tune. The felt stick stays
+/// on the skin for a few thousandths of a second; the harder the blow, the shorter it stays.
+pub fn Row.kettle(mut t: Row, at: f32, midi: f32, v: f32, side: f32) {
+    let k = luck(at, midi, 7)
+    let f0 = hz(midi)
+    let start = frame(at + 0.002 * k.next())
+    let touch = 0.0021 - 0.0014 * v
+    let shapes: Vec<(f32, f32, f32)> = [(1.0f32, 0.80f32, 2.2f32), (1.504, 0.80, 2.4), (1.742, 0.20, 0.6), (2.0, 0.62, 2.0), (2.245, 0.16, 0.5), (2.494, 0.46, 1.7), (2.979, 0.36, 1.4), (3.462, 0.32, 1.2), (3.94, 0.28, 1.1)]
+    // above those the shapes crowd together, and there the skin only shimmers
+    let ratio: f32 = 4.4
+    while ratio < 34.0 { shapes.push((ratio * (1.0 + 0.03 * k.next()), 1.5 / ratio * (0.7 + 0.5 * std.f32.abs(k.next())), 1.15 / (1.0 + 0.055 * ratio))); ratio *= 1.085 }
+    for (ratio_, g, t60) in shapes {
+        let f = f0 * ratio_ * (1.0 + 0.002 * k.next())
+        // a half-sine push, seen by a shape that swings at f; a real stick never misses a shape altogether
+        let x_ = f * touch
+        let hit_ = std.num.max(std.f32.abs(std.f32.cos(PI * x_) / (1.0 - 4.0 * x_ * x_ + 0.0001)), 0.34 / (1.0 + 2.6 * x_ * x_))
+        let a = 0.42 * v * g * std.num.min(hit_, 1.0) * (1.0 + 0.15 * k.next())
+        let c = TAU * f / RATE
+        let (cs, sn, fade) = (std.f32.cos(c), std.f32.sin(c), std.f32.exp(-6.9 / (RATE * t60)))
+        let (x, z): (f32, f32) = (0.0, a)
+        for i in 0..frame(t60 * 1.2) { let nx = (x * cs + z * sn) * fade; z = (z * cs - x * sn) * fade; x = nx; t.add(start + i, x, side) }
+    }
+    let felt = filter(320.0 + 700.0 * v, 0.7)
+    for i in 0..2400u64 { felt.feed(k.next()); t.add(start + i, (felt.band + felt.low * 0.1) * 0.42 * v * std.f32.exp(-i.to_f32() / 260.0), side) }
+}
+
+/// A flat skin with no bowl: its shapes stay out of tune, so it has weight but no note.
+pub fn Row.skin(mut t: Row, at: f32, f0: f32, v: f32, life: f32, side: f32) {
+    let k = luck(at, f0, 8)
+    let start = frame(at + 0.002 * k.next())
+    let touch = 0.0045 - 0.0032 * v
+    let shapes: Vec<(f32, f32)> = [(1.0f32, 0.85f32), (1.593, 0.74), (2.136, 0.52), (2.296, 0.42), (2.653, 0.36), (2.918, 0.30), (3.156, 0.27), (3.501, 0.24), (3.600, 0.22), (4.060, 0.20)]
+    let far: f32 = 4.6
+    while far < 30.0 { shapes.push((far * (1.0 + 0.03 * k.next()), 0.95 / far * (0.7 + 0.5 * std.f32.abs(k.next())))); far *= 1.09 }
+    for (ratio, g) in shapes {
+        let f = f0 * ratio * (1.0 + 0.006 * k.next())
+        let x_ = f * touch
+        let a = 0.40 * v * g * std.num.min(std.num.max(std.f32.abs(std.f32.cos(PI * x_) / (1.0 - 4.0 * x_ * x_ + 0.0001)), 0.30 / (1.0 + 2.6 * x_ * x_)), 1.0)
+        let t60 = life / (0.75 + 0.22 * ratio)
+        let (x, z): (f32, f32) = (0.0, a)
+        let fade = std.f32.exp(-6.9 / (RATE * t60))
+        // the skin is tighter while it is stretched, so the note falls as it settles
+        let turn_ = TAU * f / RATE
+        for i in 0..frame(t60 * 1.2) {
+            let c = turn_ * (1.0 + 0.10 * v * std.f32.exp(-i.to_f32() / 1300.0))
+            let nx = (x + z * c) * fade
+            z = (z - nx * c) * fade
+            x = nx
+            t.add(start + i, x, side)
+        }
+    }
+    let stick = filter(900.0 + 2600.0 * v, 0.7)
+    for i in 0..1600u64 { stick.feed(k.next()); t.add(start + i, stick.band * 0.30 * v * std.f32.exp(-i.to_f32() / 130.0), side) }
+}
+
+/// Wires lying against the underside of a small drum. They rattle for as long as the skin throws them.
+pub fn Row.wires(mut t: Row, at: f32, v: f32, long: f32, side: f32) {
+    let k = luck(at, 38.0, 9)
+    let start = frame(at + 0.0015 * k.next())
+    t.skin(at, 186.0, v * 0.50, 0.42, side)
+    let (a, b, c) = (filter(5000.0, 0.50), filter(1100.0, 0.5), filter(260.0, 0.7))
+    let swing: f32 = 0.0
+    for i in 0..frame(0.7) {
+        let u = i.to_f32() / RATE
+        swing += 186.0 / RATE; if swing >= 1.0 { swing -= 1.0 }
+        let gate = 0.55 + 0.45 * std.f32.abs(std.f32.sin(TAU * swing)) * std.f32.exp(-u * 20.0)
+        let x = k.next() * gate
+        a.feed(x); b.feed(x); c.feed(a.band * 0.75 + b.band * 0.62)
+        t.add(start + i, c.high * 0.34 * v * (0.86 * std.f32.exp(-u * 3.2 / long) + 0.14 * std.f32.exp(-u * 7.5)) * (1.0 - std.f32.exp(-u * 1500.0)), side)
+    }
+}
+
+// -------------------------------------------------------------------------------------------------- air
+
+/// Air drawn in. It grows until `end` and stops there.
+pub fn Row.breath(mut t: Row, end: f32, long: f32, v: f32, f: f32) {
+    let k = luck(end, f / 100.0, 11)
+    let (a, b) = (filter(f, 0.9), filter(f * 1.12, 0.9))
+    let (start, n) = (frame(end - long), frame(long))
+    for i in 0..n {
+        let x = i.to_f32() / n.to_f32()
+        if i % 32 == 0 { a.tune(f * (0.5 + 1.1 * x), 0.9); b.tune(f * (0.55 + 1.2 * x), 0.9) }
+        a.feed(k.next()); b.feed(k.next())
+        let e = 0.42 * v * x * x * x * (1.0 - ease((x - 0.97) / 0.03))
+        t.add(start + i, a.band * e, 0.0); t.add(start + i, b.band * e, 1.0)
+    }
+}
+/// A key on a keyboard going down.
+pub fn Row.typed(mut t: Row, at: f32, v: f32, f: f32) {
+    let k = luck(at, 50.0, 12)
+    let start = frame(at)
+    let (a, b) = (filter(f, 3.0), filter(f * 2.7, 2.0))
+    for i in 0..frame(0.08) {
+        let u = i.to_f32() / RATE
+        let x = k.next() * std.f32.exp(-u * 190.0)
+        a.feed(x); b.feed(x)
+        t.add(start + i, (a.band + b.band * 0.5) * v * std.f32.exp(-u * 30.0), 0.52)
+    }
+}
+
+/// How alike a wave is to itself one step of `lag` later: 1 is a perfect repeat.
+fn alike(x: Vec<f32>, from: u64, n: u64, lag: f32) -> f32 {
+    let (whole, t) = (lag.to_u64(), lag - lag.to_u64().to_f32())
+    let (xy, xx, yy): (f32, f32, f32) = (0.0, 0.0, 0.0)
+    for i in from..(from + n) { let y = x[i + whole] * (1.0 - t) + x[i + whole + 1] * t; xy += x[i] * y; xx += x[i] * x[i]; yy += y * y }
+    xy / std.f32.sqrt(xx * yy + 0.0000000001)
+}

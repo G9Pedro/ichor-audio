@@ -1,0 +1,14 @@
+steady 0.24
+mix cello.cello 2 -5
+mix keys 9 -3
+mix left 8 -3
+mix horn 2 -8
+mix violas 1
+mix flute 6 -5
+mix clar 5 -5
+ride 0 0
+ride 195.5 0
+ride 198.2 -12
+ride 200.5 -3
+ride 203 -5
+ride 206.3 -34

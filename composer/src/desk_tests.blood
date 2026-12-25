@@ -1,0 +1,239 @@
+/// The whole desk, from words to seconds, on small scores written here.
+namespace composer
+
+const HEAD: str = "title \"t\"\nkey D minor\nmetre 4/4\ntempo 60\nseed 4\npart tune = violin 8 octave 4 as tune\npart low = cello 6 octave 3 as bass\npart harp = harp octave 4 as engine\npart drum = snare as drum\npart kettle = timpani octave 3 as drum\n"
+
+/// A piece with one section, from the lines inside it.
+fn tiny(inside: str) -> Song { read_song("${HEAD}section a bars 2\n$inside") }
+fn judged(text: str) -> Song { let s = read_song(text); criticise(mut s); s }
+/// How often a rule was named at a level.
+fn named(s: Song, rule: str, level: Level) -> i64 { let n: i64 = 0; for r in s.remarks { if r.level == level && names_rule(rule, r.rule) { n += 1 } }; n }
+fn midis(s: Song, part: str) -> Vec<i64> { let out: Vec<i64> = []; let p = s.part_named(part) ?? 0; for e in s.notes { if e.part == p { out.push(e.midi) } }; out }
+fn starts(s: Song, part: str) -> Vec<i64> { let out: Vec<i64> = []; let p = s.part_named(part) ?? 0; for e in s.notes { if e.part == p { out.push(e.at) } }; out }
+
+test "degrees, names, chord tones and octaves" {
+    let s = tiny("chords | Dm | A7 |\ntune: | mf 1q 5,q 1'q Bb4q | @3h @5h |\n")
+    assert s.passes()
+    assert midis(s, "tune") == [62, 57, 74, 70, 61, 64]
+}
+test "bars that do not add up say where and what to do" {
+    let s = tiny("chords | Dm | A7 |\ntune: | mf 1q 2q 3q | 1w |\n")
+    assert !s.passes()
+    let r = s.remarks[0].clone()
+    assert r.rule == "notation" && r.line == 13 && r.col == 21
+    assert r.says == "bar 1 of `tune` holds 3 quarters, but a 4/4 bar holds 4 quarters"
+    assert r.fix.contains("_q")
+}
+test "a note from outside the key must be marked" {
+    assert !tiny("chords | Dm | Dm |\ntune: | mf C#5w | 1w |\n").passes()
+    assert tiny("chords | Dm | Dm |\ntune: | mf C#5w! | 1w |\n").passes()
+    assert tiny("chords | A7 | Dm |\ntune: | mf C#5w | 1w |\n").passes()
+}
+test "grids, holds, rests, triplets and repeats" {
+    let s = tiny("chords | Dm | Dm |\ntune: | mf [s: 1 . 3 _]*4 | [e3: 1 2 3]*4 |\n")
+    assert s.passes()
+    let at = starts(s, "tune")
+    assert at.len() == 20
+    assert at[1] == QUARTER / 2 && s.notes[1].long == QUARTER / 2
+    assert at[9] - at[8] == QUARTER / 3
+}
+test "a cell and its turns" {
+    let head = HEAD.replace("part tune", "cell call = 5,q 1q 2h\npart tune")
+    let s = read_song("${head}section a bars 6\nchords | Dm | ... |\ntune: | mf call | call+2 | call.inv | call.retro | call.to(3) | call[1..2].aug |\n")
+    assert s.passes()
+    assert midis(s, "tune") == [57, 62, 64, 60, 65, 67, 57, 52, 50, 64, 62, 57, 57, 62, 65, 57, 62]
+    let q = read_song("${head}section a bars 3\nchords | Dm | ... |\ntune: | mf call.seq(-1,3) |\n")
+    assert q.count(.Error) == 0
+    assert midis(q, "tune") == [57, 62, 64, 55, 60, 62, 53, 58, 60]
+}
+test "a run lands on the note after it, and follows the chord" {
+    let s = tiny("chords | A7 | Dm |\ntune: | mf rh 5,/5h | 5w |\n")
+    assert s.passes()
+    // A Bb C# D E F G and then A
+    assert midis(s, "tune") == [57, 58, 61, 62, 64, 65, 67, 69]
+}
+test "engines keep going over new chords until told to stop" {
+    let one = "${HEAD}section a bars 2\nchords | Dm | Gm |\nharp: | mf [e: @1 @3 @5 @3]*2 | ... |\nsection b bars 2\nchords | Bb | A7 |\n"
+    let s = read_song("${one}low: | mf @bw | @bw |\n")
+    assert s.passes()
+    assert midis(s, "harp").len() == 32
+    let quiet = read_song("${one}low: | mf @bw | @bw |\nharp: rest\n")
+    assert midis(quiet, "harp").len() == 16
+    let all = read_song("${one}low: | mf @bw | @bw |\nothers rest\n")
+    assert midis(all, "harp").len() == 16
+}
+test "pickups, sections like others, and lines that start late" {
+    let s = read_song("${HEAD}section a bars 2\nchords | Dm | A7 |\ntune: mf 5,q | 1w | 2h. rq |\nsection b like a\ntune@2: | 5w |\n")
+    assert s.passes()
+    assert starts(s, "tune")[0] == -QUARTER
+    assert midis(s, "tune") == [57, 62, 64, 57, 62, 69]
+}
+test "hairpins reach what they point at" {
+    let s = tiny("chords | Dm | Dm |\ntune: | p < 1q 2 3 4 | f 5w |\n")
+    assert s.notes[0].loud == 0.3
+    assert apart(s.notes[2].loud, 0.5) < 0.001
+    assert s.notes[4].loud == 0.7
+}
+test "chords can have their own lengths" {
+    let s = tiny("chords | Dm:e. C:e. Bb:e. C:e. A7:q | Dm |\nlow: | mf @be. @be. @be. @be. @bq | @bw |\n")
+    assert s.passes()
+    assert midis(s, "low") == [50, 48, 46, 48, 45, 50]
+}
+test "words that cannot be read get a friendly answer" {
+    for (bad, hint) in [("8q", "1'"), ("d4q", "capitals"), ("5q,", "space"), ("humm", "cell"), ("@2q", "@1 @3"), ("[1 2 3]", "[s:"), ("5q/", "a note is"), ("R", "whole bars")] {
+        let s = tiny("chords | Dm | Dm |\ntune: | mf rq $bad 1h | 1w |\n")
+        let found = false
+        for r in s.remarks { if r.rule == "notation" && (r.fix.contains(hint) || r.says.contains(hint)) { found = true } }
+        assert found
+    }
+}
+
+test "the critic hears a lean that is never answered" {
+    let good = judged("${HEAD}section a bars 2\nchords | Dm | Dm |\ntune: | mf 2h~ 1h | 5,w |\n")
+    assert named(good, "L01", .Error) == 0
+    let bad = judged("${HEAD}section a bars 2\nchords | Dm | Dm |\ntune: | mf 2h~ 5h | 1'w |\n")
+    assert named(bad, "L01", .Error) == 1
+    let none = judged("${HEAD}section a bars 2\nchords | Dm | Dm |\ntune: | mf 3h~ 2h | 1w |\n")
+    assert named(none, "L03", .Warning) == 1
+}
+test "a wrong note, a spoiled lean and a stuck note" {
+    assert named(judged("${HEAD}section a bars 2\nchords | Dm | Dm |\ntune: | mf 1h 6h | 3w |\n"), "wrong note", .Error) == 1
+    assert named(judged("${HEAD}section a bars 2\nchords | Dm | Dm |\ntune: | mf 2h~ 3h | 1w |\nlow: | mf @3'w | 1w |\n"), "H04", .Error) == 0
+    let two = "key D minor\nmetre 4/4\ntempo 60\npart tune = violin 8 octave 4 as tune\npart mid = viola 6 octave 4 as inner\npart harp = harp octave 4 as engine\npart kettle = timpani octave 3 as drum\nsection a bars 2\nchords | Dm | Dm |\ntune: | mf 2h~ 3h | 1w |\n"
+    assert named(judged("${two}mid: | mf 3w | 1w |\n"), "H04", .Error) == 1
+    // a harp dies away, so it only spoils a little; an answer an octave lower does no harm; a drum is no answer at all
+    assert named(judged("${two}harp: | mf 3w | 1w |\n"), "H04", .Warning) == 1
+    assert named(judged("${two}mid: | mf 3,w | 1w |\n"), "H04", .Error) == 0
+    assert named(judged("${HEAD}section a bars 2\nchords | Dm | A7 |\ntune: | mf 1w | _h 5h |\n"), "L02", .Error) == 1
+}
+test "a suspension that falls is welcome" {
+    let s = judged("${HEAD}section a bars 2\nchords | Dm | A7 |\ntune: | mf 1w | _h~ #7,h |\n")
+    assert named(s, "L01", .Error) == 0 && named(s, "L02", .Error) == 0
+}
+test "a lean may walk down by step to its answer, or wait for the chord to turn" {
+    let walk = judged("${HEAD}section a bars 2\nchords | Gm | Gm |\ntune: | mf F#4q~ E4q D4h | D4w |\n")
+    assert named(walk, "L01", .Error) == 0
+    let wait = judged("${HEAD}section a bars 2\nchords | Dm | C |\ntune: | mf 3h 2h~ | 2w |\n")
+    assert named(wait, "L01", .Error) == 0
+    let never = judged("${HEAD}section a bars 2\nchords | Dm | Dm |\ntune: | mf 3h 2h~ | 2w |\n")
+    assert named(never, "L01", .Error) == 1
+}
+test "a cell written out by hand is heard all the same" {
+    let s = judged("${HEAD}cell call = 1q 2e 3e 5h\nsection a bars 2\nchords | Dm | Dm |\ntune: | mf 1q 2e 3e 5h | 5q 4e 3e 1h |\n")
+    let (n, turned): (i64, i64) = (0, 0)
+    for e in s.notes { if e.cell == 0 { n += 1; if s.turns[e.turn.to_u64()].contains(".inv") { turned += 1 } } }
+    assert n == 8 && turned == 4
+}
+test "tune and bass may not walk in fifths or octaves" {
+    let s = judged("${HEAD}section a bars 2\nchords | Dm C | Bb C |\ntune: | mf 1h 7,h | 6,h 7,h |\nlow: | mf 1h 7,h | 6,h 7,h |\n")
+    assert named(s, "V01", .Error) == 1
+    let fine = judged("${HEAD}section a bars 2\nchords | Dm Am | Bb F |\ntune: | mf 3h 3h | 2h 1h |\nlow: | mf 1h 5,h | 6,h 3,h |\n")
+    assert named(fine, "V01", .Error) == 0
+}
+test "mud, range, breath and hands" {
+    assert named(judged("${HEAD}section a bars 2\nchords | Dm | Dm |\nlow: | mf D2+F2w | D3w |\n"), "V07", .Error) == 1
+    assert named(judged("${HEAD}section a bars 2\nchords | Dm | Dm |\ntune: | mf D3w | D4w |\n"), "I01", .Error) == 1
+    assert named(judged("key D minor\nmetre 4/4\ntempo 60\npart solo = flute octave 5 as tune\nsection a bars 4\nchords | Dm | ... |\nsolo: | mf 1w | 5w | 3w | 1w |\n"), "P02", .Error) == 1
+    assert named(judged("key D minor\nmetre 4/4\ntempo 60\npart solo = flute octave 5 as tune\nsection a bars 4\nchords | Dm | ... |\nsolo: | mf 1w | 5h. rq | 3w | 1w |\n"), "P02", .Error) == 0
+    assert named(judged("key D minor\nmetre 4/4\npart keys = piano octave 4\nsection a bars 1\nchords | Dm |\nkeys: | mf D2+A3+D5w |\n"), "I15", .Error) == 1
+}
+test "a rule can be broken with a reason, and is then kept" {
+    let s = judged("${HEAD}section a bars 2\nallow L01 \"it is torn away\"\nchords | Dm | Dm |\ntune: | mf 2h~ 5h | 1'w |\n")
+    assert named(s, "L01", .Error) == 0 && named(s, "L01", .Kept) == 1 && s.passes()
+}
+
+test "cues land to the millisecond" {
+    let head = HEAD.replace("part tune", "cue 8.13 hit \"Now\"\ncue 14.1 turn \"Then\"\npart tune")
+    let t = judged("${head}section a bars 2\nchords | Dm | A7 |\ntune: | mf 1w | 5w |\nlow: | mf @bw | @bw |\nsection b at 8.13 bars 2\nland 2:3 \"Then\"\nchords | Bb | Gm A7 |\ntune: | f 1w> | 2h 5h |\nlow: | f @bw> | @bh @bh |\nharp: | f @1+@3+@5w> | @1h @1h |\n")
+    assert named(t, "C01", .Error) == 0 && named(t, "C02", .Error) == 0
+    let p = perform(t)
+    for (when, tick) in [(8.13f64, 8 * QUARTER), (14.1f64, 14 * QUARTER)] {
+        let near: i64 = 0
+        for q in p.streams { for n in q.notes { if n.tick == tick { assert apart(n.at, when) < 0.005; near += 1 } } }
+        assert near >= 3
+    }
+}
+test "a section that cannot reach its second is refused" {
+    let s = judged("${HEAD}section a bars 2\nchords | Dm | A7 |\ntune: | mf 1w | 5w |\nsection b at 9.5 bars 1\nchords | Dm |\ntune: | f 1w |\n")
+    assert named(s, "C02", .Error) == 1
+}
+
+/// What the orchestra expects of every line, whatever the song.
+fn sound_lines(p: Performance) -> bool {
+    for q in p.streams {
+        let one = q.tool == "horn" || q.tool == "trumpet" || q.tool == "trombone" || q.tool == "tuba" || q.tool == "flute" || q.tool == "oboe" || q.tool == "clarinet" || q.tool == "bassoon"
+        for i in 0..q.notes.len() {
+            let n = q.notes[i]
+            if n.at < 0.0 || n.long <= 0.0 || n.loud < 0.0 || n.loud > 1.0 || n.fades < 0.0 || n.fades > 1.0 || n.shake < 0.0 || n.shake > 1.5 { return false }
+            if i > 0 && one { let b = q.notes[i - 1]; if b.at + b.long > n.at + 0.0001 || n.at <= b.at { return false } }
+            if n.slur { let b = q.notes[i - 1]; if apart(b.at + b.long, n.at) > 0.0001 { return false } }
+            for w in p.lifts { if n.at < w.0 - 0.0001 && n.at + n.long > w.0 + 0.0001 { return false } }
+        }
+    }
+    true
+}
+const DUET: str = "title \"d\"\nkey F major\nmetre 3/4\ntempo 80\nfeel tender\nseed 2\ncell call = 5,e 1e 2q.~ 3e\npart tune = violin 10 octave 4 as tune + oboe 8va\npart horns = horn 4 octave 3 as pad\npart low = cello 6 octave 2 as bass\nsection a bars 4\nchords | F | C/E | Dm . C | F |\ntune: | p (call) | < (5h 4q) | f (3q 2q~ 1q) | > 1h rq |\nhorns: | pp &1+&2+&3h. | &1+&2+&3h. | &1+&2+&3h &1+&2+&3q | &1+&2+&3h. |\nlow: | p @b'h. | @b'h. | @b'h @b'q | @b'h. |\nlift 3:1\n"
+test "players take turns, breathe, and never do the same thing twice" {
+    let s = read_song(DUET)
+    assert s.passes()
+    let p = perform(s)
+    assert sound_lines(p)
+    assert p.lifts.len() == 1
+    // three horns on three lines
+    let horns: i64 = 0
+    for q in p.streams { if q.tool == "horn" { horns += 1; assert q.seats >= 1 } }
+    assert horns == 3
+    // the same seed plays the same, another seed does not
+    assert p.text() == perform(read_song(DUET)).text()
+    assert p.text() != perform(read_song(DUET.replace("seed 2", "seed 3"))).text()
+    // nobody sits on the grid: the violins' starts all differ from the written clock
+    let clock = s.written_clock()
+    let (off, all): (i64, i64) = (0, 0)
+    for q in p.streams { if q.tool == "violin" { for n in q.notes { all += 1; if apart(n.at, clock.time(n.tick)) > 0.001 { off += 1 } } } }
+    assert off * 10 >= all * 9
+}
+test "a lean is pressed and its answer let go" {
+    let p = perform(read_song(DUET))
+    for q in p.streams { if q.tool == "violin" { assert q.notes[2].loud > q.notes[3].loud + 0.04; assert q.notes[1].slur && !q.notes[0].slur } }
+}
+
+/// Damages a score in small ways: the reader must complain, not fall over.
+@overflow(wrap)
+fn damaged(text: str, seed: u64) -> str {
+    let x = seed * 0x9E3779B97F4A7C15 + 77
+    let bits = ["|", "[", "]", "(", ")", "~", "_", "5", "q", "@", "&", "+", "/", ".", ",", "'", "*", "%", "...", "=>", "é", "\n", " ", "R*3", "<", "0", "9999", ":", "-", "=", "#", "b"]
+    let out = text.clone()
+    for _ in 0..3u32 {
+        x = (x ^ (x >> 29)) * 0xBF58476D1CE4E5B9
+        x = x ^ (x >> 32)
+        let at = out.floor_char_boundary(x % out.len())
+        let cut = out.floor_char_boundary(std.num.min(at + (x >> 20) % 6, out.len()))
+        out = "${out[0..at]}${bits[(x >> 40) % bits.len()]}${out[cut..out.len()]}"
+    }
+    out
+}
+test "a damaged score never stops the desk" (seed: u64) {
+    for i in 0..40u64 {
+        let s = read_song(damaged(DUET, seed * 1000 + i))
+        if s.passes() { criticise(mut s); assert sound_lines(perform(s)); assert s.show().len() > 0; assert s.svg().len() > 0; assert s.hum("tune").len() > 0; assert s.reduce().len() > 0 }
+        assert s.report().len() > 0
+    }
+}
+test "the songs in the box: the good ones pass, and the sloppy one is turned away for the right reasons" {
+    provide { std.sys.Host } {
+        for name in ["prelude", "chorale", "lantern", "letter", "slop"] {
+            let text = std.sys.Fs.read_text("composer/songs/$name.song") catch { _ => "" }
+            let s = judged(text)
+            let p = perform(s)
+            assert sound_lines(p) && p.text() == perform(read_song(text)).text()
+            if name == "slop" { assert !s.passes(); for rule in ["L01", "H08", "V07", "D01", "U04"] { assert named(s, rule, .Error) >= 1 } } else { assert s.passes() }
+        }
+    }
+}
+test "the example in the README is the song in the box" {
+    provide { std.sys.Host } {
+        let page = std.sys.Fs.read_text("composer/README.md") catch { _ => "" }
+        let song = std.sys.Fs.read_text("composer/songs/letter.song") catch { _ => "none" }
+        assert page.contains("```song\n$song```")
+    }
+}

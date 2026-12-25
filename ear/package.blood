@@ -1,0 +1,7 @@
+/// An ear for programs that cannot hear: what a person would notice in a piece of music, in words, numbers and pictures.
+Package {
+    name: "ear"
+    entry: "ear.main"
+    caps: [.Fs, .Env, .Stdio, .Clock, .Scheduler]
+    deps: [Dep { name: "audio", source: .Blood, caps: [.Fs] }]
+}

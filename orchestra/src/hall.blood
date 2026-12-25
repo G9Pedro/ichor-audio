@@ -1,0 +1,222 @@
+/// The room, and the microphones in it.
+///
+/// Every player sits somewhere and points somewhere. A horn throws its brightness at the wall behind; a trumpet throws it at
+/// whoever is in front. That sound goes straight to the microphones and also off every wall, and each wall and each metre of
+/// air keeps some of it, more of the top than the bottom. After a tenth of a second nobody can tell the echoes apart, and from
+/// there on they are treated as weather: noise that dies away in every octave at the pace the room sets, exactly as strong as
+/// the size of the room says it must be (Sabine 1922; Kuttruff, Room Acoustics).
+///
+/// The microphones hang where recording engineers hang them: three on a tree above the conductor, one more out on each side,
+/// and one close to every section, mixed in low for the sound of hands and hair (the Decca tree, from 1954 on).
+namespace orchestra
+
+/// A room: metres, and how many seconds each octave from 125 Hz up needs to die away by a millionth.
+@derive(Copy)
+pub struct Room { pub wide: f32, pub deep: f32, pub high: f32, pub long: [f32; 7] }
+/// A wood-lined studio, a chamber hall, a great old shoebox of a concert hall, and a stone church.
+pub const STUDIO: Room = Room { wide: 14.0, deep: 19.0, high: 7.5, long: [0.9, 0.85, 0.8, 0.8, 0.75, 0.7, 0.55] }
+pub const CHAMBER: Room = Room { wide: 17.0, deep: 29.0, high: 11.0, long: [1.6, 1.55, 1.5, 1.45, 1.35, 1.1, 0.8] }
+pub const HALL: Room = Room { wide: 22.0, deep: 46.0, high: 17.5, long: [2.3, 2.2, 2.1, 2.0, 1.8, 1.4, 0.95] }
+pub const CHURCH: Room = Room { wide: 20.0, deep: 50.0, high: 21.0, long: [3.8, 3.9, 3.8, 3.5, 2.9, 2.0, 1.2] }
+pub fn room(name: str) -> Room { if name == "SMALL" { STUDIO } else if name == "ROOM" { CHAMBER } else if name == "CATHEDRAL" { CHURCH } else { HALL } }
+
+/// Which way an instrument looks (right, back, up) and how much weaker it is behind than in front, in decibels, below 400 Hz,
+/// up to 1200, up to 4000, and above (after Meyer, Acoustics and the Performance of Music; Patynen and Lokki 2010).
+@derive(Copy)
+struct Aim { x: f32, y: f32, z: f32, beam: [f32; 4] }
+fn aim(who: str) -> Aim {
+    if who == "violin" { return Aim { x: 0.35, y: -0.35, z: 0.87, beam: [1.0, 4.0, 8.0, 13.0] } }
+    if who == "viola" { return Aim { x: 0.10, y: -0.20, z: 0.97, beam: [1.0, 4.0, 8.0, 13.0] } }
+    if who == "cello" { return Aim { x: -0.30, y: -0.80, z: 0.52, beam: [1.0, 4.0, 9.0, 13.0] } }
+    if who == "bass" { return Aim { x: -0.45, y: -0.80, z: 0.40, beam: [1.0, 5.0, 9.0, 12.0] } }
+    if who == "horn" { return Aim { x: -0.45, y: 0.85, z: -0.27, beam: [2.0, 7.0, 17.0, 25.0] } }
+    if who == "trumpet" { return Aim { x: 0.0, y: -0.99, z: -0.14, beam: [2.0, 6.0, 16.0, 24.0] } }
+    if who == "trombone" { return Aim { x: 0.0, y: -0.99, z: -0.14, beam: [2.0, 8.0, 18.0, 24.0] } }
+    if who == "tuba" { return Aim { x: 0.2, y: 0.1, z: 0.97, beam: [2.0, 8.0, 16.0, 22.0] } }
+    if who == "piano" { return Aim { x: 0.7, y: -0.5, z: 0.51, beam: [1.0, 3.0, 6.0, 9.0] } }
+    if who == "flute" || who == "oboe" || who == "clarinet" || who == "bassoon" { return Aim { x: 0.0, y: -0.90, z: -0.44, beam: [0.0, 3.0, 8.0, 13.0] } }
+    Aim { x: 0.0, y: -0.5, z: 0.87, beam: [1.0, 2.0, 5.0, 8.0] }
+}
+
+/// Where everybody sits: metres to the right of the conductor and metres in front, for the two ends of the section.
+pub fn seat_of(who: str) -> ((f32, f32), (f32, f32)) {
+    if who == "violin" { ((-5.6, 3.0), (-1.7, 1.9)) } else if who == "violin2" { ((-3.2, 5.0), (-0.6, 3.6)) } else if who == "viola" { ((0.7, 3.8), (3.2, 4.8)) } else if who == "cello" { ((1.9, 1.9), (5.4, 3.0)) } else if who == "bass" { ((5.4, 4.8), (7.4, 4.0)) } else if who == "harp" { ((-6.3, 5.6), (-5.9, 5.6)) } else if who == "piano" { ((-4.6, 6.2), (-3.4, 6.6)) } else if who == "flute" { ((-1.6, 6.0), (-0.7, 6.0)) } else if who == "oboe" { ((0.6, 6.0), (1.5, 6.0)) } else if who == "clarinet" { ((-1.6, 7.3), (-0.7, 7.3)) } else if who == "bassoon" { ((0.6, 7.3), (1.5, 7.3)) } else if who == "horn" { ((-4.6, 8.2), (-2.4, 8.8)) } else if who == "trumpet" { ((0.2, 9.0), (1.8, 9.0)) } else if who == "trombone" { ((2.8, 9.0), (4.6, 8.7)) } else if who == "tuba" { ((5.6, 8.3), (6.0, 8.3)) } else if who == "timpani" { ((-0.8, 10.4), (0.6, 10.4)) } else if who == "marimba" { ((-5.4, 9.6), (-4.0, 9.8)) } else { ((-3.0, 10.4), (-2.0, 10.4)) }
+}
+
+/// How loud each microphone is on the left and on the right, and where it hangs: right, back, up.
+const MICS: [(f32, f32, f32, f32, f32); 5] = [(1.0, 0.0, -1.0, 0.0, 3.2), (0.0, 1.0, 1.0, 0.0, 3.2), (0.62, 0.62, 0.0, 1.1, 3.1), (0.62, 0.0, -4.0, 0.3, 3.2), (0.0, 0.62, 4.0, 0.3, 3.2)]
+/// The conductor stands this far from the wall behind the players.
+const STAGE: f32 = 12.5
+const NEAR: f32 = 6.0
+
+/// Puts one arrival into a line at a moment that falls between samples.
+fn arrive(mut line: Vec<f32>, at: f32, g: f32) {
+    let i = at.to_u64()
+    if at < 4.0 || i + 5 >= line.len() { return }
+    let t = at - i.to_f32()
+    for j in 0..8u64 {
+        let x = j.to_f32() - 3.0 - t
+        let w = 0.5 + 0.5 * std.f32.cos(PI * x / 4.5)
+        line[i + j - 3] += g * w * (if std.f32.abs(x) < 0.0001 { 1.0 } else { std.f32.sin(PI * x) / (PI * x) })
+    }
+}
+
+/// Everything the microphones make of one place on the stage, as the left and the right channel would hear a single clap.
+fn Room.clap(r: Room, who: str, x: f32, y: f32, spot: f32, tail: f32, seed: u32) -> (Vec<f32>, Vec<f32>) {
+    let k = Luck { s: seed }
+    let n = frame(r.long[2] * 1.05 + 0.15)
+    let a = aim(who)
+    // how much every wall keeps, from the time the room takes to fall silent
+    let volume = r.wide * r.deep * r.high
+    let skin = 2.0 * (r.wide * r.deep + r.wide * r.high + r.deep * r.high)
+    let fade: [f32; 4] = [r.long[1], r.long[3], r.long[4], r.long[6]]
+    let bounce: Vec<f32> = []
+    for i in 0..4u64 { bounce.push(std.f32.sqrt(1.0 - std.num.min(0.161 * volume / (skin * fade[i]), 0.9))) }
+    let air: [f32; 4] = [0.0, 0.0006, 0.0022, 0.0100]
+    // what the beam does to the whole, so that a narrow one is not simply louder
+    let norm: Vec<f32> = []
+    for i in 0..4u64 { let b = std.num.max(a.beam[i] * 0.2302585, 0.001); norm.push(std.f32.sqrt(b / (1.0 - std.f32.exp(-b)))) }
+    let high: f32 = if who == "violin" || who == "viola" || who == "flute" || who == "trumpet" { 1.4 } else if who == "horn" || who == "cello" || who == "bass" { 0.8 } else { 1.1 }
+    // seats rise a little toward the back
+    let (sx, sy, sz) = (r.wide * 0.5 + x, STAGE - y, high + 0.09 * std.num.max(y - 4.0, 0.0))
+    let sides: Vec<Vec<f32>> = []
+    for side in 0..2u32 {
+        let part: Vec<Vec<f32>> = [Vec.filled(9600, 0.0), Vec.filled(9600, 0.0), Vec.filled(9600, 0.0), Vec.filled(9600, 0.0)]
+        for m in 0..6u64 {
+            let near = m == 5
+            let (left, right, mx0, my0, mz) = if near { (std.num.clamp(0.5 - x * 0.09, 0.1, 0.9), std.num.clamp(0.5 + x * 0.09, 0.1, 0.9), x * 0.86, y - 1.5, high + 0.9) } else { MICS[m] }
+            let level = (if side == 0 { left } else { right }) * (if near { std.f32.exp(spot * 0.11512925) } else { 1.0 })
+            if level < 0.001 { continue }
+            let (mx, my) = (r.wide * 0.5 + mx0, STAGE - my0)
+            for order in 0..(if near { 2i32 } else { 5 }) { for ix in (0 - order)..(order + 1) { for iy in (0 - order)..(order + 1) { for iz in (0 - order)..(order + 1) {
+                if ix.abs() + iy.abs() + iz.abs() != order { continue }
+                let (ox, oy, oz) = (ix % 2 == 0, iy % 2 == 0, iz % 2 == 0)
+                let px = ix.to_f32() * r.wide + (if ox { sx } else { r.wide - sx })
+                let py = iy.to_f32() * r.deep + (if oy { sy } else { r.deep - sy })
+                let pz = iz.to_f32() * r.high + (if oz { sz } else { r.high - sz })
+                let (dx, dy, dz) = (mx - px, my - py, mz - pz)
+                let far = std.f32.sqrt(dx * dx + dy * dy + dz * dz)
+                // the image of a player looks the other way in the mirror; `y` runs away from the back wall in here
+                let (ax, ay, az) = (if ox { a.x } else { 0.0 - a.x }, if oy { 0.0 - a.y } else { a.y }, if oz { a.z } else { 0.0 - a.z })
+                let toward = (dx * ax + dy * ay + dz * az) / far
+                // a microphone the size of a plum is open all round, except at the very top; the close one looks at its player
+                let front = std.num.clamp((dy * 0.85 + dz * 0.5) / far, -1.0, 1.0)
+                // walls are not mirrors: the more of them, the more the sound is smeared
+                let slip = if order == 0 { 0.0f32 } else { k.next() * 9.0 * order.to_f32() }
+                // the close microphone is delayed so that the tree is always heard first
+                let at = far / 343.0 * RATE + slip + 40.0 + (if near { std.num.max((std.f32.sqrt(x * x + y * y + 4.0) - 1.6) / 343.0 * RATE, 0.0) + 300.0 } else { 0.0 })
+                let late = std.num.clamp((at - 2900.0) / 3400.0, 0.0, 1.0)
+                for b in 0..4u64 {
+                    let g = NEAR / far * norm[b] * std.f32.exp(-0.05756463 * a.beam[b] * (1.0 - toward)) * std.f32.exp(-air[b] * far)
+                    for _ in 0..order { g *= bounce[b] }
+                    if b == 3 { g *= 1.0 + 0.22 * front }
+                    if near { g *= 0.5 + 0.5 * toward * 0.6 + 0.2; g *= 0.35 }
+                    arrive(mut part[b], at, g * level * std.f32.cos(0.5 * PI * late))
+                }
+            } } } }
+        }
+        // four stacks of arrivals, one for each stretch of the ear, laid edge to edge
+        let (e1, e2, e3): (f32, f32, f32) = (0.0, 0.0, 0.0)
+        let (c1, c2, c3) = (1.0 - std.f32.exp(-TAU * 400.0 / RATE), 1.0 - std.f32.exp(-TAU * 1200.0 / RATE), 1.0 - std.f32.exp(-TAU * 4000.0 / RATE))
+        let out: Vec<f32> = Vec.filled(n, 0.0)
+        for i in 0..std.num.min(9600, n) {
+            e1 += c1 * (part[0][i] - part[1][i] - e1)
+            e2 += c2 * (part[1][i] - part[2][i] - e2)
+            e3 += c3 * (part[2][i] - part[3][i] - e3)
+            out[i] = part[3][i] + e1 + e2 + e3
+        }
+        // the weather
+        let low: Vec<f32> = Vec.filled(6, 0.0)
+        let cross: Vec<f32> = []
+        for f in [180.0f32, 355.0, 710.0, 1400.0, 2800.0, 5600.0] { cross.push(1.0 - std.f32.exp(-TAU * f / RATE)) }
+        let sum: Vec<f32> = []
+        for b in 0..7u64 { sum.push(NEAR * std.f32.sqrt(1.0 + 0.38 + 0.38) * std.f32.sqrt(16.0 * PI * r.long[b] / (0.161 * volume) * 13.8155 / r.long[b] / RATE) * 1.732 * tail) }
+        for i in 0..n {
+            let u = i.to_f32() / RATE
+            let w = k.next()
+            let y_: f32 = 0.0
+            let rest = w
+            for b in 0..6u64 { low[b] += cross[b] * (rest - low[b]); y_ += low[b] * sum[b] * std.f32.exp(-6.9078 * u / r.long[b]); rest -= low[b] }
+            y_ += rest * sum[6] * std.f32.exp(-6.9078 * u / r.long[6])
+            let come = std.num.clamp((i.to_f32() - 2900.0) / 3400.0, 0.0, 1.0)
+            out[i] += y_ * std.f32.sin(0.5 * PI * come)
+        }
+        // and nothing rumbles
+        let f = filter(32.0, 0.6)
+        for i in 0..n { f.feed(out[i]); out[i] = f.high * (if n - i < 4800 { (n - i).to_f32() / 4800.0 } else { 1.0 }) }
+        sides.push(out)
+    }
+    (sides[0].clone(), sides[1].clone())
+}
+
+/// A room with people in it.
+pub struct Hall { pub out: Row, pub room: Room, pub tail: f32 }
+/// `tail` 1 is what the room says; less is a room with more coats in it.
+pub fn Hall.new(seconds: f32, room: Room, tail: f32) -> Hall { Hall { out: Row.new(seconds), room, tail } }
+
+/// The lowest pitch `who` can send across a room. A body or a bell much smaller than the wave only shuffles air from its
+/// front to its back, so bow thumps and stick thumps under this never reach a chair.
+fn reach_of(who: str) -> f32 {
+    if who == "violin" || who == "flute" || who == "oboe" { 165.0 } else if who == "trumpet" || who == "snare" || who == "clarinet" { 118.0 } else if who == "viola" { 108.0 } else if who == "trombone" || who == "timpani" || who == "harp" { 58.0 } else if who == "cello" || who == "horn" || who == "bassoon" { 52.0 } else if who == "bassdrum" { 48.0 } else if who == "piano" { 44.0 } else if who == "bass" || who == "tuba" { 39.0 } else { 90.0 }
+}
+
+/// Seats a section of `who` between two places and lets it sound. `spot` is how loud its own microphone is, in decibels.
+pub fn Hall.seat(mut h: Hall, r: Row, who: str, gain: f32, from: (f32, f32), to: (f32, f32), spot: f32) {
+    let seed = 11u32 + (from.0 * 37.0 + from.1 * 101.0 + 4000.0).to_u32() * 7u32
+    let (ll, lr) = h.room.clap(who, from.0, from.1, spot, h.tail, seed)
+    let (rl, rr) = h.room.clap(who, to.0, to.1, spot, h.tail, seed + 5u32)
+    let c = audio.StereoConvolver.from_true_stereo(ll.view_of(), lr.view_of(), rl.view_of(), rr.view_of(), 2048)
+    let low = reach_of(who)
+    let (a, b): (Vec<f32>, Vec<f32>) = ([], [])
+    let (f1, f2, g1, g2) = (filter(low, 0.54), filter(low, 1.31), filter(low, 0.54), filter(low, 1.31))
+    for i in 0..r.a.len() { f1.feed(r.a[i]); f2.feed(f1.high); a.push(f2.high); g1.feed(r.b[i]); g2.feed(g1.high); b.push(g2.high) }
+    let y = c.process_buffer(a.view_of(), b.view_of(), false)
+    for i in 0..std.num.min(h.out.a.len(), r.a.len()) { h.out.a[i] += y.samples[i * 2] * gain; h.out.b[i] += y.samples[i * 2 + 1] * gain }
+}
+
+/// How loud a row is, second by second, in decibels below full, for balancing by eye.
+pub fn Row.levels(t: Row, name: str, gain: f32) -> str {
+    let line = "${name} "
+    let sec: u64 = 0
+    while (sec + 1) * 48000 <= t.a.len() {
+        let sum: f32 = 0.0
+        for i in (sec * 48000)..((sec + 1) * 48000) { sum += t.a[i] * t.a[i] + t.b[i] * t.b[i] }
+        let n = (0.5 - 4.3429448 * std.f32.ln(sum * gain * gain / 96000.0 + 0.0000001)).to_u64()
+        line = "${line} ${if n > 60 { "  ." } else if n < 10 { "  ${n}" } else { " ${n}" }}"
+        sec += 1
+    }
+    line
+}
+
+/// Rides the whole room: decibels at moments, straight lines between them.
+pub fn Hall.ride(mut h: Hall, points: Vec<(f32, f32)>) {
+    let (j, g): (u64, f32) = (0, 1.0)
+    for i in 0..h.out.a.len() {
+        if i % 16 == 0 {
+            let s = i.to_f32() / RATE
+            while j + 1 < points.len() && s >= points[j + 1].0 { j += 1 }
+            let db = if j + 1 < points.len() { mix(points[j].1, points[j + 1].1, (s - points[j].0) / (points[j + 1].0 - points[j].0)) } else { points[j].1 }
+            g = std.f32.exp(db * 0.11512925)
+        }
+        h.out.a[i] *= g; h.out.b[i] *= g
+    }
+}
+
+/// A slow hand on the faders: it hears the last few seconds and the next few, and takes back `share` of how far a page
+/// strays from the usual loudness. Phrases are left alone; only whole pages move.
+pub fn Hall.steady(mut h: Hall, share: f32) {
+    let step: u64 = 4800
+    let n = h.out.a.len() / step
+    let e: Vec<f32> = []
+    for k in 0..n { let s: f32 = 0.0; for i in (k * step)..((k + 1) * step) { s += h.out.a[i] * h.out.a[i] + h.out.b[i] * h.out.b[i] }; e.push(s / step.to_f32()) }
+    let (sum, count): (f32, f32) = (0.0, 0.0)
+    for x in e { if x > 0.0000001 { sum += db(x); count += 1.0 } }
+    let usual = sum / std.num.max(count, 1.0)
+    let points: Vec<(f32, f32)> = []
+    for k in 0..n {
+        let (w, s): (f32, f32) = (0.0, 0.0)
+        for d in 0..81u64 { if k + d < 40 || k + d - 40 >= n { continue }; let g = 0.5 + 0.5 * std.f32.cos(PI * (d.to_f32() - 40.0) / 41.0); s += g * std.num.max(db(e[k + d - 40]), usual - 24.0); w += g }
+        points.push(((k.to_f32() + 0.5) * 0.1, std.num.clamp((usual - s / w) * share, -8.0, 8.0)))
+    }
+    h.ride(points)
+}

@@ -1,0 +1,7 @@
+/// A composer's desk: a plain text notation for orchestral music, a critic that reads it, and players to perform it.
+Package {
+    name: "composer"
+    entry: "composer.main"
+    caps: [.Fs, .Env, .Stdio]
+    test_caps: [.Fs, .Env, .Stdio]
+}

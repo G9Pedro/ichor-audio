@@ -1,0 +1,41 @@
+/// `ichor`: one command for the whole library.
+namespace ichor
+
+const HELP: str = "ichor: write music as text, have it played by an orchestra made of physics, hear what a listener would say
+
+  ichor check SONG.song              read a score and say what is wrong with it
+  ichor play SONG.song OUT.wav       perform it and record it; SONG.desk is used if it is there
+  ichor show SONG.song               who plays when, chords, the peak, the cues
+  ichor judge OUT.wav                what a listener would notice, what to fix, where
+
+Everything else belongs to one of the three parts:
+
+  ichor composer ...                 check play show reduce hum
+  ichor orchestra ...                play faults match tune snaps weigh clap
+  ichor ear ...                      hear picture judge compare real selftest
+
+Wind players keep what they have practised in habits/, in the folder ICHOR names or else the one you are in."
+
+fn sorry(t: str) -> u8 needs { std.sys.Stdio } { std.sys.Stdio.eprintln("ichor: ${t}"); 2 }
+
+/// Does what the arguments ask and gives back the exit code: 0 done, 1 it did not pass, 2 asked wrongly.
+pub fn serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
+    let what = args.get_cloned(0) ?? "help"
+    let rest: Vec<str> = []
+    for i in 1..args.len() { rest.push(args[i].clone()) }
+    if what == "composer" { return composer.serve(rest) }
+    if what == "orchestra" { return orchestra.serve(rest) }
+    if what == "ear" { return ear.serve(rest) }
+    if what == "check" || what == "show" || what == "reduce" || what == "hum" { return composer.serve(args) }
+    if what == "judge" || what == "hear" || what == "picture" || what == "compare" { return ear.serve(args) }
+    if what != "play" { std.sys.Stdio.write_out("${HELP}\n") catch { _ => {} }; return if what == "help" { 0 } else { 2 } }
+    let (path, out) = (args.get_cloned(1) ?? "", args.get_cloned(2) ?? "")
+    if path == "" || out == "" { return sorry("play wants a song and a WAV file to write") }
+    let text = std.sys.Fs.read_text(path) catch { _ => { return sorry("${path} cannot be opened") } }
+    let song = composer.read_song(text)
+    if !song.reads() { return composer.serve(["check", path]) }
+    let desk = if path.ends_with(".song") { std.sys.Fs.read_text("${path[0..path.len() - 5]}.desk") catch { _ => "" } } else { "" }
+    orchestra.play_text("${desk}\n${composer.perform(song).text()}", out)
+}
+
+pub fn main() -> u8 { provide { std.sys.Host, std.tasks.PoolTasks } { serve(std.os.args()) } }

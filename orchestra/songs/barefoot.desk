@@ -1,0 +1,10 @@
+steady 0.24
+mix fiddle 5 -5
+mix flute 4 -5
+mix clar 4 -5
+mix keys 2 -4
+mix keys.piano.felt 6 -3
+mix left.piano.felt 5 -3
+mix violas 3 -5
+mix first 1
+mix shake -2

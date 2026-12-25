@@ -1,0 +1,23 @@
+// The tune is Hans Leo Hassler's, 1601, in the even rhythm later churches gave it. The four parts were set for this desk.
+title  "O sacred head, two lines"
+key    A minor
+metre  4/4
+tempo  60
+hall   HALL
+feel   noble
+style  hymn
+seed   5
+
+part soprano = violin 10 octave 4 as tune + oboe unison
+part alto    = viola 8 octave 4 as inner
+part tenor   = cello 6 octave 3 as inner
+part ground  = bass 4 octave 3 as bass
+
+section lines bars 4 phrases 2+2
+  peak 3:1
+  rit 3:3 5:1 0.75
+  chords   | F C/E Dm7 C | G . C E/G# | Am Dm7 E7 . | Am . . . |
+  soprano: mp E4q | A4q G4 F4 E4 | D4h E4q , mf B4q | C5q C5 (B4e A4e) B4q | > A4h. p rq |
+  alto:    mp C4q | C4q C4 C4 C4 | B3h C4q , mf E4q | E4q F4 D4h           | > C4h. p rq |
+  tenor:   mp G3q | A3q C4 A3 E3 | G3h G3q , mf B3q | A3q A3 G#3h          | > A3h. p rq |
+  ground:  mp C3q | F3q E3 D3 C3 | G2h C3q , mf G#2q | A2q D3 E3h          | > A2h. p rq |

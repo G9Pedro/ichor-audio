@@ -1,0 +1,11 @@
+/// The one command in front of the composer, the orchestra and the ear.
+Package {
+    name: "ichor"
+    entry: "ichor.main"
+    caps: [.Fs, .Env, .Stdio, .Clock, .Scheduler]
+    deps: [
+        Dep { name: "composer", source: .Path { path: "../composer" }, caps: [.Fs, .Env, .Stdio] }
+        Dep { name: "orchestra", source: .Path { path: "../orchestra" }, caps: [.Fs, .Env, .Stdio, .Clock, .Scheduler] }
+        Dep { name: "ear", source: .Path { path: "../ear" }, caps: [.Fs, .Env, .Stdio, .Clock, .Scheduler] }
+    ]
+}

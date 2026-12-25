@@ -1,0 +1,8 @@
+steady 0.24
+mix alone 8 -3
+mix low.cello 6 -6
+mix left 2 -6
+mix violas 1
+ride 0 0
+ride 123.5 0
+ride 128.2 -26
