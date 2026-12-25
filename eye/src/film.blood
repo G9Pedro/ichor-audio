@@ -18,6 +18,8 @@ priv struct Reel {
 /// How many frames may be on their way at once.
 priv const AHEAD: u64 = 3
 priv const TICKS: i32 = 60000
+/// What a writer says of itself while all is well.
+priv const WRITING: i64 = 1
 /// How long to sit still when the encoder is full.
 priv const NAP: std.time.Duration = std.time.nanos(300000)
 
@@ -99,8 +101,10 @@ priv fn open_film(r: Reel, style: Style) -> Film needs { Mac, std.sys.Fs } fails
     Mac.session(w, move Moment { value: 0, scale: TICKS })
     f
 }
-/// Hands over sound for as long as the film has room for it.
+/// Hands over sound for as long as the film has room for it. A writer that has given up, on a full disk for one, never has room
+/// again, so whoever waits for it hears of that here.
 priv fn Film.listen(mut f: Film) needs { Mac } fails { Trouble } {
+    if Mac.status(f.writer) != WRITING { let _ = need(.None, Mac.trouble(f.writer), "the film cannot be written")? }
     let (.Some(ears), .Some(tape)) = (f.ears, f.tape) else { return }
     while !f.heard && Mac.ready(ears) {
         if Mac.next_sound(tape) is .Some(s) {
@@ -190,7 +194,7 @@ pub fn Painter.film(mut p: Painter, d: Obj, style: Style, frames: Vec<Frame>,
     while !f.heard { f.listen()?; std.sys.Clock.sleep(NAP) }
     // the last of the writing blocks, and the system wants that away from the main thread
     Mac.aside(f.writer, Mac.selector(text("finishWriting")?), .None)
-    while Mac.status(f.writer) == 1 { std.sys.Clock.sleep(NAP) }
+    while Mac.status(f.writer) == WRITING { std.sys.Clock.sleep(NAP) }
     if Mac.status(f.writer) != 2 { let _ = need(.None, Mac.trouble(f.writer), "the film ${r.path}")? }
     Tally { frames: n, seconds: (std.sys.Clock.now() - began).to_f64() / 1000000000.0, card_ms: card * 1000.0 / n.to_f64(), waited }
 }

@@ -264,8 +264,11 @@ priv fn cuts(file: str, folder: str, flags: Wish) -> u8
         for (name, w) in all {
             std.sys.Stdio.eprintln("$name")
             let span = (w.number("from", 0.0, -LEAD_IN, 99999.0)?, w.number("to", piece.story.length, 0.0, 99999.0)?)
-            if !safe(w.aim(piece.listening(w.word("stems", ""))?.story)?, find_look(w.word("look", "water"))?, w.style()?, span, (w.number("up", 0.0, 0.0, 30.0)?,
-                w.number("down", 0.6, 0.0, 30.0)?))? { good = false }
+            let fades = (w.number("up", 0.0, 0.0, 30.0)?, w.number("down", 0.6, 0.0, 30.0)?)
+            let story = w.aim(piece.listening(w.word("stems", ""))?.story)?
+            for look in wanted_looks(w.word("look", "water")) {
+                if !safe(story, find_look(look)?, w.style()?, span, fades)? { good = false }
+            }
         }
         return if good { 0 } else { 1 }
     }
