@@ -440,8 +440,8 @@ priv fn Tracer.passes_on(t: Tracer, w: Shower, h: Hit, mut k: Luck, mut into: Sk
         let back = line.times(1.0 / std.num.max(long, 0.01))
         let steep = back.dot(f.normal)
         if steep <= 0.001 { continue }
-        // the microphones hang close together: what one can see, all can
-        if j == 0 || !clear { let (hit, _) = t.meets(h.at.plus(f.normal.times(0.002)), back, long); clear = hit == std.u64.MAX }
+        // two microphones in one place see the same; a panel can stand between any others
+        if j == 0 || m.at.minus(w.microphones[j - 1].at).length() > 0.01 { let (hit, _) = t.meets(h.at.plus(f.normal.times(0.002)), back, long); clear = hit == std.u64.MAX }
         if !clear { continue }
         let share = if w.late { late_share((whole - w.first) / t.speed) } else { early_share((whole - w.first) / t.speed) }
         if share <= 0.0 { continue }
