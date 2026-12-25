@@ -10,7 +10,9 @@ pub struct Palms {
     /// Flesh meets flesh from one side to the other: how long that takes.
     pub meet: f32
 }
+/// Two hands clapped.
 pub const CLAP: Palms = Palms { hollow: 815.0, sharp: 0.67, round: 6.6, over: 2.4, small: 6.0, bright: 3400.0, short: 0.0045, rush: 0.22, long: 0.030, meet: 0.0008 }
+/// A finger snapped against the palm.
 pub const SNAP: Palms = Palms { hollow: 1950.0, sharp: 2.2, round: 5.0, over: 1.8, small: 3.0, bright: 5200.0, short: 0.0022, rush: 0.12, long: 0.014, meet: 0.0004 }
 fn palms_knobs(p: Palms) -> Vec<f32> { [p.hollow, p.sharp, p.round, p.over, p.small, p.bright, p.short, p.rush, p.long, p.meet] }
 fn palms_of(k: Vec<f32>) -> Palms { Palms { hollow: std.num.min(k[0], 9000.0), sharp: std.num.clamp(k[1], 0.3, 12.0), round: k[2], over: k[3], small: k[4], bright: std.num.min(k[5], 16000.0), short: k[6], rush: k[7], long: k[8], meet: k[9] } }

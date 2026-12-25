@@ -23,7 +23,9 @@ pub struct Electric {
     /// How strongly the magnet bends the wave when the string comes near.
     pub near: f32
 }
+/// A bass guitar played with the fingers.
 pub const EBASS: Electric = Electric { pluck: 0.1413, magnet: 0.05486, soft: 469.1, hard: 30000.0, ring: 3.377, dull: 0.4442, fret: 0.5374, stiff: 0.0004425, coil: 5426.0, peak: 1.6, cross: 0.1554, bend: 0.2048, tick: 0.02793, near: 0.1076 }
+/// A guitar with a single coil, played with a pick.
 pub const EGUITAR: Electric = Electric { pluck: 0.2713, magnet: 0.02664, soft: 2035.0, hard: 5791.0, ring: 2.447, dull: 0.4194, fret: 0.02668, stiff: 0.0001343, coil: 9000.0, peak: 1.302, cross: 0.4035, bend: 0.03236, tick: 0.05119, near: 0.03157 }
 
 fn electric_knobs(e: Electric) -> Vec<f32> { [e.pluck, e.magnet, e.soft, e.hard, e.ring, e.dull, e.fret, e.stiff, e.coil, e.peak, e.cross, e.bend, e.tick, e.near] }

@@ -13,6 +13,7 @@ pub struct Tines {
     /// The slow tremble from side to side: how fast, how deep.
     pub rate: f32, pub deep: f32
 }
+/// An electric piano with hammers, tines and magnets.
 pub const STAGE_PIANO: Tines = Tines { swing: 2.1, off: 0.55, ring: 9.0, bell: 0.30, chime: 0.35, knock: 0.05, rate: 4.6, deep: 0.35 }
 
 fn Row.tine(mut t: Row, at: f32, midi: f32, v: f32, long: f32, e: Tines) {

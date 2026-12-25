@@ -15,6 +15,7 @@
 ///     kit tight                    tight, open or big
 namespace orchestra
 
+/// Everybody a part of the band can be played by. The first fifteen are the kit and the hands.
 pub const BAND: [str; 23] = ["kick", "backbeat", "crossstick", "hat", "halfhat", "openhat", "foothat", "ride", "ridebell", "crash", "lowtom", "hightom", "claps", "snaps", "shaker", "ebass", "guitar", "epiano", "synthbass", "synthpluck", "synthpad", "synthbrass", "synthlead"]
 fn is_band(who: str) -> bool { for b in BAND { if b == who { return true } }; false }
 fn is_kit(who: str) -> bool { for i in 0..15u64 { if BAND[i] == who { return true } }; false }
@@ -56,7 +57,9 @@ fn strip_of(who: str) -> Strip {
 
 /// What a page asks of the desk: which part, what, and the numbers.
 pub struct Wish_ { part: str, what: str, n: Vec<f32>, word: str }
+/// The desk of a page: every wish, how firmly the band is held together, and which drums.
 pub struct Desk_ { wishes: Vec<Wish_>, glue: f32, kit: str }
+/// A desk nobody has touched.
 pub fn Desk_.usual() -> Desk_ { Desk_ { wishes: [], glue: 0.5, kit: "open" } }
 priv const CHANNEL: [(str, u64); 9] = [("pan", 1), ("near", 1), ("far", 1), ("duck", 1), ("drive", 1), ("echo", 3), ("cut", 2), ("amp", 0), ("fade", 2)]
 /// Takes a line if it is about the desk. What is wrong with it goes into `wrong`.
@@ -185,6 +188,7 @@ fn Part.dry(p: Part, long: f32, kit: str, stops: Vec<f32>) -> Row needs { std.ta
     out
 }
 fn patch_of(who: str) -> Patch { if who == "synthbass" { LOW_LINE } else if who == "synthpad" { WARM_BED } else if who == "synthbrass" { SOLDERED_BRASS } else if who == "synthlead" { LEAD_VOICE } else { PLUCKED } }
+/// A stick laid across the snare and knocked on its rim.
 pub const STICK: Palms = Palms { hollow: 1900.0, sharp: 2.5, round: 0.8, over: 1.9, small: 0.6, bright: 5200.0, short: 0.0010, rush: 0.05, long: 0.008, meet: 0.0002 }
 
 /// A guitar or a bass: chords are strummed down and up, one string after the other, and a string can only sound one note.
