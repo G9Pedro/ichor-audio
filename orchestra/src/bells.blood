@@ -1,0 +1,60 @@
+/// Small bells: the steel bars of a glockenspiel, and a strap of sleigh bells.
+namespace orchestra
+
+/// Free-free beam. The non-rigid roots of cosh(b) cos(b) = 1 give the
+/// bending frequencies. Rubber striking near the middle excites barely any
+/// antisymmetric motion. Its half-sine contact pulse rolls off the high modes.
+pub fn Row.steel(mut t: Row, at: f32, midi: f32, v: f32) {
+    let k = luck(at, midi, 91)
+    let f = hz(midi)
+    let time = (0.00032 - 0.00015 * v) * (1.0 + 0.05 * k.next())
+    let length = std.f32.sqrt(4.730 * 4.730 * 0.006 * std.f32.sqrt(200000000000.0 / (12.0 * 7850.0)) / (TAU * f))
+    let place = 0.48 + k.next() * 0.037
+    let start = frame(at)
+    for (root, decay) in [(4.730f32, 1.52f32), (7.853, 0.48), (10.996, 0.33), (14.137, 0.22), (17.279, 0.15)] {
+        let freq = root * root * 0.006 * std.f32.sqrt(200000000000.0 / (12.0 * 7850.0)) / (TAU * length * length)
+        let p = root * place
+        let shape = std.f32.abs(std.f32.sin(p) - std.f32.cos(p) + std.f32.exp(-p) + std.f32.cos(root + PI * 0.5) * std.f32.exp(p - root))
+        let x = time * freq
+        let contact = if std.f32.abs(x - 0.5) < 0.001 { 0.785 } else { std.f32.abs(std.f32.cos(PI * x) / (1.0 - 4.0 * x * x)) }
+        t.mode(start, freq, v * 0.155 * shape * contact * std.f32.sqrt(f / freq), decay * std.f32.sqrt(1200.0 / f), time, 0.5)
+    }
+}
+
+/// Twelve loose steel peas. Integrate in the accelerating frame of the
+/// strap, one stroke and its recoil. Each shell keeps its radius, wall gauge
+/// and split modes across strokes. Each ball starts in a different place.
+pub fn Row.harness(mut t: Row, at: f32, v: f32) {
+    let hand = luck(at, 83.0, 71)
+    let set = luck(1.0, 83.0, 72)
+    let period = 0.071 + 0.006 * hand.next()
+    let force = (44.0 + 90.0 * v) * (1.0 + 0.09 * hand.next())
+    for _ in 0..12u32 {
+        let r = 0.0108 + 0.0017 * set.next()
+        let wall = 0.00040 + 0.000036 * set.next()
+        let gap = r - 0.0029
+        let tilt = set.next()
+        let side = 0.5 + 0.26 * tilt
+        let f0 = 4.15 * wall / (TAU * r * r) * std.f32.sqrt(105000000000.0 / (12.0 * 8500.0 * 0.89))
+        let x = gap * hand.next()
+        let speed = 0.33 * hand.next()
+        let angle = 0.20 * hand.next()
+        let start = frame(at) + (280.0 * std.f32.abs(hand.next())).to_u64()
+        for j in 0..640u64 {
+            let s = j.to_f32() * 0.00025
+            let push = if s < period { force * std.f32.sin(TAU * s / period + angle) * (1.0 - 0.54 * s / period) } else { 0.0 }
+            speed += (push - 9.81 * tilt - 3.0 * speed) * 0.00025
+            x += speed * 0.00025
+            if std.f32.abs(x) <= gap { continue }
+            x = std.num.clamp(x, -gap, gap)
+            let impact = std.f32.abs(speed)
+            speed *= -0.56
+            if impact < 0.105 { continue }
+            let amp = 0.017 * v * impact
+            let hit = start + j * 12
+            for (ratio, weight, life) in [(1.0f32, 1.0f32, 0.245f32), (1.046, 0.67, 0.208), (1.76, 0.52, 0.158), (2.61, 0.29, 0.116), (3.37, 0.15, 0.094)] {
+                t.mode(hit, f0 * ratio, amp * weight * (1.0 + 0.27 * hand.next()), life, 0.00039, side)
+            }
+        }
+    }
+}

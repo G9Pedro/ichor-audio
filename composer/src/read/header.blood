@@ -19,7 +19,18 @@ priv fn read_header(mut s: Song, row: str, w: Vec<Word>, line: i64) {
             } else {
                 s.wrong(
                     line, col, "", "`$a` is not a feel the players know",
-                    "choose strict, natural, tender, driving, noble or restless"
+                    "choose strict, natural, tender, driving, noble, restless or pocket"
+                )
+            }
+        }
+        "swing" => {
+            let x = number(a) ?? 0.0
+            if x >= 50.0 && x <= 70.0 {
+                s.swing = x
+            } else {
+                s.wrong(
+                    line, col, "", "`$a` is not how far a small note can lean",
+                    "write swing and a number from 50, even, over 58, easy, to 67, like three in the time of two"
                 )
             }
         }

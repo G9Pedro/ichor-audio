@@ -1,0 +1,162 @@
+/// The drums of a band: a bass drum played with the foot, a snare drum with wires under it, toms.
+///
+/// A skin moves in a set of shapes, each with its own pitch. Struck hard it is stretched, so it starts sharp and sinks. The
+/// wires under a snare drum are thrown off the lower skin and fall back on it, again and again, until it is still.
+namespace orchestra
+
+/// The pitches of the first shapes of a round skin above the lowest, and whether a blow in the middle wakes them.
+priv const SHAPES: [(f32, bool); 14] = [(1.0, true), (1.593, false), (2.136, false), (2.295, true), (2.653, false), (2.917, false), (3.156, false), (3.500, false), (3.598, true), (4.060, false), (4.230, false), (4.832, false), (4.903, true), (5.540, false)]
+
+/// How strongly a blow that lasts `long` seconds wakes a shape of pitch `f`, with the unevenness a real beater leaves above.
+fn blow(f: f32, long: f32) -> f32 {
+    let x = f * long
+    let clean = if std.f32.abs(x - 0.5) < 0.002 { 0.785 } else { std.f32.abs(std.f32.cos(PI * x) / (1.0 - 4.0 * x * x)) }
+    std.num.max(std.num.min(clean, 1.0), 0.35 / (1.0 + 3.0 * x * x))
+}
+
+/// A drum with a skin on it.
+@derive(Copy)
+pub struct Drum {
+    /// Its lowest pitch when it is nearly still, how much sharper a hard stroke makes it, and how soon that is over.
+    pub low: f32, pub drop: f32, pub sink: f32
+    /// How long the lowest shape rings, and how much sooner the higher ones stop.
+    pub life: f32, pub dull: f32
+    /// How long the beater touches the skin when soft and when hard.
+    pub soft: f32, pub hard: f32
+    /// How far from the middle it lands: more wakes the shapes that lean.
+    pub off: f32
+    /// The slap of the beater itself: how strong, how high, how long.
+    pub slap: f32, pub high: f32, pub short: f32
+    /// The crowd of small shapes above the first fourteen: how strong, how fast they thin out upward, how long they last.
+    pub crowd: f32, pub thin: f32, pub last: f32
+    /// The other skin and the air between: how much sharper it is tuned, how strong, how long.
+    pub over: f32, pub other: f32, pub rest: f32
+}
+/// The bass drum of an open kit, as it was recorded.
+pub const FOOT: Drum = Drum { low: 80.81, drop: 0.5767, sink: 0.02313, life: 0.9551, dull: 0.1096, soft: 0.005436, hard: 0.005102, off: 0.27, slap: 0.1591, high: 2421.0, short: 0.0008592, crowd: 1.853, thin: 0.4259, last: 0.3519, over: 1.742, other: 0.01759, rest: 0.1777 }
+/// A deeper drum with a pillow in it, and a very large one.
+pub const TIGHT_FOOT: Drum = Drum { low: 55.0, drop: 0.85, sink: 0.017, life: 0.36, dull: 0.35, soft: 0.005, hard: 0.0032, off: 0.24, slap: 1.6, high: 3100.0, short: 0.007, crowd: 1.3, thin: 1.1, last: 0.1, over: 1.75, other: 0.1, rest: 0.1 }
+/// A larger bass drum, tuned low.
+pub const BIG_FOOT: Drum = Drum { low: 47.0, drop: 0.7, sink: 0.03, life: 0.95, dull: 0.3, soft: 0.0056, hard: 0.004, off: 0.25, slap: 0.9, high: 2400.0, short: 0.009, crowd: 1.6, thin: 1.2, last: 0.35, over: 1.6, other: 0.25, rest: 0.5 }
+/// The tom that stands on the floor.
+pub const LOW_TOM: Drum = Drum { low: 112.9, drop: 0.09056, sink: 0.05215, life: 4.345, dull: 0.8937, soft: 0.0005251, hard: 0.0001771, off: 0.07891, slap: 0.09439, high: 5199.0, short: 0.01839, crowd: 0.6955, thin: 0.6782, last: 0.8182, over: 1.0, other: 1.853, rest: 0.8133 }
+/// The tom over the bass drum.
+pub const HIGH_TOM: Drum = Drum { low: 175.3, drop: 0.03932, sink: 0.4474, life: 1.307, dull: 0.08214, soft: 0.0004084, hard: 0.0002123, off: 0.3948, slap: 0.01808, high: 6376.0, short: 0.005452, crowd: 1.827, thin: 1.105, last: 0.372, over: 1.016, other: 4.917, rest: 0.9804 }
+
+/// A drum as a list of numbers and back, for the search in `likeness.blood`.
+fn knobs_of(d: Drum) -> Vec<f32> { [d.low, d.drop, d.sink, d.life, d.dull, d.soft, d.hard, d.off, d.slap, d.high, d.short, d.crowd, d.thin, d.last, d.over, d.other, d.rest] }
+fn drum_of(k: Vec<f32>) -> Drum { Drum { low: k[0], drop: k[1], sink: k[2], life: k[3], dull: k[4], soft: k[5], hard: k[6], off: k[7], slap: k[8], high: k[9], short: k[10], crowd: k[11], thin: k[12], last: k[13], over: std.num.clamp(k[14], 1.02, 2.6), other: k[15], rest: k[16] } }
+
+/// One stroke on a drum.
+fn Row.beaten(mut t: Row, at: f32, v: f32, d: Drum, side: f32) {
+    let k = luck(at, d.low, 61)
+    let start = frame(at)
+    let long = mix(d.soft, d.hard, v) * (1.0 + 0.05 * k.next())
+    let place = std.num.min(d.off * (1.0 + 0.25 * k.next()), 1.2)
+    let rise = 1.0 - std.f32.exp(-1.0 / (RATE * long * 0.35))
+    let i: u64 = 0
+    let swings: Vec<(f32, f32, f32)> = []
+    for (r, middle) in SHAPES {
+        // the shapes that are even all round come from the middle, the others only from a stroke beside it
+        swings.push((d.low * r, 0.9 * (if middle { 1.0 } else { place }) * blow(d.low * r, long) / std.f32.sqrt(r) * (1.0 + 0.06 * k.next()), d.life * std.f32.exp(-d.dull * std.f32.ln(r))))
+    }
+    for (r, g) in [(1.0f32, 1.0f32), (1.593, 0.6), (2.295, 0.5)] { swings.push((d.low * d.over * r, 0.9 * d.other * g * blow(d.low * r, long), d.rest / r)) }
+    for (f, a, life) in swings {
+        let (fade, sink, tense) = (std.f32.exp(-6.9 / (RATE * life)), std.f32.exp(-1.0 / (RATE * d.sink)), d.drop * v * v)
+        let (g, up, ph, step): (f32, f32, f32, f32) = (a * v, 0.0, 0.0, TAU * f / RATE)
+        for n in 0..frame(life * 1.1) {
+            ph += step * (1.0 + tense)
+            if ph > TAU { ph -= TAU }
+            up += (1.0 - up) * rise
+            t.add(start + n, std.f32.sin(ph) * g * up, side)
+            g *= fade; tense *= sink
+        }
+    }
+    // above them the shapes stand closer and closer, too many to name: as many as a skin of this size has room for
+    let r: f32 = 5.7
+    while r * d.low < 9000.0 && i < 400 {
+        i += 1
+        let f = d.low * r
+        let near = std.f32.ln(r / 5.7)
+        t.mode(start, f, v * d.crowd * blow(f, long * 0.6) * std.f32.exp(-d.thin * near) * (0.35 + 0.65 * std.f32.abs(k.next())) * 0.2, d.last * std.f32.exp(-0.5 * d.dull * near), long * 0.3, side)
+        r += (0.70 / r + 0.012 * r) * (1.0 + 0.6 * k.next())
+    }
+    let (s, c) = (filter(d.high * (0.75 + 0.5 * v), 0.9), filter(d.high * 0.36, 0.7))
+    let fade = std.f32.exp(-6.9 / (RATE * d.short))
+    let g = d.slap * v * v
+    for n in 0..frame(d.short * 1.4) {
+        let x = k.next()
+        s.feed(x); c.feed(x)
+        let up = std.num.min(n.to_f32() / (RATE * 0.0004), 1.0)
+        t.add(start + n, (s.band + 0.5 * c.band) * g * up, side)
+        g *= fade
+    }
+}
+
+/// A drum with wires stretched across its lower skin.
+@derive(Copy)
+pub struct Wired {
+    pub skin: Drum
+    /// How far above the skin's own pitch the lower skin is tuned, and how long it rings.
+    pub under: f32, pub ring: f32
+    /// The wires: how hard they are pressed on, how much of a fall comes back, how loud they are.
+    pub press: f32, pub back: f32, pub wires: f32
+    /// Their own voice: where it is strongest, how wide, how long one touch sounds, and how much of it is air above that.
+    pub wire: f32, pub width: f32, pub hiss: f32, pub air: f32
+    /// What the shell between the skins adds.
+    pub shell: f32
+}
+/// A snare with its wires on.
+pub const SNARE: Wired = Wired {
+    skin: Drum { low: 208.0, drop: 0.4257, sink: 0.009258, life: 0.4181, dull: 0.01179, soft: 0.002556, hard: 0.003571, off: 0.7499, slap: 0.1911, high: 601.1, short: 0.01057, crowd: 0.0111, thin: 0.6772, last: 0.6604, over: 2.6, other: 0.4009, rest: 0.5908 }
+    under: 2.208, ring: 0.152, press: 9420.0, back: 0.8118, wires: 0.1348, wire: 1517.0, width: 0.8265, hiss: 0.000075, air: 0.04015, shell: 0.1101
+}
+const TOUCHES: u64 = 96
+fn wired_knobs(d: Wired) -> Vec<f32> { let k = knobs_of(d.skin); for x in [d.under, d.ring, d.press, d.back, d.wires, d.wire, d.width, d.hiss, d.air, d.shell] { k.push(x) }; k }
+fn wired_of(k: Vec<f32>) -> Wired { Wired { skin: drum_of(k), under: std.num.clamp(k[17], 1.2, 2.6), ring: k[18], press: k[19], back: std.num.min(k[20], 0.9), wires: k[21], wire: std.num.min(k[22], 9000.0), width: std.num.clamp(k[23], 0.3, 4.0), hiss: k[24], air: k[25], shell: k[26] } }
+
+/// One stroke on a drum with wires. The lower skin is moved step by step and ninety-six places along the wires bounce on it.
+/// Only the moment a wire lands makes a sound, as loud as the speed it lands with, so everything goes quiet when the skin does.
+fn Row.wired(mut t: Row, at: f32, v: f32, d: Wired, side: f32) {
+    t.beaten(at, v, d.skin, side)
+    let k = luck(at, d.skin.low, 62)
+    let start = frame(at + 0.0005)
+    let dt = 1.0 / RATE
+    let (l1, l2) = (TAU * d.skin.low * d.under, TAU * d.skin.low * d.under * 1.593)
+    let (d1, d2) = (13.8 / d.ring, 20.0 / d.ring)
+    let (y1, s1, y2, s2): (f32, f32, f32, f32) = (0.0, 0.0, 0.0, 0.0)
+    let long = mix(d.skin.soft, d.skin.hard, v) * 1.6
+    let where_: Vec<f32> = Vec.filled(TOUCHES, 0.0)
+    let going: Vec<f32> = Vec.filled(TOUCHES, 0.0)
+    let shape: Vec<(f32, f32, f32)> = []
+    for _ in 0..TOUCHES { let u = k.next() * 0.9; shape.push((std.f32.cos(PI * 0.5 * u), std.f32.sin(PI * u), d.press * (0.35 + 1.3 * std.f32.abs(k.next())))) }
+    let (one, two) = (filter(d.wire, d.width), filter(std.num.min(d.wire * 2.3, 16000.0), 0.7))
+    let hold = std.f32.exp(-1.0 / (RATE * d.hiss))
+    let burst: f32 = 0.0
+    let kick = v * 6.2831 / long
+    for n in 0..frame(d.ring * 1.5 + 0.12) {
+        let s = n.to_f32() * dt
+        let push = if s < long { kick * 700.0 * std.f32.sin(PI * s / long) } else { 0.0 }
+        s1 += (push - l1 * l1 * y1 - d1 * s1) * dt; y1 += s1 * dt
+        s2 += (0.6 * push - l2 * l2 * y2 - d2 * s2) * dt; y2 += s2 * dt
+        let hit: f32 = 0.0
+        for i in 0..TOUCHES {
+            let (a, b, g) = shape[i]
+            going[i] -= g * dt
+            where_[i] += going[i] * dt
+            let floor_ = a * y1 + b * y2
+            if where_[i] < floor_ {
+                let speed = a * s1 + b * s2
+                let land = speed - going[i]
+                where_[i] = floor_
+                // a wire that only lies there is silent
+                if land > 4.0 * g * dt { hit += land; going[i] = speed + d.back * land } else { going[i] = speed }
+            }
+        }
+        burst = burst * hold + hit
+        let x = burst * k.next() * d.wires * 0.02
+        one.feed(x); two.feed(x)
+        t.add(start + n, one.band + d.air * two.high, side)
+    }
+    for (r, a, l) in [(1.0f32, 1.0f32, 1.0f32), (1.31, 0.7, 0.8), (1.83, 0.6, 0.7), (2.71, 0.5, 0.5), (4.02, 0.35, 0.4)] { t.mode(start, 520.0 * r * (1.0 + 0.01 * k.next()), d.shell * v * v * a * 0.2, 0.09 * l, 0.0003, side) }
+}

@@ -95,6 +95,10 @@ priv fn everybody() -> Vec<Tool> {
             soft: 0.7, breath: 0.0, quick: 13.0, below: "round", above: "dry"
         }
         Tool {
+            name: "glock", family: .Keys, low: 67, high: 108, from: 72, to: 100, seats: 1, loud: 0.18,
+            soft: 0.28, breath: 0.0, quick: 11.0, below: "clear", above: "fine"
+        }
+        Tool {
             name: "timpani", family: .Drums, low: 38, high: 57, from: 40, to: 55, seats: 1, loud: 1.0,
             soft: 0.8, breath: 0.0, quick: 12.0, below: "flabby", above: "tight"
         }
@@ -115,8 +119,105 @@ priv fn everybody() -> Vec<Tool> {
             soft: 0.6, breath: 0.0, quick: 12.0, below: "", above: ""
         }
         Tool {
+            name: "sleigh", family: .Drums, low: 83, high: 83, from: 83, to: 83, seats: 1, loud: 0.12,
+            soft: 0.23, breath: 0.0, quick: 9.0, below: "", above: ""
+        }
+        Tool {
             name: "woodblock", family: .Drums, low: 76, high: 76, from: 76, to: 76, seats: 1, loud: 0.5,
             soft: 0.7, breath: 0.0, quick: 12.0, below: "", above: ""
+        }
+        // a band, close to its microphones: see orchestra/src/band
+        Tool {
+            name: "kick", family: .Drums, low: 36, high: 36, from: 36, to: 36, seats: 1, loud: 1.0,
+            soft: 1.0, breath: 0.0, quick: 16.0, below: "a thud", above: "a thud"
+        }
+        Tool {
+            name: "backbeat", family: .Drums, low: 38, high: 38, from: 38, to: 38, seats: 1, loud: 0.9,
+            soft: 0.9, breath: 0.0, quick: 16.0, below: "a crack", above: "a crack"
+        }
+        Tool {
+            name: "crossstick", family: .Drums, low: 37, high: 37, from: 37, to: 37, seats: 1, loud: 0.4,
+            soft: 0.4, breath: 0.0, quick: 16.0, below: "a knock", above: "a knock"
+        }
+        Tool {
+            name: "hat", family: .Drums, low: 42, high: 42, from: 42, to: 42, seats: 1, loud: 0.35,
+            soft: 0.35, breath: 0.0, quick: 16.0, below: "a tick", above: "a tick"
+        }
+        Tool {
+            name: "halfhat", family: .Drums, low: 44, high: 44, from: 44, to: 44, seats: 1, loud: 0.45,
+            soft: 0.45, breath: 0.0, quick: 16.0, below: "a hiss", above: "a hiss"
+        }
+        Tool {
+            name: "openhat", family: .Drums, low: 46, high: 46, from: 46, to: 46, seats: 1, loud: 0.5,
+            soft: 0.5, breath: 0.0, quick: 16.0, below: "a splash", above: "a splash"
+        }
+        Tool {
+            name: "foothat", family: .Drums, low: 43, high: 43, from: 43, to: 43, seats: 1, loud: 0.25,
+            soft: 0.25, breath: 0.0, quick: 16.0, below: "a chick", above: "a chick"
+        }
+        Tool {
+            name: "ride", family: .Drums, low: 51, high: 51, from: 51, to: 51, seats: 1, loud: 0.4,
+            soft: 0.4, breath: 0.0, quick: 16.0, below: "a ping", above: "a ping"
+        }
+        Tool {
+            name: "ridebell", family: .Drums, low: 53, high: 53, from: 53, to: 53, seats: 1, loud: 0.45,
+            soft: 0.45, breath: 0.0, quick: 16.0, below: "a bell", above: "a bell"
+        }
+        Tool {
+            name: "crash", family: .Drums, low: 57, high: 57, from: 57, to: 57, seats: 1, loud: 1.0,
+            soft: 1.0, breath: 0.0, quick: 16.0, below: "a wash", above: "a wash"
+        }
+        Tool {
+            name: "lowtom", family: .Drums, low: 41, high: 41, from: 41, to: 41, seats: 1, loud: 0.8,
+            soft: 0.8, breath: 0.0, quick: 16.0, below: "a boom", above: "a boom"
+        }
+        Tool {
+            name: "hightom", family: .Drums, low: 48, high: 48, from: 48, to: 48, seats: 1, loud: 0.8,
+            soft: 0.8, breath: 0.0, quick: 16.0, below: "a boom", above: "a boom"
+        }
+        Tool {
+            name: "claps", family: .Drums, low: 39, high: 39, from: 39, to: 39, seats: 6, loud: 0.6,
+            soft: 0.6, breath: 0.0, quick: 16.0, below: "hands", above: "hands"
+        }
+        Tool {
+            name: "snaps", family: .Drums, low: 40, high: 40, from: 40, to: 40, seats: 3, loud: 0.4,
+            soft: 0.4, breath: 0.0, quick: 16.0, below: "fingers", above: "fingers"
+        }
+        Tool {
+            name: "shaker", family: .Drums, low: 70, high: 70, from: 70, to: 70, seats: 1, loud: 0.25,
+            soft: 0.25, breath: 0.0, quick: 16.0, below: "beads", above: "beads"
+        }
+        Tool {
+            name: "ebass", family: .Keys, low: 23, high: 67, from: 28, to: 55, seats: 1, loud: 0.8,
+            soft: 0.8, breath: 0.0, quick: 16.0, below: "a rumble", above: "thin"
+        }
+        Tool {
+            name: "guitar", family: .Keys, low: 40, high: 88, from: 43, to: 79, seats: 1, loud: 0.5,
+            soft: 0.5, breath: 0.0, quick: 16.0, below: "thick", above: "thin and wiry"
+        }
+        Tool {
+            name: "epiano", family: .Keys, low: 28, high: 100, from: 40, to: 88, seats: 1, loud: 0.5,
+            soft: 0.5, breath: 0.0, quick: 16.0, below: "growling", above: "like small bells"
+        }
+        Tool {
+            name: "synthbass", family: .Keys, low: 24, high: 60, from: 28, to: 52, seats: 1, loud: 0.9,
+            soft: 0.9, breath: 0.0, quick: 16.0, below: "a rumble", above: "thin"
+        }
+        Tool {
+            name: "synthpluck", family: .Keys, low: 36, high: 100, from: 48, to: 88, seats: 1, loud: 0.5,
+            soft: 0.5, breath: 0.0, quick: 16.0, below: "heavy", above: "tiny"
+        }
+        Tool {
+            name: "synthpad", family: .Keys, low: 36, high: 96, from: 43, to: 84, seats: 1, loud: 0.5,
+            soft: 0.5, breath: 0.0, quick: 16.0, below: "thick", above: "airy"
+        }
+        Tool {
+            name: "synthbrass", family: .Keys, low: 36, high: 88, from: 43, to: 80, seats: 1, loud: 0.9,
+            soft: 0.9, breath: 0.0, quick: 16.0, below: "thick", above: "sharp"
+        }
+        Tool {
+            name: "synthlead", family: .Keys, low: 43, high: 100, from: 52, to: 88, seats: 1, loud: 0.7,
+            soft: 0.7, breath: 0.0, quick: 16.0, below: "woolly", above: "piercing"
         }
     ]
 }

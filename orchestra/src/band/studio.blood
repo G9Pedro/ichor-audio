@@ -1,0 +1,403 @@
+/// The other room: a band close to its microphones, a desk with a channel for everybody, and one speaker on each side.
+///
+/// A band is recorded dry and put together afterwards. Every player gets a channel with a filter, a compressor, a place between the
+/// speakers, and two doors: `near` opens to a small live room, `far` to a hall. The rooms are the same ones the orchestra sits in.
+///
+///     pan hat 0.3                  from -1, left, to 1, right
+///     near claps -8                how much of it goes into the live room, in decibels; -99 is none
+///     far lead -14                 how much goes into the hall
+///     duck bed 6                   it steps back by so many decibels whenever the kick lands
+///     drive bass 3                 how hot it is recorded: 0 is clean, 10 is bent
+///     echo keys 0.375 0.35 -12     comes back after so many seconds, keeping that share each time, at that level
+///     cut keys 180 9000            nothing below or above
+///     amp guitar bark              chime, bark, roar, floor, or none
+///     glue 0.5                     how firmly the whole band is held together, 0 to 1
+///     kit tight                    tight, open or big
+namespace orchestra
+
+/// Everybody a part of the band can be played by. The first fifteen are the kit and the hands.
+pub const BAND: [str; 23] = ["kick", "backbeat", "crossstick", "hat", "halfhat", "openhat", "foothat", "ride", "ridebell", "crash", "lowtom", "hightom", "claps", "snaps", "shaker", "ebass", "guitar", "epiano", "synthbass", "synthpluck", "synthpad", "synthbrass", "synthlead"]
+fn is_band(who: str) -> bool { for b in BAND { if b == who { return true } }; false }
+fn is_kit(who: str) -> bool { for i in 0..15u64 { if BAND[i] == who { return true } }; false }
+
+/// One channel of the desk as it stands before anybody touches it.
+@derive(Copy)
+struct Strip {
+    /// Fader and place.
+    level: f32, pan: f32
+    /// Nothing below; a hill: where, how wide, how high; the top: from where, how much.
+    low: f32, at: f32, width: f32, lift: f32, top: f32, shine: f32
+    /// The compressor: how far below full it starts, how hard it holds, how fast it grabs and lets go.
+    under: f32, ratio: f32, grab: f32, free: f32
+    near: f32, far: f32, drive: f32, duck: f32
+}
+fn strip_of(who: str) -> Strip {
+    let s = Strip { level: 0.0, pan: 0.0, low: 30.0, at: 1000.0, width: 1.0, lift: 0.0, top: 8000.0, shine: 0.0, under: -14.0, ratio: 3.0, grab: 0.008, free: 0.10, near: -24.0, far: -99.0, drive: 0.0, duck: 0.0 }
+    if who == "kick" { s.level = 4.0; s.low = 32.0; s.at = 330.0; s.lift = -5.0; s.top = 2600.0; s.shine = 6.0; s.ratio = 4.0; s.grab = 0.018; s.near = -30.0; s.drive = 2.0 }
+    else if who == "backbeat" { s.low = 90.0; s.at = 200.0; s.lift = -2.0; s.top = 3500.0; s.shine = 6.0; s.ratio = 4.0; s.grab = 0.010; s.near = -13.0; s.far = -26.0; s.drive = 2.0 }
+    else if who == "crossstick" { s.low = 160.0; s.near = -13.0; s.far = -24.0 }
+    else if who == "hat" || who == "halfhat" || who == "openhat" || who == "foothat" { s.level = if who == "openhat" { 7.0 } else { 9.0 }; s.low = 700.0; s.pan = 0.22; s.shine = 2.0; s.under = 0.0; s.near = -24.0; s.at = 3400.0; s.lift = -2.0 }
+    else if who == "ride" || who == "ridebell" { s.level = 6.0; s.low = 320.0; s.pan = -0.30; s.under = 0.0; s.near = -20.0 }
+    else if who == "crash" { s.level = 5.0; s.low = 260.0; s.shine = 4.0; s.pan = -0.18; s.under = 0.0; s.near = -16.0 }
+    else if who == "lowtom" { s.low = 50.0; s.pan = -0.35; s.at = 420.0; s.lift = -4.0; s.near = -14.0; s.far = -24.0; s.grab = 0.015 }
+    else if who == "hightom" { s.low = 75.0; s.pan = 0.25; s.at = 480.0; s.lift = -4.0; s.near = -14.0; s.far = -24.0; s.grab = 0.015 }
+    else if who == "claps" { s.level = 4.0; s.low = 260.0; s.shine = 2.0; s.near = -8.0; s.far = -20.0 }
+    else if who == "snaps" { s.level = 4.0; s.low = 350.0; s.near = -8.0; s.far = -18.0 }
+    else if who == "shaker" { s.level = 11.0; s.low = 1500.0; s.pan = -0.35; s.under = 0.0; s.near = -22.0 }
+    else if who == "ebass" { s.level = 3.0; s.low = 36.0; s.at = 260.0; s.lift = -4.0; s.under = -20.0; s.ratio = 4.0; s.grab = 0.012; s.free = 0.14; s.near = -99.0; s.duck = 2.0; s.drive = 1.0 }
+    else if who == "guitar" { s.low = 130.0; s.pan = -0.45; s.under = -22.0; s.ratio = 4.0; s.grab = 0.0015; s.top = 3200.0; s.shine = 4.0; s.near = -20.0; s.far = -28.0 }
+    else if who == "epiano" { s.low = 90.0; s.pan = 0.10; s.at = 320.0; s.lift = -2.0; s.top = 1500.0; s.shine = 6.0; s.under = -18.0; s.ratio = 2.0; s.grab = 0.020; s.free = 0.2; s.near = -26.0; s.far = -24.0; s.duck = 1.0 }
+    else if who == "synthbass" { s.low = 36.0; s.under = -18.0; s.ratio = 3.0; s.near = -99.0; s.duck = 4.0; s.drive = 1.5 }
+    else if who == "synthpluck" { s.low = 160.0; s.pan = 0.15; s.near = -99.0; s.far = -16.0; s.duck = 2.0 }
+    else if who == "synthpad" { s.low = 140.0; s.under = -20.0; s.ratio = 2.0; s.grab = 0.05; s.free = 0.3; s.near = -99.0; s.far = -14.0; s.duck = 5.0; s.at = 380.0; s.lift = -2.0 }
+    else if who == "synthbrass" { s.low = 130.0; s.near = -99.0; s.far = -18.0; s.duck = 2.0 }
+    else if who == "synthlead" { s.low = 180.0; s.near = -99.0; s.far = -16.0; s.duck = 1.0 }
+    s
+}
+
+/// What a page asks of the desk: which part, what, and the numbers.
+pub struct Wish_ { part: str, what: str, n: Vec<f32>, word: str }
+/// The desk of a page: every wish, how firmly the band is held together, and which drums.
+pub struct Desk_ { wishes: Vec<Wish_>, glue: f32, kit: str }
+/// A desk nobody has touched.
+pub fn Desk_.usual() -> Desk_ { Desk_ { wishes: [], glue: 0.5, kit: "open" } }
+priv const CHANNEL: [(str, u64); 9] = [("pan", 1), ("near", 1), ("far", 1), ("duck", 1), ("drive", 1), ("echo", 3), ("cut", 2), ("amp", 0), ("fade", 2)]
+/// Takes a line if it is about the desk. What is wrong with it goes into `wrong`.
+pub fn Desk_.reads(mut d: Desk_, w: Vec<str>, mut wrong: Vec<str>) -> bool {
+    if w[0] == "glue" { let g = if w.len() == 2 { number_of(w[1]) ?? -1.0 } else { -1.0 }; if g < 0.0 || g > 1.0 { wrong.push("write glue and a number from 0 to 1") } else { d.glue = g }; return true }
+    if w[0] == "kit" { if w.len() == 2 && (w[1] == "tight" || w[1] == "open" || w[1] == "big") { d.kit = w[1].clone() } else { wrong.push("write kit tight, kit open or kit big") }; return true }
+    for (what, count) in CHANNEL {
+        if w[0] != what { continue }
+        let n: Vec<f32> = []
+        for i in 2..w.len() { if number_of(w[i]) is .Some(x) { n.push(x) } }
+        let fine = if what == "amp" { w.len() == 3 && (w[2] == "chime" || w[2] == "bark" || w[2] == "roar" || w[2] == "floor" || w[2] == "none") } else if what == "fade" { w.len() > 3 && n.len() == w.len() - 2 && n.len() % 2 == 0 } else { w.len() == 2 + count && n.len() == count }
+        if fine { d.wishes.push(Wish_ { part: w[1].clone(), what: what.clone(), n, word: w.get_cloned(2) ?? "" }) }
+        else { wrong.push(if what == "amp" { "write amp, a part, and chime, bark, roar, floor or none" } else if what == "fade" { "write fade, a part, and pairs of a second and decibels" } else { "write $what, a part, and $count number${if count > 1 { "s" } else { "" }}" }) }
+        return true
+    }
+    false
+}
+priv fn Desk_.last(d: Desk_, id: str, what: str) -> Option<Wish_> {
+    let found: Option<Wish_> = .None
+    for w in d.wishes { if w.what == what && (id == w.part || id.starts_with("${w.part}.")) { found = .Some(w.clone()) } }
+    found
+}
+priv fn Desk_.one(d: Desk_, id: str, what: str, usual: f32) -> f32 { if d.last(id, what) is .Some(w) { w.n[0] } else { usual } }
+
+// -------------------------------------------------------------------------------------------------- the machines
+
+/// Holds the loud down. Both sides move together, so nothing wanders. What it takes from the peaks it gives back to all.
+fn Row.squeeze(mut t: Row, under: f32, ratio: f32, grab: f32, free: f32, give: f32) {
+    if ratio <= 1.0 || under >= 0.0 { return }
+    let (g, f) = (1.0 - std.f32.exp(-1.0 / (RATE * grab)), 1.0 - std.f32.exp(-1.0 / (RATE * free)))
+    let (e, now): (f32, f32) = (0.0, 0.0)
+    let k = 1.0 - 1.0 / ratio
+    let back = std.f32.exp(-under * k * give * 0.11512925)
+    let gain: f32 = 1.0
+    for i in 0..t.a.len() {
+        let x = std.num.max(std.f32.abs(t.a[i]), std.f32.abs(t.b[i]))
+        e = std.num.max(x, e * 0.9985)
+        if i % 8 == 0 {
+            let over = db(e * e) - under
+            // a knee six decibels wide
+            let want = if over < -3.0 { 0.0 } else if over > 3.0 { over * k } else { k * (over + 3.0) * (over + 3.0) / 12.0 }
+            let step = if want > now { g } else { f }
+            now += (want - now) * std.num.min(step * 8.0, 1.0)
+            gain = std.f32.exp(-now * 0.11512925) * back
+        }
+        t.a[i] *= gain; t.b[i] *= gain
+    }
+}
+/// Iron and tape: round peaks, thicker middles. 0 is clean.
+fn Row.hot(mut t: Row, drive: f32) {
+    if drive <= 0.0 { return }
+    let d = std.f32.exp(drive * 0.20)
+    let tape = Amplifier { push: d * 0.8, lean: 0.06, clean: 0.0, tight: 20.0, bass: 0.0, middle: 0.0, treble: 0.0, top: 18000.0, hill: 1000.0, lift: 0.0, thump: 60.0, sag: 0.0, level: 1.0 }
+    let (x, y) = (bent(t.a, tape), bent(t.b, tape))
+    // the filters of `bent` make it late by half their length
+    let late: u64 = 23
+    let g = 1.0 / (d * 0.8 * 1.3)
+    for i in 0..t.a.len() { if i + late < x.len() { t.a[i] = x[i + late] * g; t.b[i] = y[i + late] * g } }
+}
+fn Row.shape(mut t: Row, kind: str, f: f32, q: f32, gain: f32) {
+    let (l, r) = (shaper(kind, f, q, gain), shaper(kind, f, q, gain))
+    for i in 0..t.a.len() { t.a[i] = l.feed(t.a[i]); t.b[i] = r.feed(t.b[i]) }
+}
+/// Comes back again and again, each time from the other side and a little darker, like a loop of tape.
+fn Row.echoes_(mut t: Row, time: f32, keep: f32, level: f32) {
+    let d = frame(std.num.clamp(time, 0.02, 2.0))
+    let (a, b): (Vec<f32>, Vec<f32>) = (Vec.filled(d, 0.0), Vec.filled(d, 0.0))
+    let (la, lb, ha, hb) = (filter(3400.0, 0.6), filter(3400.0, 0.6), filter(260.0, 0.6), filter(260.0, 0.6))
+    let g = std.f32.exp(level * 0.11512925)
+    let k = std.num.clamp(keep, 0.0, 0.85)
+    for i in 0..t.a.len() {
+        let j = i % d
+        let (x, y) = (a[j], b[j])
+        la.feed(x); lb.feed(y); ha.feed(la.low); hb.feed(lb.low)
+        a[j] = 0.7 * t.a[i] + 0.3 * t.b[i] + k * soft_(hb.high); b[j] = k * soft_(ha.high)
+        t.a[i] += g * ha.high; t.b[i] += g * hb.high
+    }
+}
+
+// -------------------------------------------------------------------------------------------------- the players
+
+/// The drums a kit is made of. `open` is the one the recordings measured; the others are cut and tuned from it.
+fn kick_of(kit: str) -> Drum { if kit == "tight" { TIGHT_FOOT } else if kit == "big" { BIG_FOOT } else { FOOT } }
+fn snare_of(kit: str) -> Wired { let s = SNARE; if kit == "tight" { s.skin.life *= 0.62; s.ring *= 0.7; s.skin.low *= 0.94 } else if kit == "big" { s.skin.low *= 0.80; s.skin.life *= 1.15; s.ring *= 1.25 }; s }
+fn alloy_of(who: str) -> Alloy { if who == "halfhat" { HAT_HALF } else if who == "openhat" { HAT_OPEN } else if who == "foothat" { HAT_FOOT } else if who == "ride" { RIDE_BOW } else if who == "ridebell" { RIDE_BELL } else if who == "crash" { CRASH } else { HAT_SHUT } }
+
+/// Everything one part plays, dry, on two tracks, from its own microphone.
+fn Part.dry(p: Part, long: f32, kit: str, stops: Vec<f32>) -> Row needs { std.tasks.Tasks } {
+    let notes = by_start(p.notes)
+    let who = p.who
+    if who == "guitar" || who == "ebass" { return p.strung(notes, long) }
+    let out = Row.new(long)
+    let batch: u64 = 192
+    let first: u64 = 0
+    while first < notes.len() {
+        // each stroke on its own, many at once, but never a whole evening of them in memory
+        let now: Vec<Note> = [notes[i].clone() for i in first..std.num.min(first + batch, notes.len())]
+        let some = std.tasks.par_map_dynamic(now.view_of(), 4, |n| {
+            let at: f32 = 0.004
+            let m = (n.at * 997.0).to_u32()
+            let lasts: f32 = if who == "crash" { 5.0 } else if who == "ride" || who == "ridebell" { 4.0 } else if who == "openhat" { 2.5 } else if who == "epiano" { n.long + 0.4 } else if who.starts_with("synth") { n.long + 1.6 } else if who == "lowtom" { 2.0 } else { 1.2 }
+            let r = Row.new(lasts)
+            // the time inside each little row is the same, so the chance has to come from somewhere else
+            let nudge = (m % 512).to_f32() / RATE
+            if who == "kick" { r.beaten(at + nudge, n.v, kick_of(kit), 0.5) }
+            else if who == "backbeat" { r.wired(at + nudge, n.v, snare_of(kit), 0.5) }
+            else if who == "crossstick" { r.palms(at + nudge, n.v * 0.2, STICK, 3u32, 0.5); r.block(at + nudge, n.v * 0.7, 640.0, 0.5) }
+            else if who == "lowtom" { r.beaten(at + nudge, n.v, LOW_TOM, 0.5) }
+            else if who == "hightom" { r.beaten(at + nudge, n.v, HIGH_TOM, 0.5) }
+            else if who == "claps" { r.claps(at + nudge + 0.010, n.v, std.num.max(p.seats, 1), 0.011, CLAP) }
+            else if who == "snaps" { r.claps(at + nudge + 0.004, n.v, std.num.max(p.seats, 1), 0.007, SNAP) }
+            else if who == "shaker" { r.beads(at + nudge, n.v, std.num.clamp(n.long, 0.06, 0.16), 0.5) }
+            else if who == "epiano" { r.tine(at + nudge, n.midi, n.v, n.long, STAGE_PIANO) }
+            else if who.starts_with("synth") { r.solder(at + nudge, n.midi, n.v, n.long, patch_of(who), 0.0, -1.0) }
+            else {
+                let until: f32 = 0.0
+                if who == "openhat" { for s in stops { if s > n.at + 0.02 && (until == 0.0 || s < until) { until = s } }; if until > 0.0 { until = until - n.at + at + nudge } }
+                r.bronze(at + nudge, n.v, alloy_of(who), 0.05, if who.ends_with("hat") { 7u32 } else if who == "crash" { 23u32 } else { 11u32 }, until, 0.5)
+            }
+            r
+        })
+        for i in 0..now.len() {
+            let nudge = ((now[i].at * 997.0).to_u32() % 512).to_u64()
+            let from = frame(now[i].at)
+            // beads and palms are thrown before they land: what counts is when they are heard
+            let early = 192 + nudge + (if who == "claps" { 480 } else if who == "snaps" { 192 } else { 0 })
+            for k in 0..some[i].a.len() { let j = from + k; if j < early { continue }; if j - early >= out.a.len() { break }; out.a[j - early] += some[i].a[k]; out.b[j - early] += some[i].b[k] }
+        }
+        first += batch
+    }
+    if who.starts_with("synth") { out.buckets(patch_of(who).chorus) }
+    out
+}
+fn patch_of(who: str) -> Patch { if who == "synthbass" { LOW_LINE } else if who == "synthpad" { WARM_BED } else if who == "synthbrass" { SOLDERED_BRASS } else if who == "synthlead" { LEAD_VOICE } else { PLUCKED } }
+/// A stick laid across the snare and knocked on its rim.
+pub const STICK: Palms = Palms { hollow: 1900.0, sharp: 2.5, round: 0.8, over: 1.9, small: 0.6, bright: 5200.0, short: 0.0010, rush: 0.05, long: 0.008, meet: 0.0002 }
+
+/// One string set going: when, how high, how long the hand lets it be, how hard, how much palm lies on it, and which open string it is.
+struct Pick { at: f32, midi: f32, long: f32, v: f32, hush: f32, on: f32 }
+/// A guitar or a bass: chords are strummed down and up, one string after the other, and a string can only sound one note.
+priv fn Part.strung(p: Part, notes: Vec<Note>, long: f32) -> Row {
+    let low = p.who == "ebass"
+    let e = if low { EBASS } else { EGUITAR }
+    let line: Vec<f32> = Vec.filled(frame(long), 0.0)
+    let picks: Vec<Pick> = []
+    let (i, down, before): (u64, bool, f32) = (0, true, -9.0)
+    while i < notes.len() {
+        let j = i + 1
+        while j < notes.len() && notes[j].at - notes[i].at < 0.022 { j += 1 }
+        let chord: Vec<Note> = [notes[k].clone() for k in i..j]
+        chord.sort_by(|a, b| if a.midi < b.midi { std.Ordering.Less } else if a.midi > b.midi { std.Ordering.Greater } else { std.Ordering.Equal })
+        down = if notes[i].at - before < 0.30 { !down } else { true }
+        before = notes[i].at
+        // the hand crosses the strings in about a hundredth of a second, faster when it is played hard
+        let step = if chord.len() < 2 { 0.0 } else { (0.0075 - 0.0045 * notes[i].v) }
+        let string: f32 = -9.0
+        for k in 0..chord.len() {
+            let n = chord[k]
+            // the lowest string that is free and can reach it
+            let on: f32 = -1.0
+            if low { on = string_under(n.midi, true) } else { for s in GUITAR_STRINGS { if s > string + 0.5 && s <= n.midi + 0.01 && (n.midi - s < 9.0 || s == GUITAR_STRINGS[5]) { on = s; break } }; if on < 0.0 { on = string_under(n.midi, false) } }
+            string = on
+            let order = if down { k } else { chord.len() - 1 - k }
+            let hush: f32 = if p.how == "pluck" { 0.72 } else if n.v < 0.22 { 0.9 } else { 0.0 }
+            picks.push(Pick { at: n.at + step * order.to_f32(), midi: n.midi, long: std.num.max(n.long - step * order.to_f32(), 0.03), v: n.v * (if down || k > 0 { 1.0 } else { 0.8 }), hush, on })
+        }
+        i = j
+    }
+    for p in picks {
+        // the next note on a string takes it from the one that still rings there
+        let long = p.long
+        for q in picks { if q.on == p.on && q.at > p.at { long = std.num.min(long, std.num.max(q.at - p.at, 0.003)) } }
+        e.note(mut line, p.at, p.midi, long, p.v, p.hush, -1.0, p.on)
+    }
+    Row { a: line.clone(), b: line }
+}
+
+// -------------------------------------------------------------------------------------------------- the session
+
+/// How much stands between a stroke at 0.8 and the level its channel is made for.
+fn trim(who: str) -> f32 { for (w, g) in TRIMS { if w == who { return g } }; 1.0 }
+const TRIMS: [(str, f32); 23] = [("kick", 0.7593766), ("backbeat", 1.6797153), ("crossstick", 2.2456114), ("hat", 0.017834553), ("halfhat", 0.02355422), ("openhat", 0.01576177), ("foothat", 0.03262659), ("ride", 0.0040879683), ("ridebell", 0.010765966), ("crash", 0.07881779), ("lowtom", 0.23506036), ("hightom", 0.10236845), ("claps", 0.45359862), ("snaps", 1.1237963), ("shaker", 0.6132106), ("ebass", 0.510006), ("guitar", 0.8586754), ("epiano", 0.5504331), ("synthbass", 0.95414746), ("synthpluck", 1.0823885), ("synthpad", 1.2232726), ("synthbrass", 0.7315103), ("synthlead", 0.6984594)]
+
+/// One part through its channel: what goes to the speakers.
+fn Score.channel(s: Score, i: u64, long: f32, kicks: Vec<(f32, f32)>, stops: Vec<f32>) -> Row needs { std.tasks.Tasks } {
+    let p = s.parts[i]
+    let c = strip_of(p.who)
+    let t = p.dry(long, s.desk.kit, stops)
+    let g = trim(p.who)
+    for x in mut t.a { x *= g }; for x in mut t.b { x *= g }
+    // a wire to the desk, or a loudspeaker with a microphone in front of it
+    let amp = if s.desk.last(p.id, "amp") is .Some(w) { w.word.clone() } else if p.who == "guitar" { "chime" } else if p.who == "ebass" { "floor" } else { "none" }
+    if amp != "none" { let y = amplifier(amp).play(t.a); t = Row { a: y.clone(), b: y } }
+    let (low, top) = if s.desk.last(p.id, "cut") is .Some(w) { (w.n[0], w.n[1]) } else { (c.low, 0.0f32) }
+    t.shape("high", std.num.clamp(low, 20.0, 8000.0), 0.7, 0.0)
+    if top > 100.0 { t.shape("low", top, 0.7, 0.0) }
+    if c.lift != 0.0 { t.shape("hill", c.at, c.width, c.lift) }
+    if c.shine != 0.0 { t.shape("roof", c.top, 0.7, c.shine) }
+    t.hot(s.desk.one(p.id, "drive", c.drive))
+    t.squeeze(c.under, c.ratio, c.grab, c.free, 0.45)
+    let duck = s.desk.one(p.id, "duck", c.duck)
+    if duck > 0.0 { t.steps_back(kicks, duck) }
+    if s.desk.last(p.id, "echo") is .Some(w) { t.echoes_(w.n[0], w.n[1], w.n[2]) }
+    if s.desk.last(p.id, "fade") is .Some(w) { t.follows(w.n) }
+    let level = std.f32.exp((c.level + p.gain + BESIDE) * 0.11512925)
+    let pan = std.num.clamp(s.desk.one(p.id, "pan", c.pan), -1.0, 1.0)
+    // equal power to the sides, for a wide sound as for a narrow one
+    let (l, r) = (std.f32.cos((pan + 1.0) * 0.7853982) * 1.41421 * level, std.f32.sin((pan + 1.0) * 0.7853982) * 1.41421 * level)
+    for k in 0..t.a.len() { t.a[k] *= l; t.b[k] *= r }
+    t
+}
+priv fn Row.follows(mut t: Row, n: Vec<f32>) {
+    for i in 0..t.a.len() {
+        let u = i.to_f32() / RATE
+        let g = n[1]
+        for k in 0..n.len() / 2 { if u >= n[k * 2] { g = if k + 1 < n.len() / 2 { mix(n[k * 2 + 1], n[k * 2 + 3], ease((u - n[k * 2]) / std.num.max(n[k * 2 + 2] - n[k * 2], 0.001))) } else { n[k * 2 + 1] } } }
+        let x = std.f32.exp(g * 0.11512925)
+        t.a[i] *= x; t.b[i] *= x
+    }
+}
+/// Makes way for the kick and comes back before the next one.
+priv fn Row.steps_back(mut t: Row, kicks: Vec<(f32, f32)>, deep: f32) {
+    for (at, v) in kicks {
+        let start = frame(std.num.max(at - 0.003, 0.0))
+        for i in 0..frame(0.36) {
+            if start + i >= t.a.len() { break }
+            let u = i.to_f32() / RATE
+            let x = if u < 0.004 { u / 0.004 } else if u < 0.030 { 1.0 } else { let z = (u - 0.030) / 0.33; (1.0 - z) * (1.0 - z) * (1.0 + 0.5 * z) }
+            let g = std.f32.exp(-deep * v * x * 0.11512925)
+            t.a[start + i] *= g; t.b[start + i] *= g
+        }
+    }
+}
+
+/// Whether a part belongs to the band and has something to play in this take.
+priv fn Part.on_stage(p: Part, only: str, but: str) -> bool { is_band(p.who) && p.notes.len() > 0 && (only.len() == 0 || p.id.starts_with(only) || p.who == only) && (but.len() == 0 || !p.id.starts_with(but)) }
+/// Everybody in the band, mixed. Gives back the mix and, when they are wanted `apart`, every channel. With nobody there the mix is empty.
+pub fn Score.session(s: Score, long: f32, apart: bool) -> (Row, Vec<(u64, Row)>) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
+    let (only, but) = (std.os.env("ONLY") ?? "", std.os.env("WITHOUT") ?? "")
+    let here: Vec<u64> = [i for i in 0..s.parts.len() if s.parts[i].on_stage(only, but)]
+    // an orchestra on its own needs no desk
+    if here.len() == 0 { return (Row.new(0.0), []) }
+    let out = Row.new(long)
+    let (kicks, stops): (Vec<(f32, f32)>, Vec<f32>) = ([], [])
+    for p in s.parts { if p.who == "kick" { for n in p.notes { kicks.push((n.at, n.v)) } }; if p.who == "hat" || p.who == "foothat" || p.who == "halfhat" { for n in p.notes { stops.push(n.at) } } }
+    let done: Vec<(u64, Row)> = []
+    let drums = Row.new(long)
+    let near = Row.new(long)
+    let far = Row.new(long)
+    for i in here {
+        let p = s.parts[i]
+        let t = s.channel(i, long, kicks, stops)
+        let c = strip_of(p.who)
+        let (n, f) = (s.desk.one(p.id, "near", if p.spot > -90.0 { p.spot } else { c.near }), s.desk.one(p.id, "far", c.far))
+        let (gn, gf) = (if n < -90.0 { 0.0 } else { std.f32.exp(n * 0.11512925) }, if f < -90.0 { 0.0 } else { std.f32.exp(f * 0.11512925) })
+        for k in 0..t.a.len() {
+            if is_kit(p.who) { drums.a[k] += t.a[k]; drums.b[k] += t.b[k] } else { out.a[k] += t.a[k]; out.b[k] += t.b[k] }
+            near.a[k] += gn * t.a[k]; near.b[k] += gn * t.b[k]; far.a[k] += gf * t.a[k]; far.b[k] += gf * t.b[k]
+        }
+        // a channel is as long as the piece: only stems need it again
+        if apart { done.push((i, t)) }
+    }
+    // the drums share a bus: a firm hand on a copy of them, tucked under the untouched ones
+    let firm = drums.clone()
+    firm.squeeze(-26.0, 6.0, 0.004, 0.11, 0.5)
+    for k in 0..out.a.len() { drums.a[k] = 0.82 * drums.a[k] + 0.30 * s.desk.glue * firm.a[k]; drums.b[k] = 0.82 * drums.b[k] + 0.30 * s.desk.glue * firm.b[k] }
+    drums.hot(1.5)
+    for k in 0..out.a.len() { out.a[k] += drums.a[k]; out.b[k] += drums.b[k] }
+    for (sent, name, g) in [(near, "SMALL", 1.0f32), (far, "HALL", 1.0)] {
+        let most: f32 = 0.0
+        let send = sent.clone()
+        for x in send.a { most = std.num.max(most, std.f32.abs(x)) }
+        for x in send.b { most = std.num.max(most, std.f32.abs(x)) }
+        if most < 0.000001 { continue }
+        let (room, _) = find_place(name)
+        let (one, two) = (room.building.chair("violin", 0), room.building.chair("cello", 0))
+        let d = room.desk(one, two, -99.0, one.at, 0.0, [])
+        room.ready()
+        // no deep notes into the rooms: they would only make mud
+        send.shape("high", 180.0, 0.7, 0.0)
+        let back = room.plays(send, d, 1.0)
+        // an answer is as loud as the room makes it; bring it to the level of what went in
+        let level = g * ROOM_GAIN
+        for k in 0..out.a.len() { if k < back.a.len() { out.a[k] += level * back.a[k]; out.b[k] += level * back.b[k] } }
+    }
+    // deep notes belong in the middle
+    let side = [0.5 * (out.a[k] - out.b[k]) for k in 0..out.a.len()]
+    let cut = shaper("high", 130.0, 0.7, 0.0)
+    for k in 0..out.a.len() { let m = 0.5 * (out.a[k] + out.b[k]); let x = cut.feed(side[k]); out.a[k] = m + x; out.b[k] = m - x }
+    out.squeeze(-12.0, 1.0 + s.desk.glue, 0.030, 0.16, 0.5)
+    (out, done)
+}
+const ROOM_GAIN: f32 = 1.0
+/// The orchestra is measured in the pressure it makes in a hall. This puts the band beside it: a kick a little over two trumpets.
+const BESIDE: f32 = 29.0
+
+/// Catches single peaks that would keep the whole piece quiet, and lets go of them within a few hundredths of a second. What it leaves
+/// is loud enough for `loudness` without the last stage having to lean.
+fn Row.caught(mut t: Row, loudness: f32) {
+    let n = t.a.len()
+    // the last stage takes away what no speaker plays, and that turns peaks; better they turn before they are caught
+    t.shape("high", 36.0, 0.54, 0.0); t.shape("high", 36.0, 1.31, 0.0)
+    for _ in 0..4u32 {
+        let y: Vec<f32> = Vec.with_capacity(n * 2)
+        for i in 0..n { y.push(t.a[i]); y.push(t.b[i]) }
+        let now = audio.measure_lufs(y.view_of(), 48000u32).integrated_lufs
+        let most = ROOF * 1.25 * std.f32.exp((now - loudness) * 0.11512925)
+        let ahead: u64 = 96
+        // the lowest gain anyone in the next two thousandths needs, reached in a straight line and left slowly
+        let need: Vec<f32> = [std.num.min(1.0, most / std.num.max(std.num.max(std.f32.abs(t.a[i]), std.f32.abs(t.b[i])), 0.0000001)) for i in 0..n]
+        let g: f32 = 1.0
+        let free = 1.0 - std.f32.exp(-1.0 / (RATE * 0.045))
+        let low: Vec<f32> = Vec.filled(n, 1.0)
+        let i = n
+        // backwards first, so that the way down starts before the peak
+        while i > 0 { i -= 1; g = std.num.min(need[i], g + 1.0 / ahead.to_f32()); low[i] = g }
+        g = 1.0
+        for k in 0..n { g = if low[k] < g { low[k] } else { g + (low[k] - g) * free }; t.a[k] *= g; t.b[k] *= g }
+    }
+}
+
+/// `orchestra trims`: how loud a stroke at 0.8 is through its channel, and what to write in `TRIMS`.
+fn trims_desk() needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
+    let line = ""
+    for who in BAND {
+        let midi: f32 = if who == "ebass" || who == "synthbass" { 36.0 } else { 60.0 }
+        let notes: Vec<Note> = if is_kit(who) { [Note { at: 0.1, midi, long: 0.5, v: 0.8 }] } else if who == "ebass" || who == "synthbass" { [Note { at: 0.1, midi, long: 0.8, v: 0.8 }] } else { [Note { at: 0.1, midi, long: 0.8, v: 0.8 }, Note { at: 0.1, midi: midi + 4.0, long: 0.8, v: 0.8 }, Note { at: 0.1, midi: midi + 7.0, long: 0.8, v: 0.8 }] }
+        let p = Part { id: who.clone(), who: who.clone(), how: "long", seats: if who == "claps" { 6 } else if who == "snaps" { 3 } else { 1 }, notes, spot: -99.0, gain: 0.0, wet: 1.0, at: [] }
+        let r = p.dry(6.0, "tight", [])
+        let (peak, top): (f32, f32) = (0.0, 0.0)
+        let y = r.mono()
+        for x in y { peak = std.num.max(peak, 0.5 * std.f32.abs(x)) }
+        for k in 0..200u64 { top = std.num.max(top, power(y, k * 480, 4800)) }
+        // struck things are set by their peak, the rest by how loud they stay
+        let want: f32 = if is_kit(who) { (if who == "kick" { -5.0 } else if who == "backbeat" { -6.0 } else if who.ends_with("hat") { -20.0 } else if who == "ride" || who == "ridebell" { -20.0 } else if who == "shaker" { -23.0 } else if who == "crash" { -14.0 } else if who == "claps" { -10.0 } else if who == "snaps" { -13.0 } else { -8.0 }) } else { -18.0 }
+        let have = if is_kit(who) { db(peak * peak) } else { db(top * 0.25) }
+        std.sys.Stdio.eprintln("$who peak ${db(peak * peak).to_i32()} dB, loud ${db(top * 0.25).to_i32()} dB")
+        line = "$line(\"$who\", ${std.f32.exp((want - have) * 0.11512925)}), "
+    }
+    std.sys.Stdio.eprintln("[$line]")
+}

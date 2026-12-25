@@ -152,7 +152,7 @@ priv fn check_hands(mut s: Song, q: Study, line: Vec<Ev>, t: Tool, d: Desk) {
     let onsets = [e.clone() for e in line if e.voice == 0]
     check_speed(mut s, q, onsets, t)
     if t.family == .Strings || t.single() { check_leaps(mut s, q, onsets, t) }
-    if t.name == "piano" || t.name == "harp" || t.name == "marimba" { check_grip(mut s, line, t, d) }
+    if t.name == "piano" || t.name == "harp" || t.name == "marimba" || t.name == "glock" { check_grip(mut s, line, t, d) }
     if t.name == "harp" { check_pedals(mut s, q, line) }
     if t.name == "timpani" { check_tuning(mut s, line) }
 }
@@ -211,7 +211,7 @@ priv fn check_leaps(mut s: Song, q: Study, onsets: Vec<Ev>, t: Tool) {
 priv fn check_grip(mut s: Song, line: Vec<Ev>, t: Tool, d: Desk) {
     // how far one hand reaches in half steps, and how many notes it can take
     let (reach, fingers): (i64, u64) = match t.name {
-        "marimba" => (19, 2)
+        "marimba" | "glock" => (19, 2)
         "harp" => (16, 4)
         _ => (16, 5)
     }

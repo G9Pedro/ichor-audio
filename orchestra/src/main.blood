@@ -21,6 +21,9 @@ pub fn serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdi
         let (before, after) = place.listen(mut jobs, s.setting.together).compared()
         return say(before.against(after))
     }
+    if what == "band" { band_desk(args.get_cloned(1) ?? "kick", num(args.get_cloned(2) ?? "0").to_u32()); return 0 }
+    if what == "trims" { trims_desk(); return 0 }
+    if what == "alloy" { alloy_desk(args.get_cloned(1) ?? "HAT", args.get_cloned(2) ?? "", args.get_cloned(3) ?? "", num(args.get_cloned(4) ?? "0.05")); return 0 }
     if what == "partials" { partials(args.get_cloned(1) ?? "violin", args.get_cloned(2) ?? "long", (args.get_cloned(3) ?? "") == "room", args); return 0 }
     if what == "sound" { return sound_desk([args[i].clone() for i in 1..args.len()]) }
     if what == "echoes" { echoes(args.get_cloned(1) ?? "trumpet"); return 0 }
@@ -58,7 +61,7 @@ pub fn serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdi
     if what == "weigh" {
         // how strong one player is at each loudness, against what a real one gives at forte
         // (clarinet, oboe and bassoon stand 2 to 11 dB above life: the songs were balanced that way)
-        let all: Vec<(str, str, f32, f32)> = [("violin", "long", 74.0, 89.0), ("violin", "short", 74.0, 89.0), ("violin", "pluck", 69.0, 80.0), ("viola", "long", 64.0, 87.0), ("viola", "short", 64.0, 87.0), ("viola", "pluck", 60.0, 80.0), ("cello", "long", 53.0, 90.0), ("cello", "short", 53.0, 90.0), ("cello", "pluck", 48.0, 83.0), ("bass", "long", 40.0, 92.0), ("bass", "short", 40.0, 92.0), ("bass", "pluck", 36.0, 86.0), ("horn", "long", 60.0, 100.0), ("trumpet", "long", 70.0, 101.0), ("trombone", "long", 55.0, 101.0), ("tuba", "long", 41.0, 102.0), ("clarinet", "long", 60.0, 99.6), ("oboe", "long", 65.0, 102.5), ("bassoon", "long", 48.0, 95.5), ("flute", "long", 72.0, 90.6), ("piano", "hit", 60.0, 95.0), ("piano", "felt", 60.0, 84.0), ("harp", "pluck", 62.0, 87.0), ("marimba", "hit", 62.0, 91.0), ("timpani", "hit", 45.0, 104.0), ("bassdrum", "hit", 36.0, 102.0), ("snare", "hit", 38.0, 99.0), ("cymbals", "hit", 49.0, 100.0), ("tambourine", "hit", 54.0, 92.0), ("woodblock", "hit", 76.0, 93.0)]
+        let all: Vec<(str, str, f32, f32)> = [("violin", "long", 74.0, 89.0), ("violin", "short", 74.0, 89.0), ("violin", "pluck", 69.0, 80.0), ("viola", "long", 64.0, 87.0), ("viola", "short", 64.0, 87.0), ("viola", "pluck", 60.0, 80.0), ("cello", "long", 53.0, 90.0), ("cello", "short", 53.0, 90.0), ("cello", "pluck", 48.0, 83.0), ("bass", "long", 40.0, 92.0), ("bass", "short", 40.0, 92.0), ("bass", "pluck", 36.0, 86.0), ("horn", "long", 60.0, 100.0), ("trumpet", "long", 70.0, 101.0), ("trombone", "long", 55.0, 101.0), ("tuba", "long", 41.0, 102.0), ("clarinet", "long", 60.0, 99.6), ("oboe", "long", 65.0, 102.5), ("bassoon", "long", 48.0, 95.5), ("flute", "long", 72.0, 90.6), ("piano", "hit", 60.0, 95.0), ("piano", "felt", 60.0, 84.0), ("harp", "pluck", 62.0, 87.0), ("marimba", "hit", 62.0, 91.0), ("glock", "hit", 84.0, 84.0), ("timpani", "hit", 45.0, 104.0), ("bassdrum", "hit", 36.0, 102.0), ("snare", "hit", 38.0, 99.0), ("cymbals", "hit", 49.0, 100.0), ("tambourine", "hit", 54.0, 92.0), ("woodblock", "hit", 76.0, 93.0), ("sleigh", "hit", 83.0, 82.0)]
         let known: Vec<(str, str, f32, f32, Player)> = []
         for (w, h, m, l) in all { known.push((w.clone(), h.clone(), m, l, ready(w, [m, m + 5.0]))) }
         let lines = std.tasks.par_map_dynamic(known.view_of(), 1, |x| {

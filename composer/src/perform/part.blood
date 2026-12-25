@@ -91,13 +91,29 @@ priv fn middle_of(line: Vec<Ev>) -> f64 {
 /// Gathers what decides how note `i` of a line is played.
 priv fn moment(s: Song, line: Vec<Ev>, i: u64, stage: Stage) -> Moment {
     let e = line[i]
-    let start = stage.clock.time(e.at)
+    let start = s.swung(e.at, stage)
     Moment {
         e, index: i.to_i64(), before: note_before(line, i), after: note_after(line, i),
         leading: s.leads(e.part, e.sec), pinned: stage.pins.any({ q => q.tick == e.at }),
         shape: arch(through(stage.phrases, e.at).1), close: arch(through(stage.phrases, e.end() - 1).1),
-        weight: s.weight(e.at), start, long: stage.clock.time(e.end()) - start
+        weight: s.weight(e.at), start, long: s.swung(e.end(), stage) - start
     }
+}
+
+/// When a moment of the score comes, in seconds. The second of two sixteenths may come late.
+priv fn Song.swung(s: Song, tick: i64, stage: Stage) -> f64 {
+    let (half, inside) = (QUARTER / 2, wrap(tick, QUARTER / 2))
+    // a note that was asked for on an exact second is there already
+    if s.swing <= 50.0 || inside == 0 || stage.pins.any({ q => q.tick == tick }) { return stage.clock.time(tick) }
+    // everything between the two eighths is stretched along with it, so a run of quick notes stays a run
+    let middle = QUARTER / 4
+    let place = if inside <= middle {
+        inside.to_f64() * s.swing / 50.0
+    } else {
+        half.to_f64() * s.swing / 100.0 + (inside - middle).to_f64() * (100.0 - s.swing) / 50.0
+    }
+    let (a, b) = (stage.clock.time(tick - inside), stage.clock.time(tick - inside + half))
+    a + (b - a) * place / half.to_f64()
 }
 
 /// How many notes of its chord are above this one.

@@ -1,0 +1,129 @@
+/// Tests of the band and its desk: strokes on their moment, notes in tune, and a desk that does what its words say.
+namespace orchestra
+
+/// What one part of a page plays, dry, from its own microphone.
+fn dry_(page: str, seconds: f32) -> Row needs { std.tasks.Tasks } {
+    let s = read_score(page)
+    assert s.wrong.len() == 0
+    s.parts[0].dry(seconds, s.desk.kit, [])
+}
+/// A band alone at the desk.
+fn mixed_(page: str, seconds: f32) -> Row needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
+    let s = read_score(page)
+    assert s.wrong.len() == 0
+    let (out, _) = s.session(seconds, false)
+    out
+}
+/// How much louder the left side is than the right, in decibels.
+fn leftness(r: Row, from: f32, to: f32) -> f32 {
+    let n = frame(to) - frame(from)
+    tens((power(r.a, frame(from), n) + 0.000000000001) / (power(r.b, frame(from), n) + 0.000000000001))
+}
+
+test "every drum lands on its moment, harder is louder, and nothing is heard before it" {
+    provide { std.tasks.PoolTasks } {
+        for i in 0..15u64 {
+            let who = BAND[i]
+            // beads and hands are a crowd: some of them are early
+            let crowd = who == "shaker" || who == "claps" || who == "snaps"
+            let (soft, hard) = (dry_("part x $who hit 1\nn 0.5 40 0.1 0.35 0.35 0 0\n", 1.5), dry_("part x $who hit 1\nn 0.5 40 0.1 0.95 0.95 0 0\n", 1.5))
+            assert strong(hard, 0.0, if crowd { 0.42 } else { 0.49 }) < strong(hard, 0.5, 0.56) - 40.0
+            assert strong(hard, 0.5, 0.6) > strong(soft, 0.5, 0.6) + 4.0
+        }
+    }
+}
+test "strings, tines and voltages are in tune, low and high" {
+    provide { std.tasks.PoolTasks } {
+        for (who, midi, near) in [("ebass", 28.0f32, 12.0f32), ("ebass", 43.0, 8.0), ("guitar", 45.0, 8.0), ("guitar", 64.0, 8.0), ("guitar", 76.0, 8.0), ("epiano", 52.0, 8.0), ("epiano", 72.0, 8.0), ("synthbass", 36.0, 12.0), ("synthbass", 40.0, 12.0), ("synthbass", 45.0, 12.0), ("synthbass", 48.0, 12.0), ("synthlead", 67.0, 15.0), ("synthbrass", 60.0, 15.0)] {
+            let r = dry_("part x $who pluck 1\nn 0.2 $midi 1.2 0.6 0.6 0 0\n", 2.0)
+            let cents = pitch_at(r.a, frame(0.7), midi)
+            assert std.f32.abs(cents) < near
+        }
+    }
+}
+test "an open hat rings until the foot shuts it" {
+    provide { std.tasks.PoolTasks } {
+        let s = read_score("part x openhat hit 1\nn 0.2 46 0.1 0.8 0.8 0 0\n")
+        let (free, shut) = (s.parts[0].dry(1.5, "open", []), s.parts[0].dry(1.5, "open", [0.5]))
+        assert strong(free, 0.6, 0.8) > strong(shut, 0.6, 0.8) + 15.0
+        assert std.f32.abs(strong(free, 0.2, 0.45) - strong(shut, 0.2, 0.45)) < 0.5
+    }
+}
+test "a channel goes where the desk puts it, and as loud" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let page = "glue 0\npart keys epiano hit 1\nn 0.1 67 0.8 0.6 0.6 0 0\nnear keys -99\nfar keys -99\nduck keys 0\n"
+        let (left, right) = (mixed_("${page}pan keys -0.8\n", 1.2), mixed_("${page}pan keys 0.8\n", 1.2))
+        assert leftness(left, 0.1, 0.8) > 6.0 && leftness(right, 0.1, 0.8) < -6.0
+        let (plain, gone) = (mixed_(page, 1.2), mixed_("${page}fade keys 0.4 0 0.5 -40\n", 1.2))
+        assert std.f32.abs(strong(gone, 0.1, 0.35) - strong(plain, 0.1, 0.35)) < 0.5
+        assert strong(gone, 0.55, 0.8) < strong(plain, 0.55, 0.8) - 30.0
+    }
+}
+test "a bed steps back when the kick lands, and an echo comes back when it was asked to" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let s = read_score("part bed synthpad hit 1\nn 0 60 3 0.6 0.6 0 0\npart foot kick hit 1\nn 1.5 36 0.1 1 1 0 0\nduck bed 9\n")
+        let (_, tracks) = s.session(3.0, true)
+        let bed = tracks[0].1.clone()
+        assert strong(bed, 1.51, 1.55) < strong(bed, 1.40, 1.49) - 5.0
+        assert strong(bed, 1.95, 2.1) > strong(bed, 1.51, 1.55) + 4.0
+        let page = "part one snaps hit 3\nn 0.1 40 0.1 0.8 0.8 0 0\nnear one -99\nfar one -99\n"
+        let (dry, wet) = (mixed_(page, 1.2), mixed_("${page}echo one 0.5 0.3 -6\n", 1.2))
+        assert strong(wet, 0.6, 0.7) > strong(dry, 0.6, 0.7) + 20.0
+        assert strong(wet, 0.6, 0.7) > strong(wet, 0.48, 0.58) + 15.0
+    }
+}
+test "the same page gives the same band, sample for sample" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let page = "part k kick hit 1\nn 0.1 36 0.1 0.9 0.9 0 0\npart c claps hit 6\nn 0.4 39 0.1 0.8 0.8 0 0\npart g guitar pluck 1\nn 0.1 52 0.4 0.7 0.7 0 0\nn 0.1 59 0.4 0.7 0.7 0 0\npart p synthpad hit 1\nn 0 60 0.6 0.5 0.5 0 0\n"
+        let (one, two) = (mixed_(page, 1.0), mixed_(page, 1.0))
+        for i in 0..one.a.len() { assert one.a[i] == two.a[i] && one.b[i] == two.b[i] }
+    }
+}
+test "a line about the desk that cannot be read says what to write" {
+    let said = read_score("part x kick hit 1\npan x left\nkit huge\nglue 3\namp x loud\nfade x 1 2 3\necho x 0.3\n").wrong
+    assert said.len() == 6
+    assert said[0].contains("write pan, a part, and 1 number") && said[1].contains("kit tight, kit open or kit big")
+    assert said[2].contains("from 0 to 1") && said[3].contains("chime, bark, roar, floor or none")
+    assert said[4].contains("pairs of a second and decibels") && said[5].contains("3 numbers")
+}
+
+test "a string that is taken by the next note lets go of the last one" {
+    provide { std.tasks.PoolTasks } {
+        // both on the open E string: the first is written long, and must still be gone
+        let over = dry_("part x ebass long 1\nn 0.2 28 2.0 0.8 0.8 0 0\nn 1.0 30 1.0 0.8 0.8 0 0\n", 3.0)
+        let apart = dry_("part x ebass long 1\nn 0.2 28 0.8 0.8 0.8 0 0\nn 1.0 30 1.0 0.8 0.8 0 0\n", 3.0)
+        let left = Row { a: [over.a[i] - apart.a[i] for i in 0..over.a.len()], b: [] }
+        assert strong(Row { a: left.a.clone(), b: left.a }, 1.2, 1.9) < strong(apart, 1.2, 1.9) - 40.0
+    }
+}
+test "a part panned hard right still reaches the room" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let page = "part x guitar long 1\nn 0.2 64 0.2 0.8 0.8 0 0\n"
+        let (l, r) = (mixed_("$page pan x -1\nnear x 0\n", 2.5), mixed_("$page pan x 1\nnear x 0\n", 2.5))
+        let gap = strong(l, 0.7, 1.2) - strong(r, 0.7, 1.2)
+        assert gap < 3.0 && gap > -3.0
+    }
+}
+test "an orchestra on its own takes no room at the desk" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        assert mixed_("part x violin long 1\nn 0.2 64 0.2 0.8 0.8 0 0\n", 60.0).a.len() == 0
+    }
+}
+test "a long part sounds the same as its pieces" {
+    provide { std.tasks.PoolTasks } {
+        let page = "part x hat hit 1\n"
+        for i in 0..400u64 { page = "${page}n ${i.to_f32() * 0.02} 42 0.02 0.6 0.6 0 0\n" }
+        let all = dry_(page, 9.0)
+        // one stroke well past the first batch is the stroke it would be alone
+        assert strong(all, 7.0, 7.9) > -90.0 && strong(all, 1.0, 1.9) - strong(all, 7.0, 7.9) < 1.5 && strong(all, 7.0, 7.9) - strong(all, 1.0, 1.9) < 1.5
+    }
+}
+
+test "a crowd that claps stands on both sides, however many it is" {
+    for count in 2..16u32 {
+        let r = Row.new(0.5)
+        r.claps(0.1, 0.8, count, 0.011, CLAP)
+        let (left, right) = (power(r.a, 0, r.a.len()), power(r.b, 0, r.b.len()))
+        assert std.f32.abs(tens(left / right)) < 5.0
+    }
+}

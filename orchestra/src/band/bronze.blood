@@ -1,0 +1,141 @@
+/// Hats, a ride and a crash: thin bells of bronze with a thousand shapes each.
+///
+/// How strong the shapes of each third of an octave are and how fast they die belongs to the metal and to how hard it is struck.
+/// Those numbers are `Alloy`, measured once from real cymbals; the thousand shapes themselves, their pitches and the way they
+/// beat against each other are worked out here.
+namespace orchestra
+
+const LOWEST: f32 = 198.4
+const LADDER: u64 = 20
+
+/// One way of striking one cymbal, for thirds of an octave from 200 Hz to 16 kHz: how loud softly and hard, in decibels, how
+/// long the first part of the sound and the rest take to die, how far below the first part the rest begins, how slowly it comes. `front` is
+/// the blow itself: waves that run out from the stick and are gone before the plate has found its shapes.
+@derive(Copy)
+pub struct Alloy { pub soft: [f32; 20], pub hard: [f32; 20], pub first: [f32; 20], pub rest: [f32; 20], pub under: [f32; 20], pub rise: [f32; 20], pub front: [f32; 20] }
+
+/// `room` is how many shapes lie in each hertz, from the size and the thickness of the plate; `seed` is which cymbal it is.
+/// At `until` something stops it: a foot, a hand.
+fn Row.bronze(mut t: Row, at: f32, v: f32, m: Alloy, room: f32, seed: u32, until: f32, side: f32) {
+    let k = luck(at, seed.to_f32(), 63)
+    let own = Luck { s: seed * 7919u32 + 13u32 }
+    let start = frame(at)
+    let stop = if until > at { frame(until) - start } else { 100000000 }
+    let choke = std.f32.exp(-6.9 / (RATE * 0.055))
+    for b in 0..LADDER {
+        let low = LOWEST * std.f32.exp(0.23104906 * (b.to_f32() - 0.5))
+        let wide = low * 0.2599
+        let n = std.num.max((wide * room).to_u64(), 1)
+        let level = std.f32.exp(0.11512925 * mix(m.soft[b], m.hard[b], (v - 0.35) / 0.6))
+        let each = level * std.f32.sqrt(2.0 / n.to_f32())
+        let late = std.f32.exp(0.11512925 * m.under[b])
+        for i in 0..n {
+            let f = low + wide * (i.to_f32() + 0.5 + 0.45 * own.next()) / n.to_f32()
+            // each stroke lands somewhere else and wakes each shape a little differently
+            let a = each * (0.55 + 0.45 * own.next() + 0.45 * k.next()) * 1.45
+            let turn_ = PI * own.next()
+            let front = std.f32.exp(0.11512925 * (m.front[b] + 6.0 * (v - 0.95)))
+            for (g, life, slow, turn_) in [(1.0f32, m.first[b], m.rise[b] * 0.4, turn_), (late, m.rest[b] * (1.0 + 0.15 * own.next()), m.rise[b] * 0.4, turn_), (front, 0.020 + 0.008 * own.next(), 0.0, 1.5 * k.next())] {
+                if g * a < 0.0000004 || f > 21000.0 { continue }
+                let c = TAU * f / RATE
+                let (cs, sn, fade, up) = (std.f32.cos(c), std.f32.sin(c), std.f32.exp(-6.9 / (RATE * life)), 1.0 - std.f32.exp(-1.0 / (RATE * std.num.max(slow, 0.00003))))
+                let (x, z, e): (f32, f32, f32) = (g * a * std.f32.sin(turn_), g * a * std.f32.cos(turn_), 0.0)
+                let last = std.num.min(frame(life * 1.0), stop + frame(0.06))
+                let place = std.num.clamp(side + 0.25 * own.next(), 0.0, 1.0)
+                for j in 0..last {
+                    let d = if j < stop { fade } else { choke }
+                    let nx = (x * cs + z * sn) * d
+                    z = (z * cs - x * sn) * d; x = nx
+                    e += (1.0 - e) * up
+                    t.add(start + j, x * e, place)
+                }
+            }
+        }
+    }
+}
+
+/// What a recording says about each third of an octave: how loud, how it comes and how it goes.
+struct Fall { level: f32, first: f32, rest: f32, under: f32, rise: f32, front: f32 }
+fn falls_of(x: Vec<f32>) -> Vec<Fall> {
+    let start = onset(x)
+    let n: u64 = 262144
+    let (re, im): (Vec<f32>, Vec<f32>) = (Vec.filled(n, 0.0), Vec.filled(n, 0.0))
+    for i in 0..n { if start + i < x.len() && i < n - 4800 { re[i + 2400] = x[start + i] } }
+    audio.fft_radix2_inplace(mut re, mut im, n)
+    [fall_in(re, im, b) for b in 0..LADDER]
+}
+fn fall_in(re: Vec<f32>, im: Vec<f32>, b: u64) -> Fall {
+    let n = re.len()
+    let mid = LOWEST * std.f32.exp(0.23104906 * b.to_f32())
+    let (p, q): (Vec<f32>, Vec<f32>) = (Vec.filled(n, 0.0), Vec.filled(n, 0.0))
+    for i in 1..(n / 2) {
+        let off = std.f32.abs(std.f32.ln(i.to_f32() * RATE / n.to_f32() / mid)) / 0.11552453
+        let g = if off < 0.85 { 1.0 } else if off > 1.15 { 0.0 } else { std.f32.sqrt(1.0 - (off - 0.85) / 0.3) }
+        // turned by a quarter as well, so that what comes back is the size of the wave and not the wave
+        p[i] = re[i] * g * 2.0 / n.to_f32(); q[i] = -im[i] * g * 2.0 / n.to_f32()
+    }
+    audio.fft_radix2_inplace(mut p, mut q, n)
+    let step: u64 = 96
+    let level: Vec<f32> = []
+    let i: u64 = 0
+    while i + step * 3 < n { let s: f32 = 0.0; for j in i..i + step * 3 { s += p[j] * p[j] + q[j] * q[j] }; level.push(db(s / (step * 6).to_f32())); i += step }
+    let (top, when): (f32, u64) = (-200.0, 0)
+    for i in 30..std.num.min(level.len(), 500) { if level[i] > top { top = level[i]; when = i } }
+    let floor_: f32 = 0.0
+    for i in level.len() - 200..level.len() - 60 { floor_ += level[i] / 140.0 }
+    let time = step.to_f32() / RATE
+    // straight lines through the first twelve decibels and through what comes after them
+    let (a1, t1) = downhill(level, when, top, 12.0, floor_)
+    let (a2, t2) = downhill(level, a1, level[std.num.min(a1, level.len() - 1)], 24.0, floor_)
+    let _ = a2
+    let first = std.num.clamp(t1 * time, 0.01, 12.0)
+    let rest = std.num.clamp(t2 * time, first, 14.0)
+    let under = level[std.num.min(a1, level.len() - 1)] + 60.0 * (a1 - when).to_f32() * time / rest - top
+    // the blow is whatever the first six thousandths hold beyond what the plate would give on its own
+    let blow_: f32 = -200.0
+    for i in 23..29u64 { blow_ = std.num.max(blow_, level[i]) }
+    let quick = when < 36
+    let body = if quick { top + 60.0 * (when - 26).to_f32() * time / first } else { top }
+    let more = std.f32.exp(0.23025851 * blow_) - (if quick { std.f32.exp(0.23025851 * body) } else { 0.0 })
+    let front = std.num.clamp(db(std.num.max(more, 0.0)) - body, -40.0, 30.0) + 3.0
+    top = body
+    Fall { front, level: top, first, rest, under: std.num.clamp(under, -40.0, -1.0), rise: if quick { 0.0003 } else { (when.to_f32() - 24.0) * time } }
+}
+/// Where the level has fallen by `by` for good, and how many steps sixty decibels would take at that rate.
+fn downhill(level: Vec<f32>, from: u64, top: f32, by: f32, floor_: f32) -> (u64, f32) {
+    let to = from
+    let want = std.num.max(top - by, floor_ + 4.0)
+    for i in from..level.len() { if level[i] > want { to = i } else if i > to + 30 { break } }
+    if to < from + 2 { return (from + 2, 4.0) }
+    let (sx, sy, sxx, sxy, n): (f32, f32, f32, f32, f32) = (0.0, 0.0, 0.0, 0.0, 0.0)
+    for i in from..to + 1 { let u = (i - from).to_f32(); sx += u; sy += level[i]; sxx += u * u; sxy += u * level[i]; n += 1.0 }
+    let s = (n * sxy - sx * sy) / std.num.max(n * sxx - sx * sx, 0.001)
+    (to, 60.0 / std.num.max(-s, 0.001))
+}
+
+priv fn row_of(name: str, x: Vec<f32>, by: f32) -> str { let s = "$name: ["; for i in 0..x.len() { let v = (x[i] * by + (if x[i] < 0.0 { -0.5 } else { 0.5 })).to_i32().to_f32() / by; s = "$s${if i > 0 { ", " } else { "" }}$v" }; "$s]" }
+
+/// `orchestra alloy hat SOFT.wav HARD.wav`: prints the numbers of one way of striking one cymbal, and how close we come.
+fn alloy_desk(name: str, soft: str, hard: str, room: f32) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
+    let dir = std.os.env("REAL") ?? "real"
+    let (x, y) = (load("$dir/$soft.wav"), load("$dir/$hard.wav"))
+    if x.len() == 0 || y.len() == 0 { std.sys.Stdio.eprintln("no such recording"); return }
+    let (p, q) = (falls_of(x), falls_of(y))
+    let top: f32 = -200.0
+    for f in q { top = std.num.max(top, f.level) }
+    let top_soft: f32 = -200.0
+    for f in p { top_soft = std.num.max(top_soft, f.level) }
+    // microphones were turned up for the soft ones; a soft stroke is about eleven decibels down
+    let m = Alloy { soft: [0.0; 20], hard: [0.0; 20], first: [0.0; 20], rest: [0.0; 20], under: [0.0; 20], rise: [0.0; 20], front: [0.0; 20] }
+    for i in 0..LADDER { m.soft[i] = p[i].level - top_soft - 11.0; m.hard[i] = q[i].level - top; m.first[i] = std.f32.sqrt(p[i].first * q[i].first); m.rest[i] = std.f32.sqrt(p[i].rest * q[i].rest); m.under[i] = 0.5 * (p[i].under + q[i].under); m.rise[i] = 0.5 * (p[i].rise + q[i].rise); m.front[i] = 0.5 * (p[i].front + q[i].front) }
+    let out = "pub const $name: Alloy = Alloy {"
+    for (n, v, by) in [("soft", m.soft, 10.0f32), ("hard", m.hard, 10.0), ("first", m.first, 1000.0), ("rest", m.rest, 1000.0), ("under", m.under, 10.0), ("rise", m.rise, 10000.0), ("front", m.front, 10.0)] { out = "$out\n    ${row_of(n, [v[i] for i in 0..LADDER], by)}" }
+    std.sys.Stdio.eprintln("$out\n}")
+    for (real, v) in [(x, 0.35f32), (y, 0.95)] {
+        let r = Row.new(6.0)
+        r.bronze(0.1, v, m, room, 7u32, 0.0, 0.5)
+        let (a, b) = (picture(real), picture(r.mono()))
+        std.sys.Stdio.eprintln("at $v: ${a.gap(b)} dB away")
+        if (std.os.env("TABLE") ?? "").len() > 0 { std.sys.Stdio.eprintln(a.table(b)) }
+    }
+}

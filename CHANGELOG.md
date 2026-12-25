@@ -34,6 +34,8 @@ What changed in Ichor, newest first.
 #### Features
 
 - `hall` takes a building file and changes: `hall HALL ring 1.8 audience half`.
+- `feel pocket` plays like a band that knows each other, on a clock that does not bend, and `swing 58` lets every second sixteenth come late.
+- Glockenspiel, sleigh bells and the 23 players of the band can be written for.
 
 #### Fixes
 
@@ -50,6 +52,8 @@ What changed in Ichor, newest first.
 
 - **A building instead of a room:** walls, balconies, steps and people decide the first echoes, the tail and the lowest octave, for every chair. A hall can be changed with a few words or built from a page of text. [HALL.md](orchestra/HALL.md) shows how.
 - **Players hear each other:** they tune, time and balance a little to one another, and free strings and drums ring along. Every song sounds different from before. `together 0` and `ringing 0` turn this off.
+- **A band:** drums, cymbals, hands, electric bass and guitar with their amplifiers, an electric piano and five synthesisers. Each is worked out from how it moves or how it is wired, and each has a channel at a desk with places, rooms, echoes, amplifiers and room made for the kick. [BAND.md](orchestra/BAND.md) shows all of it.
+- Glockenspiel and sleigh bells.
 - `tone` makes a part warmer or brighter by moving the player, the microphone and the bow, and `equaliser` is there too.
 - **Sounds for films that are simulated too:** ten things that are not instruments, from big drums to a coin settling on a table. `sound glass 3:1 0.9` in a song puts one on a beat, in the same hall as the players. [SOUNDS.md](orchestra/SOUNDS.md) lists them.
 - `moving 1` lets single players sway as they play. It is off unless a page asks for it.

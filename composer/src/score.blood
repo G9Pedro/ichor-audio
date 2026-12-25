@@ -239,6 +239,8 @@ pub struct Song {
     pub title: str
     pub hall: str
     pub feel: str
+    /// Where the second of two sixteenths falls, in hundredths of the eighth they share: 50 is even.
+    pub swing: f64
     /// What kind of piece it is, which decides which rules apply: lyrical, dance, hymn, minimal, groove.
     pub style: Vec<str>
     /// What it should do to a listener: tears, rage, love, joy, awe. Empty if the author does not say.

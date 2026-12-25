@@ -1,0 +1,67 @@
+/// Hands: claps, snapped fingers, a shaker. People, so never one person exactly on time.
+namespace orchestra
+
+@derive(Copy)
+pub struct Palms {
+    /// The hollow between the palms: its pitch, how sharp it is, how loud beside the smack; a second, smaller hollow above it.
+    pub hollow: f32, pub sharp: f32, pub round: f32, pub over: f32, pub small: f32
+    /// The smack: how bright, how long, and the air that rushes out after it.
+    pub bright: f32, pub short: f32, pub rush: f32, pub long: f32
+    /// Flesh meets flesh from one side to the other: how long that takes.
+    pub meet: f32
+}
+/// Two hands clapped.
+pub const CLAP: Palms = Palms { hollow: 815.0, sharp: 0.67, round: 6.6, over: 2.4, small: 6.0, bright: 3400.0, short: 0.0045, rush: 0.22, long: 0.030, meet: 0.0008 }
+/// A finger snapped against the palm.
+pub const SNAP: Palms = Palms { hollow: 1950.0, sharp: 2.2, round: 5.0, over: 1.8, small: 3.0, bright: 5200.0, short: 0.0022, rush: 0.12, long: 0.014, meet: 0.0004 }
+fn palms_knobs(p: Palms) -> Vec<f32> { [p.hollow, p.sharp, p.round, p.over, p.small, p.bright, p.short, p.rush, p.long, p.meet] }
+fn palms_of(k: Vec<f32>) -> Palms { Palms { hollow: std.num.min(k[0], 9000.0), sharp: std.num.clamp(k[1], 0.3, 12.0), round: k[2], over: k[3], small: k[4], bright: std.num.min(k[5], 16000.0), short: k[6], rush: k[7], long: k[8], meet: k[9] } }
+
+/// One pair of hands.
+fn Row.palms(mut t: Row, at: f32, v: f32, p: Palms, who: u32, side: f32) {
+    let k = luck(at, who.to_f32(), 67)
+    let own = luck(1.0, who.to_f32(), 70)
+    let _ = own.next()
+    let start = frame(at)
+    let f = p.hollow * std.f32.exp(0.22 * own.next() + 0.05 * k.next()) 
+    let (a, b, c) = (filter(f, p.sharp), filter(std.num.min(f * p.over, 15000.0), p.sharp * 0.8), filter(p.bright * std.f32.exp(0.15 * own.next()), 0.6))
+    let (d1, d2) = (std.f32.exp(-6.9 / (RATE * p.short * 3.0)), std.f32.exp(-6.9 / (RATE * p.long * 3.0)))
+    let (e1, e2): (f32, f32) = (1.0, p.rush)
+    let under = filter(110.0, 0.7)
+    for n in 0..frame(p.long * 4.0 + 0.02) {
+        let rise = std.num.min(n.to_f32() / (RATE * p.meet), 1.0)
+        let x = k.next() * (e1 + e2) * rise * rise
+        e1 *= d1; e2 *= d2
+        a.feed(x); b.feed(x); c.feed(x)
+        let y = p.round * a.band + p.small * b.band + 0.5 * c.band + 0.12 * c.high
+        under.feed(y)
+        t.add(start + n, under.high * v * 0.5, side)
+    }
+}
+/// `count` people clapping around one moment. `loose` is how far they stray, in seconds.
+pub fn Row.claps(mut t: Row, at: f32, v: f32, count: u32, loose: f32, p: Palms) {
+    let k = luck(at, count.to_f32(), 68)
+    for i in 0..count {
+        let late = loose * 0.6 * (k.next() + k.next())
+        let side = if count < 2 { 0.5 } else { 0.08 + 0.84 * i.to_f32() / (count - 1).to_f32() }
+        t.palms(std.num.max(at + late, 0.0), v * (0.75 + 0.25 * k.next()) / std.f32.sqrt(count.to_f32()) * 1.4, p, 3u32 + i, side)
+    }
+}
+
+/// Small beads in a closed tube, thrown forward and caught. They land in a crowd, so the sound swells before it stops.
+pub fn Row.beads(mut t: Row, at: f32, v: f32, long: f32, side: f32) {
+    let k = luck(at, 70.0, 69)
+    let start = frame(at)
+    let (a, b) = (filter(5400.0, 1.6), filter(8800.0, 1.2))
+    let n = frame(long)
+    let e: f32 = 0.0
+    for i in 0..n + 1200 {
+        let u = i.to_f32() / n.to_f32()
+        let crowd = if u < 0.35 { 0.25 * ease(u / 0.35) } else if u < 0.5 { 0.25 + 0.75 * ease((u - 0.35) / 0.15) } else { std.f32.exp(-(u - 0.5) * 9.0) }
+        // each landing is one tiny blow; how many land in this instant is chance
+        if 0.5 + 0.5 * k.next() < 0.16 * crowd { e += 0.6 + 0.4 * k.next() }
+        let x = e * k.next(); e *= 0.90
+        a.feed(x); b.feed(x)
+        t.add(start + i, (a.band + 0.7 * b.high) * v * 0.22, side)
+    }
+}
