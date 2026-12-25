@@ -127,9 +127,11 @@ fn Score.seated(s: Score) -> (Room, Vec<Player>, Vec<Job>) needs { std.sys.Fs, s
             // two players at a desk, and everybody in their own chair: the second voice sits behind the first
             let chairs = cast[i].chairs
             let ahead = h.to_u32() * seats
+            // somebody alone on a line sits in one chair, and the two ends of a piano are two
+            let beside: u32 = if chairs.len() > 1 && (seats > 1 || is_struck(p.who)) { 1 } else { 0 }
             for d in 0..(if is_struck(p.who) { 1 } else { (seats + 1) / 2 }) {
                 let (from, to) = (d * 2, if is_struck(p.who) { seats } else { std.num.min(d * 2 + 2, seats) })
-                let (one, two) = (chairs[(ahead + from).to_u64() % chairs.len()].clone(), chairs[(ahead + (if chairs.len() > 1 { from + 1 } else { from })).to_u64() % chairs.len()].clone())
+                let (one, two) = (chairs[(ahead + from).to_u64() % chairs.len()].clone(), chairs[(ahead + from + beside).to_u64() % chairs.len()].clone())
                 let desk = place.desk(one, two, spot, cast[i].close, cast[i].presence, cast[i].bells)
                 jobs.push(Job { who: p.who.clone(), how: p.how.clone(), seats, from, to, off, line: line.clone(), desk, gain: g, part: i })
             }

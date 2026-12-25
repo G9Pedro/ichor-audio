@@ -210,6 +210,24 @@ test "two notes at once are played by two halves of a section, each in their own
         assert taken == [0, 1, 2, 3]
     }
 }
+test "somebody alone on a line sits in one chair" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let (place, _, jobs) = read_score("hall ROOM\nlength 2\npart all.violin violin long 2\nn 0.2 60 1 0.5 0.5 0 0\nn 0.2 67 1 0.5 0.5 0 0\n").seated()
+        let taken: Vec<u32> = []
+        for j in jobs { taken.push(place.desks[j.desk].one.number); taken.push(place.desks[j.desk].two.number) }
+        assert taken == [0, 0, 1, 1]
+    }
+}
+test "what arrives is kept once for each pair of chairs, however many lines are played from them" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let (place, _, _) = read_score("hall ROOM\nlength 2\n").seated()
+        let two: Vec<Chair> = [place.building.chair("violin", 0), place.building.chair("cello", 1)]
+        let many: Vec<Chair> = [two[i % 2].clone() for i in 0..400u64]
+        let (few, all) = (place.between_everybody(two.clone(), two), place.between_everybody(many, many))
+        assert all.chairs.len() == 2 && all.chairs[0].len() == 2
+        assert all.at(398, 399) == few.at(0, 1) && all.at(1, 2) == few.at(1, 0)
+    }
+}
 test "a tail turned off is off in the lowest octave too, and the first sound stays" {
     let x: Vec<f32> = Vec.filled(2000, 1.0)
     let (whole, none, twice) = (tailed(x, 0.02, 1.0), tailed(x, 0.02, 0.0), tailed(x, 0.02, 2.0))
