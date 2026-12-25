@@ -21,3 +21,10 @@ test "finish: a bent wave is noticed" {
     for i in 0..96000u64 { let v = 0.9 * std.f32.sin(TAU * 220.0 * i.to_f32() / RATE); x.push(v); x.push(v); y.push(std.f32.tanh(2.0 * v)); y.push(std.f32.tanh(2.0 * v)) }
     assert toll(x.view_of(), y.view_of()).dirt > -25.0
 }
+/// Clicks that fall between two samples, the worst case for a peak nobody sees.
+test "finish: the ceiling holds for peaks no sample shows" {
+    let h = drum_over_strings()
+    for k in 0..40u64 { let i = 4000 + k * 1187; if i + 2 < h.out.a.len() { h.out.a[i] = 9.0; h.out.a[i + 1] = 9.0; h.out.b[i] = -9.0; h.out.b[i + 1] = -9.0 } }
+    let (b, _) = h.print(-9.0, 0.0)
+    assert audio.measure_lufs(b.samples.view_of(), 48000u32).true_peak_dbtp < -0.98
+}
