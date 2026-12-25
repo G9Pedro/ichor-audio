@@ -1,0 +1,68 @@
+/// Numbers and measures as words.
+namespace ear
+
+/// A number to the nearest whole one.
+priv fn ones(x: f32) -> str { "${std.f32.floor(x + 0.5).to_i64()}" }
+
+/// A number with one figure after the point.
+priv fn tenths(x: f32) -> str {
+    let t = std.f32.floor(std.f32.abs(x) * 10.0 + 0.5).to_i64()
+    "${if x < 0.0 && t > 0 { "-" } else { "" }}${t / 10}.${t % 10}"
+}
+
+/// A number with two figures after the point.
+priv fn hundredths(x: f32) -> str {
+    let t = std.f32.floor(std.f32.abs(x) * 100.0 + 0.5).to_i64()
+    "${if x < 0.0 && t > 0 { "-" } else { "" }}${t / 100}.${(t / 10) % 10}${t % 10}"
+}
+
+/// A share as a percentage.
+priv fn percent(x: f32) -> str { "${ones(x * 100.0)}%" }
+
+/// Seconds as minutes and seconds: 1:07.5.
+priv fn clock(t: f32) -> str {
+    let d = std.f32.floor(std.num.max(t, 0.0) * 10.0 + 0.5).to_u64()
+    let s = (d / 10) % 60
+    "${d / 600}:${if s < 10 { "0" } else { "" }}${s}.${d % 10}"
+}
+
+/// Text with spaces after it, `n` wide at least.
+priv fn pad(s: str, n: u64) -> str {
+    let o = s.clone()
+    while o.len() < n { o.push(" ") }
+    o
+}
+
+/// How loud so many sones are.
+priv fn loud_word(s: f32) -> str {
+    if s < 1.0 {
+        "near silence"
+    } else if s < 4.0 {
+        "very quiet"
+    } else if s < 9.0 {
+        "quiet"
+    } else if s < 18.0 {
+        "medium"
+    } else if s < 30.0 {
+        "full"
+    } else if s < 45.0 {
+        "loud"
+    } else {
+        "very loud"
+    }
+}
+
+/// How sure a pulse of this clearness is.
+priv fn pulse_word(c: f32) -> str {
+    if c > 0.75 {
+        "certain"
+    } else if c > 0.5 {
+        "clear"
+    } else if c > 0.3 {
+        "loose"
+    } else if c > 0.15 {
+        "faint"
+    } else {
+        "none"
+    }
+}

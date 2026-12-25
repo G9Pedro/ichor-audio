@@ -3,420 +3,81 @@ namespace ear
 
 /// Something wrong, or worth knowing. `weight` runs from 1, a detail, to 3, the first thing to fix.
 pub struct Fault { pub from: f32, pub to: f32, pub weight: u8, pub what: str, pub why: str, pub fix: str }
+
 /// A number from 0 to 100, how far to trust it (0 to 1), and what it stands on.
 pub struct Score { pub name: str, pub value: f32, pub trust: f32, pub from: str }
-pub struct Verdict { pub overall: f32, pub scores: Vec<Score>, pub faults: Vec<Fault>, pub good: Vec<str>, pub facts: Facts }
 
-/// The measurements the verdicts stand on.
-@derive(Copy)
-pub struct Facts {
-    /// Pulse: how clear on average, and the share of the time spent at one tempo (or a simple multiple of it).
-    pub clear: f32, pub one_tempo: f32
-    /// The two together: how surely a foot that starts tapping could go on to the end.
-    pub carried: f32
-    /// Neighbouring parts and the whole: how far the tone moves, in decibels a band; how often keys jump; the biggest
-    /// step in loudness at a seam, in phon; and the share of the music that comes back somewhere else.
-    pub tone_gap: f32, pub key_jumps: f32, pub seam: f32, pub comes_back: f32
-    /// Loudness: the range between the quiet tenth and the loud tenth in phon, where the top is (0 to 1), the share of
-    /// time that breathes, and the longest stretch in seconds that does not.
-    pub range: f32, pub top_at: f32, pub breath: f32, pub breathless: f32
-    /// Starts that copy an earlier one, and starts that sit on a machine's grid, as shares.
-    pub copies: f32, pub gridded: f32
-    /// Share of time: heard before almost exactly; nothing leads; more than can be followed.
-    pub looped: f32, pub adrift: f32, pub crowded: f32
-    /// Average surprise, and how often dissonance is let go within two seconds, -1 when there is none to speak of.
-    pub surprise: f32, pub settles: f32
-    /// Loudness shares: below 150 Hz, 150 to 400, 2.5 to 5 kHz; sharpness; roughness; balance; width.
-    pub low: f32, pub thick: f32, pub hard: f32, pub sharp: f32, pub rough: f32, pub lean: f32, pub wide: f32
-    /// Seconds of sub bass a listener would feel, clipped samples a second, and moments that ring like a bell.
-    pub subs: f32, pub clipped: f32, pub bells: u64
+/// What is wrong, what works, and scores, all resting on `facts`. Faults come worst first.
+pub struct Verdict {
+    pub overall: f32
+    pub scores: Vec<Score>
+    pub faults: Vec<Fault>
+    pub good: Vec<str>
+    pub facts: Facts
 }
 
-fn phon_step(a: f32, b: f32) -> f32 { 10.0 * ln2((b + 0.25) / (a + 0.25)) }
-
-/// The tone of a stretch: its nineteen bands in phon-like steps, whatever its loudness.
-fn tone_of(m: Mind, a: u64, b: u64) -> Vec<f32> {
-    let s: Vec<f32> = Vec.filled(19, 0.0)
-    for i in a..std.num.min(b, m.bands.len()) { for q in 0..19u64 { s[q] += m.bands[i][q] } }
-    let whole: f32 = 0.0
-    for v in s { whole += v }
-    let out: Vec<f32> = []
-    for v in s { out.push(10.0 * ln2(v / std.num.max(whole, 0.0001) * 19.0 + 0.10)) }
-    out
-}
-fn tone_gap(a: [f32], b: [f32]) -> f32 { let s: f32 = 0.0; for q in 0..19u64 { s += std.f32.abs(a[q] - b[q]) }; s / 19.0 }
-/// The same tempo, or half, double, a third or three times it, within four parts in a hundred.
-fn same_tempo(a: f32, b: f32) -> bool { for k in [0.33333334f32, 0.5, 1.0, 2.0, 3.0] { if std.f32.abs(a / (b * k) - 1.0) < 0.045 { return true } }; false }
-
-/// The share of two-second passages that return in another part, in any key.
-fn returns(d: Heard) -> f32 {
-    let m: view Mind = d.mind
-    let t: view Tones = d.tones
-    let n = d.nerve.steps / 5
-    if n < 24 || m.sections.len() < 2 { return 0.0 }
-    let bits: Vec<Vec<f32>> = []
-    for i in 0..n {
-        let c: Vec<f32> = Vec.filled(12, 0.0)
-        for j in (i * 5)..(i * 5 + 5) { for k in 0..12u64 { c[k] += t.chroma[j][k] * t.pitched[j] }; if t.line[j] > 0.0 { c[(t.line[j] + 0.5).to_u64() % 12] += 0.35 * t.lead[j] } }
-        let mid = mean(c.view_of())
-        for k in 0..12u64 { c[k] -= mid }
-        bits.push(move c)
-    }
-    let part: Vec<u64> = []
-    for i in 0..n { let at = i.to_f32() * 0.25; let k: u64 = 0; while k + 1 < m.sections.len() && at >= m.sections[k].to { k += 1 }; part.push(k) }
-    // correlation of two patches, one turned by `up` semitones
-    let (hits, all): (f32, f32) = (0.0, 0.0)
-    let i: u64 = 0
-    while i + 8 < n {
-        if part[i] == part[i + 7] && d.nerve.sone[i * 5 + 20] > 1.0 {
-            let best: f32 = 0.0
-            for j in 0..(n - 8) {
-                if part[j] != part[j + 7] || part[j] == part[i] { continue }
-                for up in 0..12u64 {
-                    let (xy, xx, yy): (f32, f32, f32) = (0.0, 0.0, 0.0)
-                    for q in 0..8u64 { for k in 0..12u64 { let (x, y) = (bits[i + q][k], bits[j + q][(k + up) % 12]); xy += x * y; xx += x * x; yy += y * y } }
-                    if xx * yy > 0.0 { best = std.num.max(best, xy / std.f32.sqrt(xx * yy)) }
-                }
-            }
-            all += 1.0
-            hits += ramp(best, 0.55, 0.85)
-        }
-        i += 2
-    }
-    if all > 0.0 { hits / all } else { 0.0 }
-}
-
-/// What each start adds to the sound over its first fifteen hundredths of a second.
-fn stamps(d: Heard) -> Vec<(f32, Vec<f32>)> {
-    let h: view Nerve = d.nerve
-    let out: Vec<(f32, Vec<f32>)> = []
-    let strong: Vec<f32> = []
-    for o in d.pulse.onsets { strong.push(o.salience) }
-    let floor_ = rank(strong.view_of(), 0.35)
-    for o in d.pulse.onsets {
-        if o.salience < floor_ { continue }
-        let g = (o.at * 200.0).to_u64()
-        if g < 10 || g + 36 >= h.glances { continue }
-        let v: Vec<f32> = []
-        for b in 0..6u64 { for q in 0..19u64 {
-            let (now, was): (f32, f32) = (0.0, 0.0)
-            for k in (q * 4)..(q * 4 + 4) { for j in 0..5u64 { now += h.sones[(g + b * 5 + j) * PLACES + k] * 0.2; was += h.sones[(g - 9 + j) * PLACES + k] * 0.2 } }
-            v.push(std.f32.sqrt(std.num.max(now - was, 0.0)))
-        } }
-        out.push((o.at, move v))
-    }
-    out
-}
-/// How much two starts differ, 0 for copies. Two strokes by the same hand differ by 0.05 or more.
-fn differ(a: [f32], b: [f32]) -> f32 {
-    let (s, w): (f32, f32) = (0.0, 0.0)
-    for i in 0..a.len() { let e = a[i] - b[i]; s += e * e; w += a[i] * a[i] + b[i] * b[i] }
-    if w <= 0.0 { 1.0 } else { std.f32.sqrt(2.0 * s / w) }
-}
-
-fn sample(t: f32) -> u64 { (std.num.max(t, 0.0) * RATE).to_u64() }
-
-/// Looks for things that ring like a struck bell: many partials that start together, hold their pitch, die away
-/// slowly and belong to no harmonic series.
-fn ringing(s: Sound, d: Heard) -> Vec<(f32, f32)> needs { std.tasks.Tasks } {
-    let x = s.middle()
-    let f = Fourier.new(16384)
-    let gains: Vec<f32> = []
-    for k in 0..PLACES { gains.push(Place.new(k).gain_db) }
-    let big: Vec<Onset> = []
-    for o in d.pulse.onsets { if o.jump > 2.0 && o.rise < 60.0 && o.at + 1.6 < d.seconds { big.push(o) } }
-    let found = std.tasks.par_map_dynamic(big.view_of(), 1, |o| {
-        let was = partials(f.look(x.view_of(), sample(o.at - 0.20)).view_of(), 16384, gains.view_of(), 48)
-        let a = partials(f.look(x.view_of(), sample(o.at + 0.22)).view_of(), 16384, gains.view_of(), 48)
-        let b = partials(f.look(x.view_of(), sample(o.at + 0.70)).view_of(), 16384, gains.view_of(), 48)
-        let c = partials(f.look(x.view_of(), sample(o.at + 1.30)).view_of(), 16384, gains.view_of(), 48)
-        let left: Vec<Partial> = []
-        let (all, held): (f32, f32) = (0.0, 0.0)
-        for p in a {
-            all += p.w
-            if p.f < 90.0 || p.f > 4000.0 { continue }
-            let before: f32 = -100.0
-            for q in was { if std.f32.abs(q.f / p.f - 1.0) < 0.012 { before = std.num.max(before, q.db) } }
-            if before > p.db - 8.0 { continue }
-            let (m, e): (f32, f32) = (-100.0, -100.0)
-            for q in b { if std.f32.abs(q.f / p.f - 1.0) < 0.0035 { m = std.num.max(m, q.db) } }
-            for q in c { if std.f32.abs(q.f / p.f - 1.0) < 0.0035 { e = std.num.max(e, q.db) } }
-            // dies away, but slowly, and never swells
-            if m < p.db - 22.0 || m > p.db - 0.8 || e > m - 0.8 || e < p.db - 40.0 { continue }
-            held += p.w
-            left.push(p)
-        }
-        if left.len() < 4 || held < 0.35 * all { return (o.at, 0.0f32) }
-        // whatever a few harmonic notes can account for is not a bell
-        let sum: f32 = 0.0
-        for p in left { sum += p.w }
-        let free = sum
-        for n in notes_in(left.view_of(), 4, 0.35) {
-            let own: f32 = 0.0
-            let many: u32 = 0
-            for p in left { let r = p.f / hz(n.midi); let k = std.f32.floor(r + 0.5); if k >= 1.0 && k < 13.0 && std.f32.abs(17.31234 * std.f32.ln(r / k)) < 0.25 { own += p.w; many += 1 } }
-            if many >= 3 { free -= own }
-        }
-        (o.at, held / all * std.num.clamp(free / sum, 0.0, 1.0))
-    })
-    let out: Vec<(f32, f32)> = []
-    for (t, v) in found { if v > 0.30 { out.push((t, v)) } }
-    out
-}
-
-/// Where there is a sub: step by step, is there more than 76 dB below 41 Hz? 40 Hz is only just heard at 51 dB; this is
-/// felt in the chest or lost on small speakers. It must also come near what lies in the octave above.
-fn deep_steps(s: Sound, d: Heard) -> Vec<bool> needs { std.tasks.Tasks } {
-    let h: view Nerve = d.nerve
-    let x = s.middle()
-    let f = Fourier.new(16384)
-    let all: Vec<u64> = []
-    for i in 0..h.steps { all.push(i) }
-    std.tasks.par_map_dynamic(all.view_of(), 8, |i| {
-        // worth a look only when the lowest places stir
-        let low: f32 = 0.0
-        for k in 0..8u64 { low = std.num.max(low, h.level[i * PLACES + k]) }
-        if low < 70.0 { return false }
-        let mag = f.look(x.view_of(), i * 2400 + 1200)
-        let (deep, next): (f32, f32) = (0.0, 0.0)
-        for k in 5..14u64 { deep += mag[k] * mag[k] }
-        for k in 14..31u64 { next += mag[k] * mag[k] }
-        // the window spreads a tone over bins that add up to one and a half times its peak
-        let (a, b) = (db(deep / 1.5) + FULL_SCALE_DB, db(next / 1.5) + FULL_SCALE_DB)
-        a > 76.0 && a > b - 6.0
-    })
-}
-
-fn measured(s: Sound, d: Heard, deep: Vec<bool>) -> (Facts, Vec<(f32, f32)>) needs { std.tasks.Tasks } {
-    let h: view Nerve = d.nerve
-    let p: view Pulse = d.pulse
-    let m: view Mind = d.mind
-    let n = h.steps
-    let mid = rank(h.sone.view_of(), 0.5)
-    // tempo
-    let (one, some): (f32, f32) = (0.0, 0.0)
-    for i in 0..n { let c = p.clear[i]; some += c; if p.goes_on(p.main, i, i + 1) { one += c } }
-    // parts
-    let (gap, jumps, seam, pairs): (f32, f32, f32, f32) = (0.0, 0.0, 0.0, 0.0)
-    let parts = m.sections.len()
-    for i in 0..parts {
-        let a = m.sections[i]
-        if i + 1 < parts {
-            let b = m.sections[i + 1]
-            // a last breath dying away is not a part of its own
-            if i + 2 == parts && b.sone < 0.45 * a.sone && b.to - b.from < 4.0 { continue }
-            let g = tone_gap(tone_of(m, (a.from * PACE).to_u64(), (a.to * PACE).to_u64()).view_of(), tone_of(m, (b.from * PACE).to_u64(), (b.to * PACE).to_u64()).view_of())
-            gap += g; pairs += 1.0
-            if !close_keys(a.key.which, b.key.which) && a.key.which % 12 != b.key.which % 12 && a.key.fit > 0.6 && b.key.fit > 0.6 { jumps += 1.0 }
-            let j = (b.from * PACE).to_u64()
-            let step = phon_step(over(h.sone.view_of(), j - std.num.min(j, 24), j - std.num.min(j, 2)), over(h.sone.view_of(), j + 2, j + 24))
-            if std.f32.abs(step) > std.f32.abs(seam) { seam = step }
-        }
-    }
-    pairs = std.num.max(pairs, 1.0)
-    // loudness over the whole
-    let from = std.num.min(10, n - 1)
-    let to = std.num.max(n - std.num.min(n, 20), from + 1)
-    let mild = smooth(h.sone.view_of(), 10)
-    let range = phon_step(rank(mild[from..to], 0.1), rank(mild[from..to], 0.9))
-    let top: u64 = 0
-    let slow = smooth(h.sone.view_of(), 30)
-    for i in 0..n { if slow[i] > slow[top] { top = i } }
-    let (breath, run, longest): (f32, f32, f32) = (0.0, 0.0, 0.0)
-    for i in from..to { if h.sone[i] < 0.42 * mid { breath += 1.0; run = 0.0 } else { run += 1.0 / PACE; longest = std.num.max(longest, run) } }
-    // copies among starts
-    let st = stamps(d)
-    let copied: f32 = 0.0
-    for i in 0..st.len() { let low: f32 = 9.0; for j in 0..st.len() { if i != j && std.f32.abs(st[i].0 - st[j].0) > 0.09 { low = std.num.min(low, differ(st[i].1.view_of(), st[j].1.view_of())) } }; if low < 0.03 { copied += 1.0 } }
-    // time shares
-    let (loops, adrift, crowded, live): (f32, f32, f32, f32) = (0.0, 0.0, 0.0, 0.0)
-    let (low, thick, hard, subs): (f32, f32, f32, f32) = (0.0, 0.0, 0.0, 0.0)
-    let weight: f32 = 0.0
-    for i in 0..n {
-        if h.sone[i] < 1.0 { continue }
-        live += 1.0
-        if m.known[i] > 0.6 { loops += 1.0 }
-        if m.front[i] < 0.33 { adrift += 1.0 }
-        if m.crowd[i] > 0.45 { crowded += 1.0 }
-        weight += h.sone[i]
-        low += h.sone[i] * (m.share[i][0] + m.share[i][1]); thick += h.sone[i] * m.share[i][2]; hard += h.sone[i] * m.share[i][5]
-        if deep[i] { subs += 1.0 / PACE }
-    }
-    live = std.num.max(live, 1.0); weight = std.num.max(weight, 0.001)
-    // does dissonance get anywhere?
-    let bite = smooth(m.bite.view_of(), 6)
-    let (leans, eased): (f32, f32) = (0.0, 0.0)
-    for i in 12..(n - std.num.min(n, 45)) {
-        if bite[i] < 0.38 || bite[i] < peak(bite.view_of(), i - 12, i + 13) || h.sone[i] < 1.0 { continue }
-        leans += 1.0
-        if trough(bite.view_of(), i, i + 44) < 0.62 * bite[i] { eased += 1.0 }
-    }
-    let clip: f32 = 0.0
-    for i in 1..s.left.len() { if std.f32.abs(s.left[i]) >= 0.9995 && std.f32.abs(s.left[i - 1]) >= 0.9995 { clip += 1.0 }; if std.f32.abs(s.right[i]) >= 0.9995 && std.f32.abs(s.right[i - 1]) >= 0.9995 { clip += 1.0 } }
-    let rings = ringing(s, d)
-    let count = rings.len()
-    (Facts {
-        clear: mean(p.clear.view_of()), one_tempo: if some > 0.0 { one / some } else { 0.0 }, carried: one / n.to_f32(),
-        tone_gap: gap / pairs, key_jumps: jumps, seam, comes_back: returns(d),
-        range, top_at: top.to_f32() / n.to_f32(), breath: breath / (to - from).to_f32(), breathless: longest,
-        copies: copied / std.num.max(st.len(), 1).to_f32(), gridded: p.tight,
-        looped: loops / live, adrift: adrift / live, crowded: crowded / live,
-        surprise: mean(m.surprise.view_of()), settles: if leans > 1.0 { eased / leans } else { -1.0 },
-        low: low / weight, thick: thick / weight, hard: hard / weight, sharp: mean(h.sharp.view_of()), rough: mean(h.rough.view_of()), lean: mean(h.lean.view_of()), wide: mean(h.wide.view_of()),
-        subs, clipped: clip / d.seconds, bells: count
-    }, move rings)
-}
-
-// ---------------------------------------------------------------------------------------------- words
-
-fn f0(x: f32) -> str { "${std.f32.floor(x + 0.5).to_i64()}" }
-fn f1(x: f32) -> str {
-    let t = std.f32.floor(std.f32.abs(x) * 10.0 + 0.5).to_i64()
-    "${if x < 0.0 && t > 0 { "-" } else { "" }}${t / 10}.${t % 10}"
-}
-fn f2(x: f32) -> str {
-    let t = std.f32.floor(std.f32.abs(x) * 100.0 + 0.5).to_i64()
-    "${if x < 0.0 && t > 0 { "-" } else { "" }}${t / 100}.${(t / 10) % 10}${t % 10}"
-}
-fn percent(x: f32) -> str { "${f0(x * 100.0)}%" }
-/// Seconds as minutes and seconds: 1:07.5.
-fn clock(t: f32) -> str { let d = std.f32.floor(std.num.max(t, 0.0) * 10.0 + 0.5).to_u64(); let s = (d / 10) % 60; "${d / 600}:${if s < 10 { "0" } else { "" }}${s}.${d % 10}" }
-
-/// Stretches where something holds for at least `least` seconds, forgiving gaps of half a second.
-fn spans(yes: Vec<bool>, least: f32) -> Vec<(f32, f32)> {
-    let out: Vec<(f32, f32)> = []
-    let (from, last): (u64, u64) = (0, 0)
-    let on = false
-    for i in 0..yes.len() {
-        if yes[i] { if !on { from = i; on = true }; last = i }
-        if on && (i > last + 10 || i + 1 == yes.len()) { let (a, b) = (from.to_f32() / PACE, (last + 1).to_f32() / PACE); if b - a >= least { out.push((a, b)) }; on = false }
-    }
-    out
-}
-fn Verdict.add(mut v: Verdict, from: f32, to: f32, weight: u8, what: str, why: str, fix: str) { v.faults.push(Fault { from, to, weight, what: what.clone(), why: why.clone(), fix: fix.clone() }) }
+/// Whether the pulse is so clear that machine-like playing is no fault.
+pub fn Facts.is_groove(q: Facts) -> bool { q.clear > 0.55 }
 
 /// Listens for what is wrong and what is right, and puts numbers on it.
 pub fn judge(s: Sound, d: Heard) -> Verdict needs { std.tasks.Tasks } {
     let deep = deep_steps(s, d)
-    let (q, rings) = measured(s, d, deep)
-    let h: view Nerve = d.nerve
-    let p: view Pulse = d.pulse
-    let m: view Mind = d.mind
-    let n = h.steps
-    let v = Verdict { overall: 0.0, scores: [], faults: [], good: [], facts: q }
-    let groove = q.clear > 0.55
-    // ---- seams
-    for i in 1..m.sections.len() {
-        let (a, b) = (m.sections[i - 1], m.sections[i])
-        if i + 1 == m.sections.len() && b.sone < 0.45 * a.sone && b.to - b.from < 4.0 { continue }
-        let gap = tone_gap(tone_of(m, (a.from * PACE).to_u64(), (a.to * PACE).to_u64()).view_of(), tone_of(m, (b.from * PACE).to_u64(), (b.to * PACE).to_u64()).view_of())
-        let j = (b.from * PACE).to_u64()
-        let step = phon_step(over(h.sone.view_of(), j - std.num.min(j, 24), j - std.num.min(j, 2)), over(h.sone.view_of(), j + 2, j + 24))
-        let tempo = a.clear > 0.3 && b.clear > 0.3 && !p.goes_on(a.tempo, (b.from * PACE).to_u64(), (b.to * PACE).to_u64())
-        let lost = std.f32.abs(a.clear - b.clear) > 0.35
-        let key = !close_keys(a.key.which, b.key.which) && a.key.which % 12 != b.key.which % 12 && a.key.fit > 0.6 && b.key.fit > 0.6
-        let list = ""
-        let many: u32 = 0
-        if tempo { list = "${list}, tempo ${f0(a.tempo)} to ${f0(b.tempo)}"; many += 1 } else if lost { list = "${list}, pulse ${if b.clear < a.clear { "lost" } else { "suddenly there" }} (${f2(a.clear)} to ${f2(b.clear)})"; many += 1 }
-        if gap > 4.5 { list = "${list}, tone moved ${f1(gap)} dB a band"; many += 1 }
-        if key { list = "${list}, key ${a.key.name()} to ${b.key.name()}"; many += 1 }
-        if std.f32.abs(step) > 14.0 { list = "${list}, loudness ${if step > 0.0 { "up" } else { "down" }} ${f0(std.f32.abs(step))} phon"; many += 1 }
-        if many == 0 { continue }
-        let said = "${list[2..list.len()]}"
-        if many >= 3 { v.add(b.from, b.from, 3, "It turns into a different piece here", "at once: ${said}", "carry something across the seam: the same pulse, one instrument that keeps playing, or the theme over the new harmony") }
-        else if many == 2 { v.add(b.from, b.from, 2, "The seam shows", "at once: ${said}", "keep one of these the same through the change, and prepare the other in the bar before") }
-        else if tempo { v.add(b.from, b.from, 2, "The foot has to start again", said, "keep the tempo, or make the new one a clean half, double or two thirds of the old and let a held note bridge it") }
-        else { v.add(b.from, b.from, 1, "One thing jumps", said, "fine if it is meant; otherwise lead into it") }
+    let bells = ringing(s, d)
+    let seams = seams_of(d)
+    let facts = facts_of(s, d, seams, deep, bells.len())
+    let faults = faults_of(d, facts, seams, deep, bells)
+    faults.sort_by(
+        |a,
+        b| if a.weight != b.weight {
+            order(b.weight.to_f32(), a.weight.to_f32())
+        } else {
+            order(a.from, b.from)
+        }
+    )
+    let scores = all_scores(d, facts)
+    Verdict {
+        overall: overall(scores, facts.is_groove())
+        scores
+        faults
+        good: what_works(d, facts)
+        facts
     }
-    if q.carried < 0.35 && !(q.clear > 0.6 && q.one_tempo > 0.7) { v.add(0.0, d.seconds, if q.carried < 0.2 { 3 } else { 2 }, "A foot cannot stay with it", "pulse clearness ${f2(q.clear)} of 1, at one tempo for ${percent(q.one_tempo)} of the pulse there is", "let one part mark the beat all the way through, however softly, or commit to free time and make long breaths instead") }
-    let dead: Vec<bool> = []
-    for i in 0..n { dead.push(p.clear[i] < 0.18 && h.sone[i] > 3.0 && p.busy[i] > 2.5) }
-    if q.clear > 0.35 { for (a, b) in spans(dead, 3.0) { v.add(a, b, 2, "The pulse goes missing", "things keep starting (about ${f0(over(p.busy.view_of(), (a * PACE).to_u64(), (b * PACE).to_u64()))} a second) but not on any beat", "put the main starts back on the beat, or thin them out so it reads as a pause") } }
-    // ---- too much, too little
-    let (busy, lost, thick_, hard_, sharp_, sub_, loop_, sour): (Vec<bool>, Vec<bool>, Vec<bool>, Vec<bool>, Vec<bool>, Vec<bool>, Vec<bool>, Vec<bool>) = ([], [], [], [], [], [], [], [])
-    let bite = smooth(m.bite.view_of(), 10)
-    for i in 0..n {
-        let on = h.sone[i] > 2.0
-        busy.push(on && m.crowd[i] > 0.45); lost.push(on && m.front[i] < 0.33)
-        thick_.push(on && h.sone[i] * (m.share[i][1] + m.share[i][2]) > 8.0 && m.share[i][1] + m.share[i][2] > 0.48 && m.strands[i] > 1.8)
-        hard_.push(h.sone[i] * m.share[i][5] > 11.0 && m.share[i][5] > 0.26); sharp_.push(on && h.sharp[i] > 2.1)
-        sub_.push(deep[i]); loop_.push(on && m.known[i] > 0.6); sour.push(on && bite[i] > 0.62)
-    }
-    for (a, b) in spans(busy, 1.5) { let (i, j) = ((a * PACE).to_u64(), (b * PACE).to_u64()); v.add(a, b, if b - a > 6.0 { 3 } else { 2 }, "Too much at once", "${f1(over(m.strands.view_of(), i, j))} strands moving on their own, ${f1(over(m.voices.view_of(), i, j))} notes sounding, ${f0(over(p.busy.view_of(), i, j))} starts a second; people follow about three", "take a part out, or make two of them play the same rhythm so they join into one") }
-    for (a, b) in spans(lost, 1.5) { v.add(a, b, if b - a > 5.0 { 3 } else { 2 }, "Nothing leads", "no line, beat or texture stands clear of the rest (clearest ${f2(peak(m.front.view_of(), (a * PACE).to_u64(), (b * PACE).to_u64()))} of 1)", "choose who has the tune here and pull the others back by 4 to 6 dB, or out of its register") }
-    for (a, b) in spans(thick_, 1.5) { v.add(a, b, 2, "Mud", "${percent(over(low_share(m).view_of(), (a * PACE).to_u64(), (b * PACE).to_u64()))} of the loudness sits below 400 Hz with ${f1(over(m.strands.view_of(), (a * PACE).to_u64(), (b * PACE).to_u64()))} strands in it", "keep one instrument below 150 Hz, open the chord there to fifths and octaves, cut 200 to 350 Hz in the others") }
-    for (a, b) in spans(hard_, 1.0) { v.add(a, b, if b - a > 5.0 { 2 } else { 1 }, "Hard on the ear", "${percent(over(hard_share(m).view_of(), (a * PACE).to_u64(), (b * PACE).to_u64()))} of the loudness is between 2.5 and 5 kHz", "ease that band by 2 to 4 dB, or play it softer rather than turning it down") }
-    for (a, b) in spans(sharp_, 1.0) { v.add(a, b, 1, "Shrill", "sharpness ${f1(over(h.sharp.view_of(), (a * PACE).to_u64(), (b * PACE).to_u64()))} acum; full mixes sit near 1.2 to 1.8", "darken the top, or put something in the middle under it") }
-    if q.subs > 1.0 { for (a, b) in spans(sub_, 0.4) { v.add(a, b, if q.subs > 0.3 * d.seconds { 2 } else { 1 }, "Deep sub", "strong level below 41 Hz", "cut below 45 Hz, or move the note up an octave") } }
-    for (a, b) in spans(sour, 2.0) { v.add(a, b, 2, "It grates and does not let go", "dissonance ${f2(over(bite.view_of(), (a * PACE).to_u64(), (b * PACE).to_u64()))} of 1 for ${f1(b - a)} s", "resolve one note by a step within a bar, or spread the clash over two octaves") }
-    for (t, k) in rings { v.add(t, t + 1.3, if k > 0.55 { 2 } else { 1 }, "Rings like a bell", "partials that start together, die slowly and fit no harmonic series (${percent(k)} of the hit)", "damp it, or use a harmonic string or horn there") }
-    // ---- machine signs
-    for (a, b) in spans(loop_, 6.0) { v.add(a, b, if b - a > 16.0 { 3 } else { 1 }, "A loop", "heard before almost exactly, for ${f0(b - a)} s", "change one thing every four bars: who plays, how hard, the last note") }
-    if q.copies > 0.20 { v.add(0.0, d.seconds, if groove { 1 } else { 3 }, "The same hit again and again", "${percent(q.copies)} of the starts are copies of another; two strokes by one hand never are", "vary strength, bow place, length and tone from note to note") }
-    if q.gridded > 0.28 && p.counted >= 16 { v.add(0.0, d.seconds, if groove { 1 } else { 2 }, "On a machine's grid", "${percent(q.gridded)} of starts lie within 3 ms of an even grid; a tight section manages about 20%", if groove { "fine for an electronic groove; wrong if these are meant to be players" } else { "move starts by 8 to 20 ms, the same way for one player through a phrase" }) }
-    // ---- the long view
-    if q.range < 6.0 { v.add(0.0, d.seconds, 2, "One loudness", "the loud tenth is only ${f1(q.range)} phon above the quiet tenth", "give it a floor and a peak at least 10 phon apart: let one part be half as loud") }
-    if q.breathless > 22.0 && q.breath < 0.03 { v.add(0.0, d.seconds, 2, "No breath", "${f0(q.breathless)} s without the sound falling away", "leave a hole of a quarter to one second before the biggest arrival") }
-    if q.surprise > 0.85 { v.add(0.0, d.seconds, 2, "Nothing follows from what came before", "average surprise ${f2(q.surprise)}; 1 is chance", "repeat an idea before changing it") }
-    if q.comes_back < 0.22 && m.sections.len() > 2 && !groove { v.add(0.0, d.seconds, 2, "No theme comes back", "only ${percent(q.comes_back)} of passages return in another part, in any key", "bring the first idea back, in another register or key, at least twice") }
-    if q.settles >= 0.0 && q.settles < 0.4 { v.add(0.0, d.seconds, 2, "Dissonance goes nowhere", "only ${percent(q.settles)} of the clashes ease within two seconds", "after each clash let one voice step into the chord") }
-    if std.f32.abs(q.lean) > 0.18 { v.add(0.0, d.seconds, 1, "Leans to one side", "${if q.lean > 0.0 { "right" } else { "left" }} ear gets more by ${f2(std.f32.abs(q.lean))} of 1", "balance the seats") }
-    if q.wide < 0.06 { v.add(0.0, d.seconds, 1, "Flat as a single speaker", "the ears share ${percent(1.0 - q.wide)}", "seat the players apart in the room") }
-    if q.wide > 0.80 { v.add(0.0, d.seconds, 1, "No middle", "the ears share only ${percent(1.0 - q.wide)}", "give the lead a place in the centre") }
-    if q.clipped > 0.5 { v.add(0.0, d.seconds, 3, "Clipped", "${f0(q.clipped)} flat-topped samples a second", "turn it down before the last limiter") }
-    if h.sone[n - 1] > 0.45 * mean(h.sone.view_of()) { v.add(d.seconds - 0.2, d.seconds, 2, "Cut off", "it is still at ${f1(h.sone[n - 1])} sones when the file ends", "let the room die away") }
-    v.faults.sort_by(|a, b| if a.weight != b.weight { order(b.weight.to_f32(), a.weight.to_f32()) } else { order(a.from, b.from) })
-    // ---- what works
-    if q.carried > 0.5 { v.good.push("One pulse carries it: near ${f0(p.main)} a minute, clearness ${f2(q.clear)}.") }
-    if q.tone_gap < 2.6 && m.sections.len() > 1 { v.good.push("The parts are made of the same stuff: tone moves only ${f1(q.tone_gap)} dB a band between them.") }
-    if q.comes_back > 0.5 { v.good.push("Ideas come back: ${percent(q.comes_back)} of passages return in another part.") }
-    if mean(m.front.view_of()) > 0.6 { v.good.push("There is nearly always something to follow (${f2(mean(m.front.view_of()))} of 1).") }
-    if q.crowded < 0.03 { v.good.push("It leaves room: never more than can be followed.") }
-    if q.range > 12.0 { v.good.push("It has a floor and a peak, ${f0(q.range)} phon apart.") }
-    if q.settles > 0.75 && mean(m.bite.view_of()) > 0.15 { v.good.push("Its dissonance is let go: ${percent(q.settles)} of clashes ease within two seconds.") }
-    // ---- numbers. The bounds are where each thing starts and stops mattering, not fitted to any set of pieces.
-    let pairs = std.num.max(m.sections.len(), 2).to_f32() - 1.0
-    let glue = 0.30 * ramp(q.carried, 0.0, 0.7) + 0.25 * (1.0 - ramp(q.tone_gap, 1.5, 6.0)) + 0.15 * (1.0 - std.num.min(q.key_jumps / pairs, 1.0)) + 0.10 * (1.0 - ramp(std.f32.abs(q.seam), 10.0, 25.0)) + 0.20 * ramp(q.comes_back, 0.1, 0.7)
-    v.score("cohesion", glue, 0.6, "one pulse, one tone, one key, level seams, ideas that return")
-    v.score("pulse", ramp(q.clear, 0.05, 0.85), 0.8, "how surely a foot would tap; free music can score low and be fine")
-    v.score("foreground", ramp(mean(m.front.view_of()), 0.2, 0.75) * (1.0 - 0.5 * q.adrift), 0.6, "is there always one thing to follow")
-    v.score("room", (1.0 - ramp(mean(m.crowd.view_of()), 0.05, 0.6)) * (1.0 - 0.6 * ramp(q.crowded, 0.0, 0.6)), 0.65, "few enough things at once")
-    v.score("arc", 0.60 * ramp(q.range, 3.0, 14.0) + 0.20 * ramp(q.top_at, 0.2, 0.6) + 0.20 * ramp(q.breath, 0.0, 0.05), 0.7, "a floor, a peak, and breaths")
-    v.score("freshness", ramp(q.surprise, 0.05, 0.25) * (1.0 - ramp(q.surprise, 0.6, 1.0)) * (1.0 - 0.8 * ramp(q.looped, 0.3, 1.0)), 0.5, "neither a loop nor chance")
-    let fits = ramp(mean(m.key_fit.view_of()), 0.45, 0.85)
-    // noise has no key, however well it seems to fit one
-    let notes = ramp(mean(d.tones.pitched.view_of()), 0.05, 0.25)
-    v.score("harmony", notes * (if q.settles < 0.0 { fits } else { 0.5 * fits + 0.5 * ramp(q.settles, 0.2, 0.8) }), 0.5, "a key that holds and clashes that resolve")
-    v.score("ease", (1.0 - 0.5 * ramp(q.hard, 0.18, 0.35)) * (1.0 - 0.5 * ramp(q.sharp, 1.6, 2.6)) * (1.0 - 0.3 * ramp(q.rough, 1.0, 3.0)) * (1.0 - 0.4 * ramp(q.breathless, 25.0, 90.0)), 0.6, "how long before the ear tires")
-    v.score("mix", (1.0 - 0.5 * ramp(q.low + q.thick, 0.38, 0.65)) * (1.0 - 0.4 * ramp(q.subs / d.seconds, 0.1, 0.8)) * (1.0 - 0.3 * ramp(std.f32.abs(q.lean), 0.12, 0.4)) * (1.0 - 0.2 * ramp(q.wide, 0.75, 0.95)) * (1.0 - 0.2 * (1.0 - ramp(q.wide, 0.02, 0.12))) * (1.0 - 0.6 * ramp(q.clipped, 0.0, 20.0)), 0.6, "mud, subs, balance, width, clipping")
-    v.score("hands", (1.0 - ramp(q.gridded, 0.18, 0.55)) * (1.0 - ramp(q.copies, 0.05, 0.6)), if p.onsets.len() < 12 { 0.0 } else { 0.35 }, "do the starts vary as people's do; left out of the total when it is a groove")
-    let (sum, all): (f32, f32) = (0.0, 0.0)
-    for x in v.scores { let w: f32 = if x.name == "hands" { if groove || x.trust == 0.0 { 0.0 } else { 1.0 } } else if x.name == "cohesion" || x.name == "foreground" { 2.0 } else { 1.0 }; sum += x.value * w; all += w }
-    v.overall = sum / all
-    v
 }
-fn Verdict.score(mut v: Verdict, name: str, value: f32, trust: f32, from: str) { v.scores.push(Score { name: name.clone(), value: std.num.clamp(value, 0.0, 1.0) * 100.0, trust, from: from.clone() }) }
-fn low_share(m: Mind) -> Vec<f32> { let o: Vec<f32> = []; for s in m.share { o.push(s[0] + s[1] + s[2]) }; o }
-fn hard_share(m: Mind) -> Vec<f32> { let o: Vec<f32> = []; for s in m.share { o.push(s[5]) }; o }
 
 /// What no amount of measuring settles.
-const CANNOT: str = "It cannot tell whether a tune is good, whether anybody is moved, what style was wanted, or whether a sound is a real instrument in a full mix. It compares with how listeners behave on average, not with one person's taste."
+priv const CANNOT: [str; 2] = [
+    "It cannot tell whether a tune is good, whether anybody is moved, what style was wanted, or whether a sound is a real instrument in a full mix.",
+    "It compares with how listeners behave on average, not with one person's taste."
+]
 
 /// The verdict as text.
 pub fn Verdict.say(v: Verdict, d: Heard) -> str {
-    if peak(d.nerve.sone.view_of(), 0, d.nerve.steps) < 0.5 { return "There is nothing to hear: it never rises above the threshold of hearing by more than a little.\n" }
-    let o = "SCORES (0 to 100; trust is how far to believe the number)\n"
-    o.push("  overall     ${f0(v.overall)}\n")
-    for s in v.scores { o.push("  ${pad(s.name, 11)} ${pad(f0(s.value), 4)} trust ${percent(s.trust)}  ${s.from}\n") }
-    if v.good.len() > 0 { o.push("\nWHAT WORKS\n"); for g in v.good { o.push("  ${g}\n") } }
-    o.push("\nWHAT TO FIX (3 first, 1 is a detail)\n")
-    if v.faults.len() == 0 { o.push("  nothing found\n") }
-    for f in v.faults {
-        let whole = f.from <= 0.0 && f.to >= d.seconds - 0.05
-        o.push("  [${f.weight.to_u64()}] ${if whole { "throughout" } else if f.to - f.from < 0.05 { "at ${clock(f.from)}" } else { "${clock(f.from)} to ${clock(f.to)}" }}: ${f.what}.\n      Heard: ${f.why}.\n      Try: ${f.fix}.\n")
+    if silent(d) {
+        return "There is nothing to hear: it never rises above the threshold of hearing by more than a little.\n"
     }
-    o.push("\nWHAT IT CANNOT JUDGE\n  ${CANNOT}\n")
-    if d.seconds < 12.0 { o.push("  This is only ${f0(d.seconds)} s long: form, cohesion and key are guesses.\n") }
+    let o = "SCORES (0 to 100; trust is how far to believe the number)\n  overall     ${ones(v.overall)}\n"
+    for s in v.scores {
+        o.push("  ${pad(s.name, 11)} ${pad(ones(s.value), 4)} trust ${percent(s.trust)}  ${s.from}\n")
+    }
+    if v.good.len() > 0 { o.push("\nWHAT WORKS\n") }
+    for g in v.good { o.push("  $g\n") }
+    o.push("\nWHAT TO FIX (3 first, 1 is a detail)\n")
+    if v.faults.is_empty() { o.push("  nothing found\n") }
+    for f in v.faults {
+        let place = if f.from <= 0.0 && f.to >= d.seconds - 0.05 {
+            "throughout"
+        } else if f.to - f.from < 0.05 {
+            "at ${clock(f.from)}"
+        } else {
+            "${clock(f.from)} to ${clock(f.to)}"
+        }
+        o.push(
+            "  [${f.weight.to_u64()}] $place: ${f.what}.\n      Heard: ${f.why}.\n      Try: ${f.fix}.\n"
+        )
+    }
+    o.push("\nWHAT IT CANNOT JUDGE\n  ${CANNOT[0]} ${CANNOT[1]}\n")
+    if d.seconds < 12.0 {
+        o.push("  This is only ${ones(d.seconds)} s long: form, cohesion and key are guesses.\n")
+    }
     o
 }
-fn pad(s: str, n: u64) -> str { let o = s.clone(); while o.len() < n { o.push(" ") }; o }

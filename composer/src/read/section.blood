@@ -1,0 +1,169 @@
+/// The lines from `section` on, as they were written: nothing is placed in time yet.
+namespace composer
+
+/// Reads `section opening bars 8 at 6.0 phrases 4+4 "a few words"`.
+priv fn read_section(mut s: Song, w: Vec<Word>, line: i64) -> Rough {
+    let c = Section {
+        name: if w.len() > 1 { w[1].text.clone() } else { "" }, line, at: 0, bars: 0, metre: s.metre,
+        key: s.key, tempo: 0.0, lead: [], second: -1.0, peak: -1, phrases: [], pulse: [], allow: [],
+        like: "", about: ""
+    }
+    if c.name == "" { s.wrong(line, 1, "", "this section has no name", "write: section opening bars 8") }
+    let i: u64 = 2
+    let has_bars = false
+    while i < w.len() {
+        let (t, col) = (w[i].text.clone(), w[i].col)
+        let a = if i + 1 < w.len() { w[i + 1].text.clone() } else { "" }
+        // a word with something to say takes the next one with it
+        let took: u64 = match t { "bars" | "at" | "like" | "phrases" => 2, _ => 1 }
+        match t {
+            "bars" => {
+                has_bars = true
+                c.bars = whole(a) ?? 0
+                if c.bars < 1 { s.wrong(line, col, "", "`bars` needs a number", "write: bars 8") }
+            }
+            "at" => {
+                c.second = number(a) ?? -1.0
+                if c.second < 0.0 { s.wrong(line, col, "", "`at` needs a second", "write: at 6.0") }
+            }
+            "like" => { c.like = a }
+            "phrases" => { for x in a.split("+") { c.phrases.push(whole(x) ?? 4) } }
+            _ if i == w.len() - 1 => { c.about = t }
+            _ => s.wrong(
+                line, col, "", "I do not understand `$t` here",
+                "a section can say: bars 8, at 6.0, like opening, phrases 4+4, and a few words in quotes"
+            )
+        }
+        i += took
+    }
+    Rough { sec: c, has_bars }
+}
+
+/// Reads one line inside a section.
+priv fn read_inside(mut s: Song, mut r: Rough, row: str, w: Vec<Word>, line: i64) {
+    let head = w[0].text.clone()
+    let a = if w.len() > 1 { w[1].text.clone() } else { "" }
+    let (col, place) = (w[0].col, r.sec.name.clone())
+    if head.starts_with("|") {
+        carry_on(mut r, row[(col - 1).to_u64()..row.len()].clone(), line, col)
+        return
+    }
+    match head {
+        "chords" | "chords:" => {
+            let from = (col - 1).to_u64() + head.len()
+            let text = row[from..row.len()].clone()
+            r.chords.push(Raw { name: "chords", bar: 0, text, line, col: from.to_i64() + 1 })
+        }
+        "key" => {
+            if read_key(a, if w.len() > 2 { w[2].text.clone() } else { "" }) is .Some(k) {
+                r.sec.key = k
+                r.own_key = true
+            } else {
+                s.wrong(line, col, place, "I cannot read this key", "write: key F major")
+            }
+        }
+        "metre" | "meter" => {
+            if read_metre(a) is .Some(m) {
+                r.sec.metre = m
+                r.own_metre = true
+            } else {
+                s.wrong(line, col, place, "I cannot read this metre", "write: metre 6/8")
+            }
+        }
+        "tempo" if !a.contains(":") => {
+            if read_tempo(w[w.len() - 1].text) is .Some(t) {
+                r.sec.tempo = t
+                r.own_tempo = true
+            } else {
+                s.wrong(line, col, place, "that is not a tempo", "write beats a minute: tempo 72")
+            }
+        }
+        "pulse" => {
+            r.sec.pulse = [whole(x) ?? 0 for x in a.split("+")]
+            let sum: i64 = 0
+            for g in r.sec.pulse { sum += g }
+            let bar = r.sec.metre.bar()
+            if sum * QUARTER / 4 != bar {
+                s.wrong(
+                    line, col, place,
+                    "this pulse adds up to $sum sixteenths and the bar holds ${bar * 4 / QUARTER}",
+                    "write the groups in sixteenths, like pulse 3+3+3+3+4 in 4/4, after any metre line"
+                )
+                r.sec.pulse = []
+            }
+        }
+        "allow" => {
+            if w.len() < 3 {
+                s.wrong(
+                    line, col, place, NEEDS_REASON,
+                    "write: allow unresolved \"the lean is torn away until the last bar\""
+                )
+            } else {
+                r.sec.allow.push((a, w[2].text.clone()))
+            }
+        }
+        "others" => { r.others_rest = true }
+        "tempo" | "rit" | "accel" | "fermata" | "lift" | "land" | "peak" | "lead" => {
+            r.marks.push(Mark { words: w.clone(), line })
+        }
+        _ => read_line_of_part(mut s, mut r, row, w, line)
+    }
+}
+
+/// A line that starts with a bar line carries on the part above it, or the chords if no part has begun.
+priv fn carry_on(mut r: Rough, text: str, line: i64, col: i64) {
+    let raw = Raw { name: "", bar: 0, text: text.clone(), line, col }
+    let k = r.raws.len()
+    if k == 0 {
+        r.chords.push(raw)
+        return
+    }
+    raw.name = r.raws[k - 1].name.clone()
+    raw.bar = -1
+    r.raws.push(raw)
+}
+
+/// Reads `NAME: music`, or `NAME@5: music from bar 5`.
+priv fn read_line_of_part(mut s: Song, mut r: Rough, row: str, w: Vec<Word>, line: i64) {
+    let (head, col, place) = (w[0].text.clone(), w[0].col, r.sec.name.clone())
+    let from = if head.contains(":") || (w.len() > 1 && w[1].text.starts_with(":")) {
+        after(row, ':') ?? 0
+    } else {
+        0
+    }
+    if from == 0 {
+        let words = "chords, lead, key, tempo, metre, pulse, rit, accel, fermata, lift, land, peak, allow, others rest"
+        s.wrong(
+            line, col, place, "I do not know what `$head` is",
+            "in a section write $words, or a part with a colon: tune: | 5q 4 3 |"
+        )
+        return
+    }
+    let name = if head.contains(":") { head.split(":")[0].clone() } else { head.clone() }
+    let bar: i64 = 0
+    if name.contains("@") {
+        let b = name.split("@")
+        bar = whole(b[1]) ?? 0
+        name = b[0].clone()
+        if bar < 1 {
+            s.wrong(line, col, place, "`$head` does not say which bar", "write: $name@5: to start at bar 5")
+        }
+    }
+    if s.part_named(name).is_none() {
+        let all = std.text.join([p.name.clone() for p in s.parts], ", ")
+        s.wrong(line, col, place, "there is no part called `$name`", "the parts are: $all")
+        return
+    }
+    r.raws.push(Raw { name, bar, text: row[from..row.len()].clone(), line, col: from.to_i64() + 1 })
+}
+
+/// Reads `3:2.5` as bar three, beat two and a half.
+priv fn read_place(w: str, c: Section) -> Option<i64> {
+    let b = w.split(":")
+    if b.len() > 2 { return .None }
+    let .Some(bar) = whole(b[0]) else { return .None }
+    let beat = if b.len() == 2 { number(b[1]) ?? -1.0 } else { 1.0 }
+    if beat < 1.0 { return .None }
+    let inside = std.f64.round((beat - 1.0) * c.metre.beat().to_f64()).to_i64()
+    .Some(c.at + (bar - 1) * c.metre.bar() + inside)
+}

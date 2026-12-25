@@ -1,0 +1,89 @@
+/// When things start.
+namespace ear
+
+/// How strongly the ear feels things starting, glance by glance, reaching `lag` glances back. Only the places from
+/// `low` up to `high` are asked.
+priv fn rises(sones: [f32], glances: u64, lag: u64, low: u64, high: u64) -> Vec<f32> {
+    let out: Vec<f32> = Vec.with_capacity(glances)
+    for g in 0..glances {
+        if g < lag {
+            out.push(0.0)
+            continue
+        }
+        let (now, then) = (g * PLACES, (g - lag) * PLACES)
+        let s: f32 = 0.0
+        for k in low..high {
+            let was = sones[then + k]
+            if k > 0 { was = std.num.max(was, sones[then + k - 1]) }
+            if k + 1 < PLACES { was = std.num.max(was, sones[then + k + 1]) }
+            if sones[now + k] > was { s += sones[now + k] - was }
+        }
+        out.push(s)
+    }
+    out
+}
+
+/// How far between its neighbours a peak lies, from -0.5 to 0.5, by the parabola through all three.
+priv fn crest(before: f32, top: f32, after: f32) -> f32 {
+    let bend = before + after - 2.0 * top
+    if bend < 0.0 { std.num.clamp(0.5 * (before - after) / bend, -0.5, 0.5) } else { 0.0 }
+}
+
+/// Finds what starts. `flux` is the quick curve of rises and `slow` the slow one.
+priv fn find_onsets(h: Nerve, flux: [f32], slow: [f32]) -> Vec<Onset> {
+    let n = h.glances
+    let out: Vec<Onset> = []
+    // sharp starts show in the quick curve, bowed and blown ones only in the slow one
+    let both = [flux[g] + 0.5 * slow[g] for g in 0..n]
+    let level = smooth(both.view_of(), 60)
+    let last: Option<u64> = .None
+    for g in 2..(n - std.num.min(n, 3)) {
+        let v = both[g]
+        if v < peak(both.view_of(), if g > 9 { g - 9 } else { 0 }, g + 10) { continue }
+        let floor = h.loud[if g > 8 { g - 8 } else { 0 }]
+        if v < level[g] * 1.45 + 0.15 || v < 0.035 * floor { continue }
+        if last is .Some(l) { if g < l + 9 { continue } }
+        last = .Some(g)
+        out.push(onset_at(h, g, v, crest(both[g - 1], v, both[g + 1])))
+    }
+    out
+}
+
+/// What starts at glance `g`. `v` is how strongly, and `off` how far between glances.
+priv fn onset_at(h: Nerve, g: u64, v: f32, off: f32) -> Onset {
+    let n = h.glances
+    let before = trough(h.loud.view_of(), if g > 12 { g - 12 } else { 0 }, g + 1)
+    let after = peak(h.loud.view_of(), g, std.num.min(g + 24, n))
+    let (tenth, ninth) = (before + 0.1 * (after - before), before + 0.9 * (after - before))
+    let i = if g > 12 { g - 12 } else { 0 }
+    while i < n && h.loud[i] < tenth { i += 1 }
+    let j = i
+    while j < n && h.loud[j] < ninth { j += 1 }
+    // where in the ear: the middle of what was added
+    let (w, s): (f32, f32) = (0.0, 0.0)
+    let was = if g > 5 { g - 5 } else { 0 }
+    for k in 0..PLACES {
+        let r = h.sones[std.num.min(g + 2, n - 1) * PLACES + k] - h.sones[was * PLACES + k]
+        if r > 0.0 {
+            w += r
+            s += r * (0.75 + 0.5 * k.to_f32())
+        }
+    }
+    Onset {
+        at: (g.to_f32() + off) * 0.005
+        jump: after - before
+        salience: std.num.max(after - before, v) / (before + 1.0)
+        rise: (j - i).to_f32() * 5.0
+        height: if w > 0.0 { hz_of_cam(s / w) } else { 0.0 }
+    }
+}
+
+/// How often things start, by step, a second.
+priv fn busyness(onsets: Vec<Onset>, steps: u64) -> Vec<f32> {
+    let counts: Vec<f32> = Vec.filled(steps, 0.0)
+    for o in onsets {
+        let k = (o.at * PACE).to_u64()
+        if k < steps { counts[k] += 1.0 }
+    }
+    [v * PACE for v in smooth(counts.view_of(), 10)]
+}

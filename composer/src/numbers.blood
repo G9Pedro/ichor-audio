@@ -1,0 +1,45 @@
+/// Arithmetic that music needs: remainders that are never negative, and numbers as a person would write them.
+namespace composer
+
+/// The remainder that is never negative.
+priv fn wrap(a: i64, n: i64) -> i64 { ((a % n) + n) % n }
+
+/// Division that rounds down, so octaves below zero still come out right.
+priv fn floor_div(a: i64, n: i64) -> i64 { (a - wrap(a, n)) / n }
+
+/// A number without its sign.
+priv fn size(a: i64) -> i64 { if a < 0 { -a } else { a } }
+
+/// The smaller of two.
+priv fn least(a: i64, b: i64) -> i64 { if a < b { a } else { b } }
+
+/// The larger of two.
+priv fn most(a: i64, b: i64) -> i64 { if a > b { a } else { b } }
+
+/// A number held between two others.
+priv fn within(x: f64, lo: f64, hi: f64) -> f64 { if x < lo { lo } else if x > hi { hi } else { x } }
+
+/// How far two numbers are from each other.
+priv fn apart(a: f64, b: f64) -> f64 { if a > b { a - b } else { b - a } }
+
+/// A number with a fixed count of decimals.
+priv fn fixed(x: f64, places: u64) -> str {
+    let k: i64 = 1
+    for _ in 0..places { k = k * 10 }
+    let n = std.f64.round(x * k.to_f64()).to_i64()
+    let whole = size(n) / k
+    let sign = if n < 0 { "-" } else { "" }
+    if places == 0 { return "$sign$whole" }
+    let tail = "${size(n) % k}"
+    while tail.len() < places { tail = "0$tail" }
+    "$sign$whole.$tail"
+}
+
+/// A number with up to two decimals and no idle zeros.
+priv fn plain(x: f64) -> str {
+    let b = fixed(x, 2)
+    let n = b.len()
+    while n > 0 && b.byte(n - 1) == '0' { n -= 1 }
+    if n > 0 && b.byte(n - 1) == '.' { n -= 1 }
+    b[0..n].clone()
+}

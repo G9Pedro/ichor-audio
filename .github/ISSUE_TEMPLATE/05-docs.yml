@@ -1,0 +1,49 @@
+name: Documentation
+description: Something in the docs is wrong, missing or hard to follow.
+title: "[docs] "
+labels: ["documentation", "needs-triage"]
+body:
+  - type: input
+    id: location
+    attributes:
+      label: File or page
+      placeholder: composer/README.md
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Commit (if it matters)
+      placeholder: 2ffbe86
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is wrong or missing?
+      description: Quote the line, or say what you were looking for.
+    validations:
+      required: true
+
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: Suggested fix (optional)
+
+  - type: dropdown
+    id: working-on-pr
+    attributes:
+      label: Are you planning to open a PR?
+      options:
+        - "No"
+        - "Yes"
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched open and closed issues for the same thing.
+          required: true

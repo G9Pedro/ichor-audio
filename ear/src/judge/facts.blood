@@ -1,0 +1,162 @@
+/// The measurements the verdicts stand on.
+namespace ear
+
+/// The measurements the verdicts stand on.
+pub struct Facts {
+    /// Pulse: how clear on average, and the share of the time spent at one tempo (or a simple multiple of it).
+    pub clear: f32, pub one_tempo: f32
+    /// The two together: how surely a foot that starts tapping could go on to the end.
+    pub carried: f32
+    /// Neighbouring parts and the whole: how far the tone moves, in decibels a band; how often keys jump; the biggest
+    /// step in loudness at a seam, in phon; and the share of the music that comes back somewhere else.
+    pub tone_gap: f32, pub key_jumps: f32, pub seam: f32, pub comes_back: f32
+    /// Loudness: the range between the quiet tenth and the loud tenth in phon, where the top is (0 to 1), the share of
+    /// time that breathes, and the longest stretch in seconds that does not.
+    pub range: f32, pub top_at: f32, pub breath: f32, pub breathless: f32
+    /// Starts that copy an earlier one, and starts that sit on a machine's grid, as shares.
+    pub copies: f32, pub gridded: f32
+    /// Share of time: heard before almost exactly; nothing leads; more than can be followed.
+    pub looped: f32, pub adrift: f32, pub crowded: f32
+    /// Average surprise, and how often dissonance is let go within two seconds, -1 when there is none to speak of.
+    pub surprise: f32, pub settles: f32
+    /// Loudness shares: below 150 Hz, 150 to 400, 2.5 to 5 kHz; sharpness; roughness; balance; width.
+    pub low: f32, pub thick: f32, pub hard: f32, pub sharp: f32, pub rough: f32, pub lean: f32
+    pub wide: f32
+    /// Seconds of sub bass a listener would feel, clipped samples a second, and moments that ring like a bell.
+    pub subs: f32, pub clipped: f32, pub bells: u64
+}
+
+/// Takes the measurements. `deep` says step by step where there is a sub; `bells` counts what rings like one.
+priv fn facts_of(s: Sound, d: Heard, seams: Vec<Seam>, deep: Vec<bool>, bells: u64) -> Facts {
+    let (h, p, m): (view Nerve, view Pulse, view Mind) = (d.nerve, d.pulse, d.mind)
+    let (kept, some) = kept_pulse(p)
+    let (gap, jumps, step) = seams_together(seams)
+    let long = long_view(h)
+    let live = live_shares(d, deep)
+    Facts {
+        clear: mean(p.clear.view_of()), one_tempo: if some > 0.0 { kept / some } else { 0.0 },
+        carried: kept / h.steps.to_f32(), tone_gap: gap, key_jumps: jumps, seam: step,
+        comes_back: returns(d), range: long.range, top_at: long.top_at, breath: long.breath,
+        breathless: long.breathless, copies: copied_share(stamps(d)), gridded: p.tight, looped: live.looped,
+        adrift: live.adrift, crowded: live.crowded, surprise: mean(m.surprise.view_of()),
+        settles: eased_share(d), low: live.low, thick: live.thick, hard: live.hard,
+        sharp: mean(h.sharp.view_of()), rough: mean(h.rough.view_of()), lean: mean(h.lean.view_of()),
+        wide: mean(h.wide.view_of()), subs: live.subs, clipped: flat_tops(s) / d.seconds, bells
+    }
+}
+
+/// How much pulse there is at the main tempo, and how much in all.
+priv fn kept_pulse(p: Pulse) -> (f32, f32) {
+    let (kept, some): (f32, f32) = (0.0, 0.0)
+    for i in 0..p.clear.len() {
+        some += p.clear[i]
+        if p.goes_on(p.main, i, i + 1) { kept += p.clear[i] }
+    }
+    (kept, some)
+}
+
+/// The average change of tone at a seam, how many keys jump, and the biggest step in loudness.
+priv fn seams_together(seams: Vec<Seam>) -> (f32, f32, f32) {
+    let (gap, jumps, step): (f32, f32, f32) = (0.0, 0.0, 0.0)
+    for s in seams {
+        gap += s.gap
+        if s.key_jumps { jumps += 1.0 }
+        if std.f32.abs(s.step) > std.f32.abs(step) { step = s.step }
+    }
+    (gap / std.num.max(seams.len().to_f32(), 1.0), jumps, step)
+}
+
+/// Loudness over the whole piece; the fields mean what they do in [[Facts]].
+@derive(Copy)
+priv struct LongView { priv range: f32, priv top_at: f32, priv breath: f32, priv breathless: f32 }
+
+priv fn long_view(h: Nerve) -> LongView {
+    let n = h.steps
+    let usual = rank(h.sone.view_of(), 0.5)
+    // the first and last moments do not count: every piece starts and ends in silence
+    let from = std.num.min(10, n - 1)
+    let to = std.num.max(n - std.num.min(n, 20), from + 1)
+    let mild = smooth(h.sone.view_of(), 10)
+    let range = phon_step(rank(mild[from..to], 0.1), rank(mild[from..to], 0.9))
+    let top = highest(smooth(h.sone.view_of(), 30))
+    let (breath, run, longest): (f32, f32, f32) = (0.0, 0.0, 0.0)
+    for i in from..to {
+        if h.sone[i] < 0.42 * usual {
+            breath += 1.0
+            run = 0.0
+        } else {
+            run += 1.0 / PACE
+            longest = std.num.max(longest, run)
+        }
+    }
+    LongView {
+        range
+        top_at: top.to_f32() / n.to_f32()
+        breath: breath / (to - from).to_f32()
+        breathless: longest
+    }
+}
+
+/// Shares of the time, or of the loudness, in which something sounds; the fields mean what they do in [[Facts]].
+@derive(Copy)
+priv struct LiveShares {
+    priv looped: f32 = 0.0
+    priv adrift: f32 = 0.0
+    priv crowded: f32 = 0.0
+    priv low: f32 = 0.0
+    priv thick: f32 = 0.0
+    priv hard: f32 = 0.0
+    priv subs: f32 = 0.0
+}
+
+priv fn live_shares(d: Heard, deep: Vec<bool>) -> LiveShares {
+    let (h, m): (view Nerve, view Mind) = (d.nerve, d.mind)
+    let s = LiveShares {}
+    let (live, weight): (f32, f32) = (0.0, 0.0)
+    for i in 0..h.steps {
+        if h.sone[i] < 1.0 { continue }
+        live += 1.0
+        if m.known[i] > 0.6 { s.looped += 1.0 }
+        if m.front[i] < 0.33 { s.adrift += 1.0 }
+        if m.crowd[i] > 0.45 { s.crowded += 1.0 }
+        weight += h.sone[i]
+        s.low += h.sone[i] * (m.share[i][0] + m.share[i][1])
+        s.thick += h.sone[i] * m.share[i][2]
+        s.hard += h.sone[i] * m.share[i][5]
+        if deep[i] { s.subs += 1.0 / PACE }
+    }
+    live = std.num.max(live, 1.0)
+    weight = std.num.max(weight, 0.001)
+    LiveShares {
+        looped: s.looped / live
+        adrift: s.adrift / live
+        crowded: s.crowded / live
+        low: s.low / weight
+        thick: s.thick / weight
+        hard: s.hard / weight
+        subs: s.subs
+    }
+}
+
+/// Does dissonance get anywhere? The share of the clashes that ease soon, or -1 when there are hardly any.
+priv fn eased_share(d: Heard) -> f32 {
+    let bite = smooth(d.mind.bite.view_of(), 6)
+    let (leans, eased): (f32, f32) = (0.0, 0.0)
+    for i in 12..(bite.len() - std.num.min(bite.len(), 45)) {
+        let local = peak(bite.view_of(), i - 12, i + 13)
+        if bite[i] < 0.38 || bite[i] < local || d.nerve.sone[i] < 1.0 { continue }
+        leans += 1.0
+        if trough(bite.view_of(), i, i + 44) < 0.62 * bite[i] { eased += 1.0 }
+    }
+    if leans > 1.0 { eased / leans } else { -1.0 }
+}
+
+/// How many samples sit flat against the ceiling, both ears together.
+priv fn flat_tops(s: Sound) -> f32 {
+    let clipped: f32 = 0.0
+    for i in 1..s.left.len() {
+        if std.f32.abs(s.left[i]) >= 0.9995 && std.f32.abs(s.left[i - 1]) >= 0.9995 { clipped += 1.0 }
+        if std.f32.abs(s.right[i]) >= 0.9995 && std.f32.abs(s.right[i - 1]) >= 0.9995 { clipped += 1.0 }
+    }
+    clipped
+}

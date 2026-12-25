@@ -1,0 +1,77 @@
+/// The lanes about the sound itself: what the ear gets, loudness, colour, and how much there is at once.
+namespace ear
+
+/// The blue ramp from paper to nearly white.
+priv fn heat(q: f32) -> [f32; 3] {
+    let stops: [u32; 6] = [0x191919, 0x0e3d7e, 0x1b64be, 0x338ced, 0x84b9f3, 0xeaf4ff]
+    let at = std.num.clamp(q, 0.0, 0.9999) * 5.0
+    let i = at.to_u64()
+    let (a, b) = (ink(stops[i]), ink(stops[i + 1]))
+    let t = at - i.to_f32()
+    [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)]
+}
+
+/// The sound as the ear gets it, low places at the foot.
+priv fn draw_sound(mut s: Sheet, h: Nerve) {
+    let at = lane(mut s, "SOUND", "brighter is", "louder to an ear", 340.0)
+    let sample = [h.sones[i] for i in 0..h.sones.len() if i % 97 == 7]
+    let full = std.num.max(rank(sample.view_of(), 0.995), 0.05)
+    // glances here, not steps, so that starts stay sharp
+    let per = (s.to - s.from) * 200.0 / (edge(s) - LEFT)
+    for x in LEFT.to_u64()..edge(s).to_u64() {
+        let a = std.num.min((s.from * 200.0 + (x.to_f32() - LEFT) * per).to_u64(), h.glances - 1)
+        let b = std.num.clamp((s.from * 200.0 + (x.to_f32() - LEFT + 1.0) * per).to_u64(), a + 1, h.glances)
+        let col: Vec<f32> = Vec.filled(PLACES, 0.0)
+        for j in a..b { for k in 0..PLACES { col[k] += h.sones[j * PLACES + k] / (b - a).to_f32() } }
+        for y in 0..340u64 {
+            let k = (339 - y).to_f32() / 339.0 * 74.99
+            let i = k.to_u64()
+            let e = mix(col[i], col[i + 1], k - i.to_f32())
+            s.c.dot(x, at.top.to_u64() + y, heat(std.f32.sqrt(e / full) * 0.95), 1.0)
+        }
+    }
+    for (f, l) in [
+        (50.0f32, "50 Hz"), (200.0, "200"), (400.0, "400"), (1000.0, "1 k"), (2500.0, "2.5 k"),
+        (5000.0, "5 k"), (10000.0, "10 k")
+    ] {
+        let y = at.top + 340.0 - place_of(f) / 75.0 * 339.0
+        s.c.fill(edge(s), y - 0.5, edge(s) + 6.0, y + 1.0, ink(GREY), 1.0)
+        s.c.text(l, edge(s) + 10.0, y + 6.0, 14.0, ink(GREY))
+    }
+}
+
+/// Loudness in sones. The ceiling only goes up for a piece that needs it, so that most pictures compare.
+priv fn draw_loudness(mut s: Sheet, h: Nerve) {
+    let at = lane(mut s, "LOUDNESS", "sones; twice the", "number, twice as loud", 130.0)
+    let ceiling = if peak(h.sone.view_of(), 0, h.steps) > 48.0 { 72.0 } else { 48.0 }
+    curve(mut s, h.sone.view_of(), at, 0.0, ceiling, BLUE)
+    for l in [12.0f32, 24.0, 48.0] { if l < ceiling { level(mut s, at, l / ceiling, ones(l)) } }
+}
+
+/// Brightness and roughness.
+priv fn draw_colour(mut s: Sheet, h: Nerve) {
+    let sharp = lane(mut s, "BRIGHTNESS", "sharpness, acum", "", 78.0)
+    curve(mut s, h.sharp.view_of(), sharp, 0.0, 3.0, BLUE)
+    level(mut s, sharp, 1.0 / 3.0, "1")
+    level(mut s, sharp, 2.0 / 3.0, "2")
+    let rough = lane(mut s, "ROUGHNESS", "asper; over 1", "is gritty", 78.0)
+    curve(mut s, h.rough.view_of(), rough, 0.0, 3.0, BLUE)
+    level(mut s, rough, 1.0 / 3.0, "1")
+    level(mut s, rough, 2.0 / 3.0, "2")
+}
+
+/// How many strands move at once, with a line at the three one can still follow; then surprise and tension.
+priv fn draw_mind(mut s: Sheet, m: Mind) {
+    let many = lane(mut s, "AT ONCE", "strands that move", "alone; over 3 is lost", 100.0)
+    curve(mut s, m.strands.view_of(), many, 0.0, 7.0, BLUE)
+    level(mut s, many, 3.0 / 7.0, "3")
+    level(mut s, many, 5.0 / 7.0, "5")
+    let y = many.top + 100.0 - 3.0 / 7.0 * 94.0
+    s.c.fill(LEFT, y - 1.0, edge(s), y + 1.0, ink(AMBER), 0.8)
+    let odd = lane(mut s, "SURPRISE", "0 expected, 1 as", "unlike as can be", 78.0)
+    curve(mut s, m.surprise.view_of(), odd, 0.0, 1.3, BLUE)
+    level(mut s, odd, 1.0 / 1.3, "1")
+    let tension = lane(mut s, "TENSION", "0 at rest", "1 as tight as it gets", 110.0)
+    curve(mut s, m.tension.view_of(), tension, 0.0, 1.0, BLUE)
+    level(mut s, tension, 0.5, "0.5")
+}

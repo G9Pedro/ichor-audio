@@ -1,0 +1,302 @@
+/// One word at a time: where a tone sounds, and what each word does to the line it stands in.
+namespace composer
+
+/// Something about one word that cannot be played where it stands.
+priv fn refuse(mut b: Builder, a: Atom, at: i64, says: str, fix: str) {
+    b.song.wrong(a.line, a.col, b.song.place(at), says, fix)
+}
+
+/// The scale note nearest to what the chord wants, for a run: raised where the chord raises it.
+priv fn run_note(key: Key, chord: Chord, step: i64) -> Pitch {
+    let p = Pitch { step, alter: 0 }
+    let m = key.midi(p)
+    if chord.empty || chord.holds(m) { return p }
+    for d in [1i64, -1] {
+        if chord.holds(m + d) && !key.holds(m + d) && key.spell_in(chord, m + d).step == step {
+            return Pitch { step, alter: d }
+        }
+    }
+    p
+}
+
+/// What a tone needs to know to become a pitch: where it stands, in which key, over which chord.
+priv struct Ground {
+    priv at: i64
+    priv key: Key
+    priv chord: Chord
+    /// The part's own tonic, in steps.
+    priv base: i64
+    /// The notes of `&1 &2 &3` here.
+    priv voices: Vec<i64>
+}
+
+/// Whether a tone belongs to the chord by the way it is written.
+priv fn by_chord(t: Tone) -> bool { match t { .OfChord { .. } | .Voice { .. } => true, _ => false } }
+
+/// The pitch of a written tone, where it stands.
+priv fn pitch_of(mut b: Builder, g: Ground, a: Atom, t: Tone) -> Option<Pitch> {
+    match t {
+        .Degree { step, alter } => .Some(Pitch { step: g.base + step, alter })
+        .Fixed { step, alter } => .Some(Pitch { step, alter })
+        .Voice { which, octave } => {
+            if which < 1 || which > g.voices.len().to_i64() {
+                refuse(
+                    mut b, a, g.at, "there is no voice &$which here",
+                    "voices count from &1, the lowest, up to &6"
+                )
+                return .None
+            }
+            .Some(g.key.spell_in(g.chord, g.voices[(which - 1).to_u64()] + 12 * octave))
+        }
+        .OfChord { which, octave, up } => chord_tone(mut b, g, a, which, octave, up)
+    }
+}
+
+/// A tone of the chord: the root and the bass sit from a fourth under the part's tonic, and the rest stand on the root.
+priv fn chord_tone(mut b: Builder, g: Ground, a: Atom, which: i64, octave: i64, up: i64) -> Option<Pitch> {
+    let c = g.chord.clone()
+    if c.empty {
+        refuse(
+            mut b, a, g.at, "a chord tone is written where no chord is named",
+            "name the chord there, or write the note as a degree"
+        )
+        return .None
+    }
+    let low = g.key.midi(Pitch { step: g.base, alter: 0 }) - 5
+    if which == 0 { return .Some(g.key.spell_in(c, low + wrap(c.bass - low, 12) + 12 * octave)) }
+    let root = low + wrap(c.root - low, 12)
+    let .Some(off) = c.tone(which) else {
+        // a pattern written for sevenths still works on a plain triad: it takes the octave
+        if which == 7 { return .Some(g.key.spell_in(c, root + 12 + 12 * octave)) }
+        refuse(
+            mut b, a, g.at, "the chord ${c.name} has no $which",
+            if which == 3 {
+                "name the chord with its third, or use @1 and @5"
+            } else {
+                "name it in the chord, like ${c.name}9 or ${c.name}6, or choose @1 @3 @5"
+            }
+        )
+        return .None
+    }
+    if up == 0 {
+        let lift = if which == 9 { 12 } else { 0 }
+        return .Some(g.key.spell_in(c, root + off + lift + 12 * octave))
+    }
+    // moved up through the chord, from one of its tones to another
+    let steps = [c.tones[i] for i in 0..5u64 if c.tones[i] >= 0]
+    let k: i64 = 0
+    for i in 0..steps.len() { if steps[i] == off { k = i.to_i64() } }
+    let n = steps.len().to_i64()
+    .Some(g.key.spell_in(c, root + steps[wrap(k + up, n).to_u64()] + 12 * (octave + floor_div(k + up, n))))
+}
+
+/// Lays one atom down where the line stands.
+priv fn lay(mut b: Builder, mut l: Line, a: Atom) {
+    let p = l.part
+    match a.what {
+        .Loud => remember_swell(mut b, l, a, .Level)
+        .Grow => remember_swell(mut b, l, a, .Grow)
+        .Fade => remember_swell(mut b, l, a, .Fade)
+        .Manner => { b.memory[p].style = a.style }
+        .Warm => { b.memory[p].warmth = 1 }
+        .Cold => { b.memory[p].warmth = -1 }
+        .Breath => {
+            for i in b.memory[p].last { b.song.notes[i].breath = true }
+            b.memory[p].joined = false
+        }
+        .Hand => {
+            if b.song.part_named(a.word).is_none() {
+                refuse(
+                    mut b, a, l.at,
+                    "there is no part called `${a.word}` to hand over to",
+                    "write =>NAME with a part you declared"
+                )
+            }
+            for i in b.memory[p].last { b.song.notes[i].hand = true }
+        }
+        .Rest => {
+            l.at += a.long
+            b.memory[p].joined = false
+        }
+        .Hold => hold_on(mut b, mut l, a)
+        .Note | .Hit => play_word(mut b, mut l, a)
+        _ => {}
+    }
+}
+
+/// Remembers a loudness mark. What it means is worked out when the whole part is known.
+priv fn remember_swell(mut b: Builder, l: Line, a: Atom, kind: SwellKind) {
+    b.memory[l.part].swells.push(Swell { at: l.at, kind, value: a.value, line: a.line, col: a.col })
+}
+
+/// Holds what is sounding for longer.
+priv fn hold_on(mut b: Builder, mut l: Line, a: Atom) {
+    let any = false
+    for i in b.memory[l.part].last {
+        if b.song.notes[i].end() != l.at { continue }
+        b.song.notes[i].long += a.long
+        if a.marks.lean { b.song.notes[i].leans = l.at }
+        any = true
+    }
+    if !any {
+        refuse(
+            mut b, a, l.at,
+            "`_` holds a note over, but nothing is sounding here",
+            "write a rest, or a note before it"
+        )
+    }
+    l.at += a.long
+    if a.closes { b.memory[l.part].slurring = false }
+}
+
+/// Plays a note, a chord, a run or a drum stroke. A word that cannot be played still takes its time.
+priv fn play_word(mut b: Builder, mut l: Line, a: Atom) {
+    let first = b.song.notes.len()
+    let m = b.memory[l.part].clone()
+    let e = Ev {
+        part: l.part, sec: l.sec, at: l.at, long: a.long, midi: 0, pitch: Pitch { step: 0, alter: 0 },
+        marks: a.marks, slur: m.slurring && m.joined && !a.opens,
+        style: if a.marks.shaken { .Shaken } else { m.style }, warmth: m.warmth, carried: l.carried,
+        cell: a.cell, turn: a.turn, statement: a.statement, line: a.line, col: a.col
+    }
+    let done = if a.what == .Hit { play_stroke(mut b, l, a, e) } else { play_notes(mut b, l, a, e) }
+    l.at += a.long
+    if !done { return }
+    b.memory[l.part].last = [i for i in first..b.song.notes.len() if b.song.notes[i].end() == l.at]
+    b.memory[l.part].joined = true
+    if a.opens { b.memory[l.part].slurring = true }
+    if a.closes { b.memory[l.part].slurring = false }
+}
+
+/// Plays a drum stroke. `e` is the note without its pitch.
+priv fn play_stroke(mut b: Builder, l: Line, a: Atom, e: Ev) -> bool {
+    let part = b.song.parts[l.part].clone()
+    let tool = b.song.tools[part.desks[0].tool].clone()
+    if tool.family != .Drums {
+        refuse(
+            mut b, a, l.at,
+            "x is a drum stroke, and `${part.name}` plays notes",
+            "write a degree or a note name"
+        )
+    }
+    let hit = e
+    hit.hit = match a.word { "X" => 2, "o" => 3, _ => 1 }
+    hit.midi = if tool.plain_drum() {
+        tool.low
+    } else {
+        b.song.sections[l.sec].key.midi(Pitch { step: 7 * part.octave, alter: 0 })
+    }
+    b.song.notes.push(hit)
+    true
+}
+
+/// Plays a note, a chord or a run, and says whether it could. `e` is the note without its pitch.
+priv fn play_notes(mut b: Builder, l: Line, a: Atom, e: Ev) -> bool {
+    let g = Ground {
+        at: l.at
+        key: b.song.sections[l.sec].key
+        chord: no_chord("-")
+        base: 7 * b.song.parts[l.part].octave
+        voices: []
+    }
+    if b.song.chord_at(l.at) is .Some(k) {
+        g.chord = b.song.chords[k].chord.clone()
+        if l.voicing.len() > 0 { g.voices = voice_of(l.voicing, b.song.chords, k, l.sec) }
+    }
+    let .Some(low) = pitch_of(mut b, g, a, a.tones[0]) else { return false }
+    if a.to is .Some(t) {
+        let .Some(high) = pitch_of(mut b, g, a, t) else { return false }
+        play_run(mut b, l, a, e, run_between(g, low, high, by_chord(a.tones[0])))
+        return true
+    }
+    let fit = a.word == "fit"
+    let got: Vec<Ev> = []
+    for t in a.tones {
+        let .Some(written) = pitch_of(mut b, g, a, t) else { continue }
+        let pitch = if fit { fitted(g.key, g.chord, written, b.song.weight(l.at) >= 1) } else { written }
+        if !by_chord(t) && !fit { check_outside(mut b, g, a, pitch) }
+        let one = e
+        one.pitch = pitch
+        one.midi = g.key.midi(pitch)
+        one.tone = by_chord(t)
+        if a.marks.lean { one.leans = l.at }
+        got.push(one)
+    }
+    got.sort_by({ (x: Ev, y: Ev) -> std.Ordering => x.midi.cmp(y.midi) })
+    for i in 0..got.len() {
+        let one = got[i]
+        one.voice = i.to_i64()
+        one.stack = got.len().to_i64()
+        b.song.notes.push(one)
+    }
+    true
+}
+
+/// The notes of a run: every scale note, or every chord note, up to but not including the last.
+priv fn run_between(g: Ground, low: Pitch, high: Pitch, chordal: bool) -> Vec<Pitch> {
+    let out: Vec<Pitch> = []
+    if chordal {
+        let (m, end) = (g.key.midi(low), g.key.midi(high))
+        while m != end {
+            if g.chord.holds(m) { out.push(g.key.spell_in(g.chord, m)) }
+            m += if end > m { 1 } else { -1 }
+        }
+        return out
+    }
+    let step = low.step
+    out.push(low)
+    while step != high.step {
+        step += if high.step > step { 1 } else { -1 }
+        if step != high.step { out.push(run_note(g.key, g.chord, step)) }
+    }
+    out
+}
+
+/// Lays the notes of a run evenly over the length that was written. Only the first can have an accent.
+priv fn play_run(mut b: Builder, l: Line, a: Atom, e: Ev, notes: Vec<Pitch>) {
+    let (key, k) = (b.song.sections[l.sec].key, notes.len().to_i64())
+    let m = b.memory[l.part].clone()
+    for i in 0..k {
+        let one = e
+        one.at = l.at + a.long * i / k
+        one.long = l.at + a.long * (i + 1) / k - one.at
+        one.pitch = notes[i.to_u64()]
+        one.midi = key.midi(one.pitch)
+        one.run = true
+        one.tone = by_chord(a.tones[0])
+        if i > 0 {
+            one.slur = (m.slurring && m.joined) || a.opens
+            one.marks.accent = false
+            one.marks.strong = false
+        }
+        b.song.notes.push(one)
+    }
+}
+
+/// A note moved to the nearest tone of the chord, or left alone if it is weak or already belongs.
+priv fn fitted(key: Key, chord: Chord, p: Pitch, strong: bool) -> Pitch {
+    let m = key.midi(p)
+    if !strong || chord.empty || chord.holds(m) { return p }
+    for d in 1..4i64 {
+        if chord.holds(m - d) { return key.spell_in(chord, m - d) }
+        if chord.holds(m + d) { return key.spell_in(chord, m + d) }
+    }
+    p
+}
+
+/// A note from outside the key must say so, unless the chord brings it.
+priv fn check_outside(mut b: Builder, g: Ground, a: Atom, p: Pitch) {
+    let m = g.key.midi(p)
+    if g.key.holds(m) || a.marks.outside || (!g.chord.empty && g.chord.holds(m)) { return }
+    // an accidental before a degree says so already
+    for t in a.tones {
+        if t is .Degree { alter, .. } { if alter != 0 { return } }
+    }
+    let name = g.key.name(p)
+    let plain_name = g.key.name(Pitch { step: p.step, alter: 0 })
+    refuse(
+        mut b, a, g.at,
+        "$name is not in ${g.key.words()} and the chord ${g.chord.name} does not bring it",
+        "if you mean it, mark it: $name${long_word(a.long)}!  otherwise use $plain_name"
+    )
+}

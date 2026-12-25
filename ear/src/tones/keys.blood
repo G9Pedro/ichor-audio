@@ -1,0 +1,130 @@
+/// Keys and chords: what a collection of notes adds up to.
+namespace ear
+
+/// Krumhansl and Kessler 1982: how well each note is felt to fit a major and a minor key.
+priv const FIT_MAJOR: [f32; 12] = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88]
+priv const FIT_MINOR: [f32; 12] = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17]
+
+/// The twelve notes by name, C first.
+priv const NAMES: [str; 12] = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
+
+/// A key: 0 to 11 is C major to B major, 12 to 23 the minors; how well it fits (up to 1), and by how much it beats
+/// the best key that shares fewer than six notes with it. `open` is true when major and minor fit about as well.
+@derive(Copy)
+pub struct Key { pub which: u64, pub fit: f32, pub lead: f32, pub open: bool = false }
+
+/// How well each of the 24 keys fits a collection of notes.
+priv fn key_fits(chroma: [f32]) -> Vec<f32> {
+    let out: Vec<f32> = []
+    for k in 0..24u64 {
+        let r: Vec<f32> = []
+        for i in 0..12u64 {
+            r.push(if k < 12 { FIT_MAJOR[(i + 12 - k) % 12] } else { FIT_MINOR[(i + 24 - k) % 12] })
+        }
+        out.push(alike(chroma, r.view_of()))
+    }
+    out
+}
+
+/// Whether two keys share all or all but one of their notes.
+priv fn close_keys(a: u64, b: u64) -> bool {
+    let (x, y) = (if a < 12 { a } else { (a + 3) % 12 }, if b < 12 { b } else { (b + 3) % 12 })
+    let d = (x + 12 - y) % 12
+    d == 0 || d == 5 || d == 7
+}
+
+/// The key a collection of notes suggests.
+pub fn Key.of(chroma: [f32]) -> Key {
+    let f = key_fits(chroma)
+    let k = highest(f)
+    let next: f32 = -1.0
+    for i in 0..24u64 { if !close_keys(i, k) { next = std.num.max(next, f[i]) } }
+    Key { which: k, fit: f[k], lead: f[k] - next, open: std.f32.abs(f[k % 12] - f[k % 12 + 12]) < 0.06 }
+}
+
+/// The key in words, like `D minor`.
+pub fn Key.name(k: Key) -> str {
+    "${NAMES[k.which % 12]} ${if k.open { "(major or minor open)" } else if k.which < 12 { "major" } else { "minor" }}"
+}
+
+/// Six numbers that put notes a fifth, a minor third and a major third apart close together.
+priv fn tonal(c: [f32]) -> Vec<f32> {
+    let o: Vec<f32> = Vec.filled(6, 0.0)
+    for i in 0..12u64 {
+        let k = i.to_f32()
+        o[0] += c[i] * std.f32.sin(k * 7.0 * PI / 6.0)
+        o[1] += c[i] * std.f32.cos(k * 7.0 * PI / 6.0)
+        o[2] += c[i] * std.f32.sin(k * 3.0 * PI / 2.0)
+        o[3] += c[i] * std.f32.cos(k * 3.0 * PI / 2.0)
+        o[4] += 0.5 * c[i] * std.f32.sin(k * 2.0 * PI / 3.0)
+        o[5] += 0.5 * c[i] * std.f32.cos(k * 2.0 * PI / 3.0)
+    }
+    o
+}
+
+/// How far apart two points of that space are.
+priv fn apart(a: [f32], b: [f32]) -> f32 {
+    let s: f32 = 0.0
+    for i in 0..std.num.min(a.len(), b.len()) { s += (a[i] - b[i]) * (a[i] - b[i]) }
+    std.f32.sqrt(s)
+}
+
+/// Chords that have names.
+priv const SHAPES: [str; 9] = ["", "m", "dim", "sus4", "5", "7", "m7", "maj7", "aug"]
+
+/// Their notes, as steps above the root; 255 where there are fewer than four.
+priv const STEPS_IN: [[u8; 4]; 9] = [
+    [0, 4, 7, 255], [0, 3, 7, 255], [0, 3, 6, 255], [0, 5, 7, 255], [0, 7, 255, 255], [0, 4, 7, 10],
+    [0, 3, 7, 10], [0, 4, 7, 11], [0, 4, 8, 255]
+]
+
+/// The chord a chroma is most like: root + 12 * shape, how alike (0 to 1), and the lead over the next root.
+priv fn chord_of(c: [f32], bass: [f32]) -> (u64, f32, f32) {
+    let (best, which, next): (f32, u64, f32) = (-1.0, 0, -1.0)
+    for r in 0..12u64 {
+        let here: f32 = -1.0
+        let shape: u64 = 0
+        for s in 0..9u64 {
+            let t: Vec<f32> = Vec.filled(12, 0.0)
+            for k in 0..4u64 {
+                let d = STEPS_IN[s][k].to_u64()
+                if d < 12 { t[(r + d) % 12] = 1.0 }
+            }
+            // plain chords are the ones people expect
+            let odd: f32 = match s { 0 | 1 => 0.0, 4 => 0.02, _ => 0.04 }
+            let v = cosine(c, t.view_of()) + 0.10 * bass[r] - odd
+            if v > here {
+                here = v
+                shape = s
+            }
+        }
+        if here > best {
+            next = best
+            best = here
+            which = r + 12 * shape
+        } else if here > next {
+            next = here
+        }
+    }
+    (which, std.num.min(best, 1.0), best - next)
+}
+
+/// The name of a chord as [[chord_of]] numbers them, like `Bbm7`.
+priv fn chord_name(k: u64) -> str { "${NAMES[k % 12]}${SHAPES[k / 12]}" }
+
+/// The chord over a stretch of steps, or nothing when no named chord fits.
+priv fn chord_over(t: Tones, a: u64, b: u64) -> Option<str> {
+    let (c, low): (Vec<f32>, Vec<f32>) = (Vec.filled(12, 0.0), Vec.filled(12, 0.0))
+    let p: f32 = 0.0
+    let n = std.num.max(b - a, 1).to_f32()
+    for i in a..std.num.min(b, t.chroma.len()) {
+        p += t.pitched[i] / n
+        for k in 0..12u64 {
+            c[k] += t.chroma[i][k] * t.pitched[i] / n
+            low[k] += t.bass[i][k] / n
+        }
+    }
+    if p < 0.25 { return .None }
+    let (which, how, _lead) = chord_of(c.view_of(), low.view_of())
+    if how < 0.80 { .None } else { .Some(chord_name(which)) }
+}

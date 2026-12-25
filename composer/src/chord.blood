@@ -1,0 +1,249 @@
+/// Chords: what a symbol means, which notes belong to it, and how they are spelled.
+namespace composer
+
+/// A chord: its root, its bass, and which notes stand on the root. Each tone is semitones above the root, or -1 for none.
+/// The tones are root, third (or what replaces it), fifth, sixth, seventh, ninth and eleventh.
+pub struct Chord {
+    pub name: str
+    pub root: i64
+    pub letter: i64
+    pub bass: i64
+    pub tones: [i64; 7]
+    pub sus: bool
+    pub empty: bool
+}
+
+/// What the seven tones are called when one is asked for by number.
+priv const TONE_NAMES: [i64; 7] = [1, 3, 5, 6, 7, 9, 4]
+
+/// Whether a MIDI number is one of the chord's notes.
+pub fn Chord.holds(c: Chord, midi: i64) -> bool {
+    if c.empty { return true }
+    if wrap(midi - c.bass, 12) == 0 { return true }
+    for t in c.tones { if t >= 0 && wrap(midi - c.root - t, 12) == 0 { return true } }
+    false
+}
+
+/// What a note is to the chord: `root`, `third`, `ninth`, `fourth` and so on.
+pub fn Chord.calls(c: Chord, midi: i64) -> str {
+    let words: [str; 12] = [
+        "root", "flat ninth", "ninth", "minor third", "third", "fourth", "sharp fourth", "fifth",
+        "flat sixth", "sixth", "seventh", "major seventh"
+    ]
+    if c.empty { return "note" }
+    words[wrap(midi - c.root, 12).to_u64()].clone()
+}
+
+/// Whether a note is the chord's root, third or fifth, or its bass. The fourth of a sus chord is not: it wants to move.
+pub fn Chord.plain_tone(c: Chord, midi: i64) -> bool {
+    if wrap(midi - c.bass, 12) == 0 { return true }
+    for i in 0..3u64 {
+        if c.tones[i] >= 0 && wrap(midi - c.root - c.tones[i], 12) == 0 { return !(i == 1 && c.sus) }
+    }
+    false
+}
+
+/// Which tone the chord has for a name like 3 or 7: semitones above the root, or nothing.
+pub fn Chord.tone(c: Chord, which: i64) -> Option<i64> {
+    for i in 0..7u64 {
+        if TONE_NAMES[i] == which { return if c.tones[i] >= 0 { .Some(c.tones[i]) } else { .None } }
+    }
+    .None
+}
+
+/// The pitch classes, bass first, without repeats.
+pub fn Chord.classes(c: Chord) -> Vec<i64> {
+    let out: Vec<i64> = [c.bass]
+    for t in c.tones { if t >= 0 && !out.contains(wrap(c.root + t, 12)) { out.push(wrap(c.root + t, 12)) } }
+    out
+}
+
+/// The place where no chord is named. Every note belongs there.
+priv fn no_chord(name: str) -> Chord {
+    Chord { name: name.clone(), root: 0, letter: 0, bass: 0, tones: [-1; 7], sus: false, empty: true }
+}
+
+/// Reads a chord symbol: `Dm`, `Bbmaj7`, `A7`, `Gm6/Bb`, `Csus4`, `Eb`, or a roman numeral `iv`, `V7`, `bII`, or `-` for no chord.
+priv fn read_chord(text: str, key: Key) -> Option<Chord> {
+    if text == "-" || text == "NC" { return .Some(no_chord(text)) }
+    let parts = text.split("/")
+    if parts.len() > 2 { return .None }
+    let head = parts[0].clone()
+    let .Some(r) = read_root(head, key) else { return .None }
+    let .Some((tones, sus)) = read_kind(head[r.end..head.len()], r.small) else { return .None }
+    let bass = r.root
+    if parts.len() == 2 && !parts[1].is_empty() {
+        let under = parts[1].clone()
+        let letter = letter_of(under.byte(0))
+        let (alter, end) = accidentals(under, 1)
+        if letter < 0 || end < under.len() { return .None }
+        bass = wrap(WHITE[letter.to_u64()] + alter, 12)
+    }
+    .Some(Chord { name: text.clone(), root: r.root, letter: r.letter, bass, tones, sus, empty: false })
+}
+
+/// The start of a chord symbol.
+@derive(Copy)
+priv struct Root {
+    priv root: i64
+    priv letter: i64
+    /// Whether it is a small roman numeral, which makes the chord minor.
+    priv small: bool
+    /// Where the rest of the symbol starts.
+    priv end: u64
+}
+
+/// Reads the root of a chord: a letter, or a roman numeral that counts from the key.
+priv fn read_root(w: str, key: Key) -> Option<Root> {
+    if w.is_empty() { return .None }
+    let letter = letter_of(w.byte(0))
+    if letter >= 0 {
+        let (alter, end) = accidentals(w, 1)
+        return .Some(Root { root: wrap(WHITE[letter.to_u64()] + alter, 12), letter, small: false, end })
+    }
+    let (alter, from) = accidentals(w, 0)
+    let end = from
+    while end < w.len() && (match w.byte(end) { 'i' | 'v' | 'I' | 'V' => true, _ => false }) { end += 1 }
+    let degree = roman(w[from..end])
+    if degree < 0 { return .None }
+    let small = w.byte(from) == 'i' || w.byte(from) == 'v'
+    // a small vii in minor stands on the raised leading note
+    let lift: i64 = if small && degree == 6 && key.scale[6] == 10 { 1 } else { 0 }
+    let root = wrap(key.home() + key.scale[degree.to_u64()].to_i64() + alter + lift, 12)
+    .Some(Root { root, letter: wrap(key.letter + degree, 7), small, end })
+}
+
+/// Everything that can follow a root. A longer word comes before the shorter ones it starts with.
+priv const QUALITIES: [str; 39] = [
+    "mmaj7", "maj13", "maj9", "maj7", "maj", "min", "dim7", "dim", "aug", "add13", "add11", "add9",
+    "add2", "add4", "add6", "sus2", "sus4", "sus", "no1", "no3", "no5", "#11", "b13", "#5", "b5",
+    "#9", "b9", "13", "11", "M7", "mM7", "o7", "o", "m", "7", "9", "6", "5", "+"
+]
+
+/// The first quality a text starts with.
+priv fn quality_at(w: str) -> Option<str> {
+    for q in QUALITIES { if w.starts_with(q) { return .Some(q.clone()) } }
+    .None
+}
+
+/// Reads what follows the root: a quality, then any additions, sharpened or flattened notes, and notes left out.
+/// Gives the seven tones, and whether the third is suspended.
+priv fn read_kind(kind: str, small: bool) -> Option<([i64; 7], bool)> {
+    let t: [i64; 7] = [0, if small { 3 } else { 4 }, 7, -1, -1, -1, -1]
+    let sus = false
+    let k = kind.replace("(", "").replace(")", "").replace(",", "").replace(" ", "")
+    let i: u64 = 0
+    while i < k.len() {
+        let .Some(w) = quality_at(k[i..k.len()]) else { return .None }
+        match w {
+            "maj" => { t[1] = 4 }
+            "min" | "m" => { t[1] = 3 }
+            "dim" | "o" => {
+                t[1] = 3
+                t[2] = 6
+            }
+            "dim7" | "o7" => {
+                t[1] = 3
+                t[2] = 6
+                t[4] = 9
+            }
+            "aug" | "+" | "#5" => { t[2] = 8 }
+            "b5" => { t[2] = 6 }
+            "sus2" => {
+                t[1] = 2
+                sus = true
+            }
+            "sus4" | "sus" => {
+                t[1] = 5
+                sus = true
+            }
+            "no1" => { t[0] = -1 }
+            "no3" => { t[1] = -1 }
+            "no5" => { t[2] = -1 }
+            // a power chord, and only straight after the root
+            "5" => {
+                if i > 0 { return .None }
+                t[1] = -1
+            }
+            "add13" | "add6" | "6" => { t[3] = 9 }
+            "b13" => { t[3] = 8 }
+            "7" => { t[4] = 10 }
+            "maj7" | "M7" => { t[4] = 11 }
+            "mmaj7" | "mM7" => {
+                t[1] = 3
+                t[4] = 11
+            }
+            "add9" | "add2" => { t[5] = 2 }
+            "b9" => { t[5] = 1 }
+            "#9" => { t[5] = 3 }
+            "9" => {
+                t[4] = 10
+                t[5] = 2
+            }
+            "maj9" => {
+                t[4] = 11
+                t[5] = 2
+            }
+            "add11" | "add4" => { t[6] = 5 }
+            "#11" => { t[6] = 6 }
+            "11" => {
+                t[4] = 10
+                t[5] = 2
+                t[6] = 5
+            }
+            "13" => {
+                t[3] = 9
+                t[4] = 10
+                t[5] = 2
+            }
+            "maj13" => {
+                t[3] = 9
+                t[4] = 11
+                t[5] = 2
+            }
+            _ => return .None
+        }
+        i += w.len()
+    }
+    .Some((t, sus))
+}
+
+/// Which degree a roman numeral means, from 0, or -1.
+priv fn roman(s: str) -> i64 {
+    match s {
+        "I" | "i" => 0
+        "II" | "ii" => 1
+        "III" | "iii" => 2
+        "IV" | "iv" => 3
+        "V" | "v" => 4
+        "VI" | "vi" => 5
+        "VII" | "vii" => 6
+        _ => -1
+    }
+}
+
+/// The letter a chord tone is spelled with, or -1.
+priv fn Chord.letter_for(c: Chord, midi: i64) -> i64 {
+    let steps: [i64; 7] = [0, 2, 4, 5, 6, 1, 3]
+    for i in 0..7u64 {
+        if c.tones[i] >= 0 && wrap(midi - c.root - c.tones[i], 12) == 0 {
+            return wrap(
+                c.letter + (if i == 1 && c.sus { if c.tones[1] == 5 { 3 } else { 1 } } else { steps[i] }),
+                7
+            )
+        }
+    }
+    -1
+}
+
+/// Spells a chord note the way the chord does, so the third of A major reads C sharp and not D flat.
+pub fn Key.spell_in(k: Key, c: Chord, midi: i64) -> Pitch {
+    if k.holds(midi) || c.empty { return k.spell(midi) }
+    let l = c.letter_for(midi)
+    if l < 0 { return k.spell(midi) }
+    for o in 0..11i64 {
+        let off = midi - 12 * o - WHITE[l.to_u64()]
+        if size(off) <= 2 { return k.read(l, off, o - 1) }
+    }
+    k.spell(midi)
+}

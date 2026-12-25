@@ -1,0 +1,103 @@
+/// The clock and the picture: cues that must be met, tempo bent to meet them, and the length of the whole.
+namespace composer
+
+/// Cues, seconds, and the length of the whole.
+priv fn check_timing(mut s: Song, q: Study) {
+    let pins = s.pins()
+    for i in 1..pins.len() {
+        let (from, p) = (pins[i - 1].clone(), pins[i].clone())
+        let off = apart(p.strain, 1.0)
+        if off < 0.03 { continue }
+        let tempo = s.sections[s.section_at(p.tick - 1)].tempo
+        let short = (p.strain - 1.0) * (p.second - from.second) / p.strain
+        let beats = apart(short, 0.0) / 60.0 * tempo
+        let goal = "`${p.name}` at ${plain(p.second)} s"
+        let pace = "${fixed(off * 100.0, 0)} percent ${if p.strain > 1.0 { "slower" } else { "faster" }}"
+        s.fault_at(
+            if off > 0.06 { .Error } else { .Warning }, "C02 stretched time", from.tick,
+            "to reach $goal the music from here must go $pace than written, and that will be heard",
+            "write tempo ${plain(tempo / p.strain)} here, or ${if p.strain > 1.0 { "add" } else { "take away" }} about ${plain(beats)} beats"
+        )
+    }
+    for c in s.cues.clone() { check_cue(mut s, q, c) }
+    if s.length > 0.0 && q.end > s.length - 0.2 {
+        s.fault_all(
+            .Error, "C04 too long",
+            "the last bar ends at ${plain(q.end)} s and the piece may last ${plain(s.length)} s",
+            "take away bars, or go faster; leave a second or two for the hall to empty"
+        )
+    }
+}
+
+/// How far a second is from the nearest of these ticks, and which one that is.
+priv fn Study.nearest(q: Study, ticks: Vec<i64>, second: f64) -> (f64, i64) {
+    let (gap, tick): (f64, i64) = (1000.0, 0)
+    for t in ticks {
+        let d = apart(q.clock.time(t), second)
+        if d < gap {
+            gap = d
+            tick = t
+        }
+    }
+    (gap, tick)
+}
+
+/// Whether the music does something where the picture does.
+priv fn check_cue(mut s: Song, q: Study, c: Cue) {
+    let (gap, tick) = q.nearest([e.at for e in s.notes], c.second)
+    if c.second > q.end + 0.05 {
+        s.say(
+            .Error, "C01 missed cue", c.line, 1, "",
+            "the picture has `${c.name}` at ${plain(c.second)} s, and the music has already ended at ${plain(q.end)} s",
+            "write more bars, or move the cue"
+        )
+        return
+    }
+    let (strong_gap, strong) = q.nearest(s.strong_ticks(), c.second)
+    if gap > 0.045 || (c.kind == "hit" && strong_gap > 0.045) {
+        let cue = "`${c.name}` at ${plain(c.second)} s"
+        let when = plain(q.clock.time(strong))
+        s.say(
+            .Error, "C01 missed cue", c.line, 1, s.place(strong),
+            "the picture has $cue and nothing strong lands there; the nearest is at $when s",
+            "write `land BAR:BEAT \"${c.name}\"` on the beat that should meet it, or start a section `at ${plain(c.second)}`"
+        )
+        return
+    }
+    if c.kind == "hit" { check_hit(mut s, c, strong) } else { check_turn(mut s, c, tick) }
+}
+
+/// A hit needs weight.
+priv fn check_hit(mut s: Song, c: Cue, tick: i64) {
+    let (n, loud): (i64, f64) = (0, 0.0)
+    for e in s.notes {
+        if e.at != tick { continue }
+        n += 1
+        loud = std.num.max(loud, e.loud + (if e.marks.accent || e.marks.strong { 0.1 } else { 0.0 }))
+    }
+    if n < 3 || loud < 0.45 {
+        s.say(
+            .Warning, "C03 weak hit", c.line, 1, s.place(tick),
+            "`${c.name}` is a hit in the picture, and here only $n notes start, ${dynamic(loud)}",
+            "bring more players in on this beat, with an accent, or call the cue a turn"
+        )
+    }
+}
+
+/// Any other cue needs a change of chord, or somebody coming or going.
+priv fn check_turn(mut s: Song, c: Cue, tick: i64) {
+    let bar = s.sections[s.section_at(tick)].metre.bar()
+    let (before, after): (Vec<u64>, Vec<u64>) = ([], [])
+    for e in s.notes {
+        if e.at >= tick && e.at < tick + bar && !after.contains(e.part) { after.push(e.part) }
+        if e.at < tick && e.end() > tick - bar && !before.contains(e.part) { before.push(e.part) }
+    }
+    let new = after.any({ p => !before.contains(p) }) || before.any({ p => !after.contains(p) })
+    if !new && !s.chords.any({ k => k.at == tick }) {
+        s.say(
+            .Warning, "C03 weak hit", c.line, 1, s.place(tick),
+            "`${c.name}` falls here and the music does not turn: same players, same chord",
+            "change the chord, the colour or the register on this beat"
+        )
+    }
+}

@@ -1,0 +1,144 @@
+/// The chord lines of a section.
+namespace composer
+
+priv const CHORD_HELP: str = "write it like Dm, Bbmaj7, A7, Gm6/Bb, Csus4, Dm7b5, Eb7#11, Bb(no5), or as a numeral: i, iv, V7, bII; - for none"
+
+/// One bar of a chord line, and where it is.
+priv struct ChordBar {
+    priv words: Vec<Word>
+    /// Its first tick, and its place in words.
+    priv at: i64
+    priv place: str
+    priv line: i64
+    /// The section it is in.
+    priv sec: u64
+}
+
+/// The chords of a section, and how many bars they fill. `n` is the section's place among the others.
+priv fn read_chord_lines(mut s: Song, r: Rough, n: u64) -> (Vec<Span>, i64) {
+    let bar = r.sec.metre.bar()
+    let (spans, last): (Vec<Span>, Vec<Span>) = ([], [])
+    let k: i64 = 0
+    for raw in r.chords {
+        for words in bars_of(without_comment(raw.text), raw.col) {
+            let sign = words[0].text.clone()
+            if sign == "..." || sign.starts_with("%") {
+                let times = if sign == "..." {
+                    if last.len() > 0 { r.sec.bars - k } else { 0 }
+                } else if sign.len() > 2 {
+                    whole(sign[2..sign.len()]) ?? 1
+                } else {
+                    1
+                }
+                for _ in 0..times {
+                    for x in last {
+                        let again = x.clone()
+                        again.at = r.sec.at + k * bar + wrap(x.at - r.sec.at, bar)
+                        spans.push(again)
+                    }
+                    k += 1
+                }
+                continue
+            }
+            let here = ChordBar {
+                words: words.clone()
+                at: r.sec.at + k * bar
+                place: "${r.sec.name} bar ${k + 1}"
+                line: raw.line
+                sec: n
+            }
+            let got = if sign.contains(":") {
+                Option.Some(s.timed_chords(here, r.sec))
+            } else {
+                s.shared_chords(here, r.sec)
+            }
+            if got is .Some(mine) {
+                for x in mine { spans.push(x.clone()) }
+                last = mine
+            }
+            k += 1
+        }
+    }
+    (spans, k)
+}
+
+/// The text up to two strokes.
+priv fn without_comment(text: str) -> str { text.split("//")[0].clone() }
+
+/// The words between the bar lines, leaving out bars with nothing in them. `col` is where the text starts.
+priv fn bars_of(text: str, col: i64) -> Vec<Vec<Word>> {
+    let out: Vec<Vec<Word>> = []
+    let at = col
+    for piece in text.split("|") {
+        let words = split_words(piece, at)
+        if words.len() > 0 { out.push(words) }
+        at += piece.len().to_i64() + 1
+    }
+    out
+}
+
+/// A bar where every chord says its own length: `Dm:e. C:e. A7:q`.
+priv fn Song.timed_chords(mut s: Song, b: ChordBar, c: Section) -> Vec<Span> {
+    let out: Vec<Span> = []
+    let t: i64 = 0
+    for w in b.words {
+        let bits = w.text.split(":")
+        let long = if bits.len() == 2 { read_long(bits[1], 0).0 } else { 0 }
+        if long == 0 {
+            s.wrong(
+                b.line, w.col, b.place,
+                "`${w.text}` does not say how long the chord lasts",
+                "once one chord in a bar has a length, give them all one: Dm:h A7:q Bb:q"
+            )
+            continue
+        }
+        if read_chord(bits[0], c.key) is .Some(chord) {
+            out.push(Span { at: b.at + t, long, chord, sec: b.sec, line: b.line, col: w.col })
+        } else {
+            s.wrong(b.line, w.col, b.place, "I cannot read the chord `${bits[0]}`", CHORD_HELP)
+        }
+        t += long
+    }
+    if t != c.metre.bar() {
+        s.wrong(
+            b.line, b.words[0].col, b.place,
+            "these chords last ${quarters(t)} and the bar holds ${quarters(c.metre.bar())}",
+            "make the lengths add up"
+        )
+    }
+    out
+}
+
+/// A bar its chords share evenly, a dot adding one more share: `Dm . A7`. Nothing if it cannot be shared.
+priv fn Song.shared_chords(mut s: Song, b: ChordBar, c: Section) -> Option<Vec<Span>> {
+    let (bar, beat, n) = (c.metre.bar(), c.metre.beat(), b.words.len().to_i64())
+    let share = bar / n
+    let on_beats = share % beat == 0
+    if bar % n != 0 || (!on_beats && share % (QUARTER / 2) != 0) || (!on_beats && n > 1 && n * beat < bar) {
+        s.wrong(
+            b.line, b.words[0].col, b.place,
+            "$n chords do not share ${c.metre.top}/${c.metre.under} evenly",
+            "say how long each lasts with dots, one word to a beat: | Dm . A7 |  or with lengths: | Dm:h A7:q |"
+        )
+        return .None
+    }
+    let out: Vec<Span> = []
+    for j in 0..b.words.len() {
+        let w = b.words[j].clone()
+        if w.text == "." {
+            if out.len() > 0 { out[out.len() - 1].long += share }
+        } else if read_chord(w.text, c.key) is .Some(chord) {
+            out.push(Span {
+                at: b.at + share * j.to_i64()
+                long: share
+                chord
+                sec: b.sec
+                line: b.line
+                col: w.col
+            })
+        } else {
+            s.wrong(b.line, w.col, b.place, "I cannot read the chord `${w.text}`", CHORD_HELP)
+        }
+    }
+    .Some(out)
+}

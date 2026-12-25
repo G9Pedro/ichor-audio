@@ -1,0 +1,53 @@
+/// Whether two recordings are the same music, and whether their sounds could come from one record.
+namespace ear
+
+/// The tone of each second that is not silent.
+priv fn palette_of(d: Heard) -> Vec<Vec<f32>> {
+    let out: Vec<Vec<f32>> = []
+    let i: u64 = 0
+    while i + 20 <= d.nerve.steps {
+        if over(d.nerve.sone.view_of(), i, i + 20) > 1.5 { out.push(tone_of(d.mind, i, i + 20)) }
+        i += 20
+    }
+    out
+}
+
+/// The typical way from a second in `a` to the nearest second in `b`. Within one piece the seconds around are left out.
+priv fn nearest(a: Vec<Vec<f32>>, b: Vec<Vec<f32>>, own: bool) -> f32 {
+    let ways: Vec<f32> = []
+    for i in 0..a.len() {
+        let low: f32 = 99.0
+        for j in 0..b.len() {
+            if own && (if i > j { i - j } else { j - i }) < 4 { continue }
+            low = std.num.min(low, tone_gap(a[i].view_of(), b[j].view_of()))
+        }
+        if low < 98.0 { ways.push(low) }
+    }
+    rank(ways.view_of(), 0.5)
+}
+
+/// How far the sounds of two pieces lie apart; see [[Contrast]].
+priv fn palette_gap(a: Heard, b: Heard) -> f32 {
+    let (x, y) = (palette_of(a), palette_of(b))
+    if x.len() < 5 || y.len() < 5 { return -1.0 }
+    let own = 0.5 * (nearest(x, x, true) + nearest(y, y, true))
+    let across = 0.5 * (nearest(x, y, false) + nearest(y, x, false))
+    across / std.num.max(own, 0.5)
+}
+
+/// Are these the same notes at the same moments? Chroma and loudness, step by step.
+priv fn same_music(a: Heard, b: Heard) -> f32 {
+    let n = std.num.min(a.nerve.steps, b.nerve.steps)
+    if n < 20 || std.f32.abs(a.seconds - b.seconds) > 0.1 * std.num.max(a.seconds, b.seconds) { return 0.0 }
+    let (s, w): (f32, f32) = (0.0, 0.0)
+    for i in 0..n {
+        let g = std.num.min(a.nerve.sone[i], b.nerve.sone[i])
+        if g < 0.5 { continue }
+        s += g * alike(a.tones.chroma[i].view_of(), b.tones.chroma[i].view_of())
+        w += g
+    }
+    if w <= 0.0 { return 0.0 }
+    let l = alike(a.nerve.sone[0..n], b.nerve.sone[0..n])
+    let steady = spread(a.nerve.sone[0..n]) < 0.1 * mean(a.nerve.sone[0..n])
+    ramp(s / w, 0.35, 0.85) * (if steady { 1.0 } else { ramp(l, 0.35, 0.85) })
+}

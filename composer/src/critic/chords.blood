@@ -1,0 +1,113 @@
+/// The chords as a story: inversions, how fast they come, surprises, and loops that have died.
+namespace composer
+
+/// Everything about the chords that no single note can tell.
+priv fn check_chords(mut s: Song, q: Study) {
+    let real = [c.clone() for c in s.chords if !c.chord.empty]
+    let bars = bar_count(s)
+    let plain_style = s.has_style("dance") || s.has_style("minimal") || s.has_style("groove")
+    if real.len() >= 12 && !s.has_style("hymn") && !plain_style {
+        let n = [true for c in real if c.chord.bass == c.chord.root].len()
+        if n * 100 > 80 * real.len() {
+            s.fault_all(
+                .Warning, "H13 root position",
+                "$n of ${real.len()} chords stand on their root, so the bass only jumps from floor to floor",
+                "turn some over so the bass walks: Dm, A7/C#, Dm/F, Gm"
+            )
+        }
+    }
+    if bars >= 16 && real.len() > 3 && !plain_style && real.all({ c => c.long == real[0].long }) {
+        s.fault_all(
+            .Warning, "H09 even harmony",
+            "every chord in $bars bars lasts exactly ${quarters(real[0].long)}: the ear learns the clock and stops listening",
+            "let the chords come quicker toward a cadence and rest after it"
+        )
+    }
+    check_surprises(mut s, q, real, bars)
+    check_loops(mut s, if plain_style { 8 } else { 3 })
+}
+
+/// The number of bars in the piece.
+priv fn bar_count(s: Song) -> i64 {
+    let bars: i64 = 0
+    for c in s.sections { bars += c.bars }
+    bars
+}
+
+/// Chords from outside the key: one is a gift, and many are none.
+priv fn check_surprises(mut s: Song, q: Study, real: Vec<Span>, bars: i64) {
+    let (odd, last): (i64, i64) = (0, 0)
+    for c in real {
+        let key = s.sections[c.sec].key
+        let outside = [0u64, 1, 2].any(
+            { t => c.chord.tones[t] >= 0 && !key.holds(c.chord.root + c.chord.tones[t]) }
+        )
+        let dominant = key.minor && wrap(c.chord.root - key.home(), 12) == 7
+        if outside && !dominant {
+            odd += 1
+            last = c.at
+        }
+    }
+    if q.secs() > 90.0 && odd == 0 {
+        s.fault_all(
+            .Hint, "H10 no surprise",
+            "no chord in ${fixed(q.secs(), 0)} s comes from outside the key: nothing opens under the listener's feet",
+            "once, before or at the peak, use a chord a third away or a borrowed one: bVI, bII, iv in major"
+        )
+    }
+    if bars >= 8 && odd * 16 > bars * 4 + 16 {
+        s.fault_at(
+            .Warning, "H11 too many surprises", last,
+            "$odd chords from outside the key in $bars bars: when everything is a surprise, nothing is",
+            "keep one or two and make the rest expected, or change key and say so"
+        )
+    }
+}
+
+/// A loop with nothing moving over it, across sections too.
+priv fn check_loops(mut s: Song, limit: i64) {
+    let (prints, starts): (Vec<str>, Vec<i64>) = ([], [])
+    for c in s.sections {
+        for b in 0..c.bars {
+            starts.push(c.at + b * c.metre.bar())
+            prints.push(s.bar_print(c.at + b * c.metre.bar(), c.metre.bar()))
+        }
+    }
+    for period in 1..9u64 {
+        let (runs, b): (i64, u64) = (1, period)
+        while b + period <= prints.len() {
+            let same = for x in b..b + period {
+                if prints[x] != prints[x - period] { break false }
+            } else {
+                true
+            }
+            runs = if same { runs + 1 } else { 1 }
+            if runs > limit {
+                let same_bars = "the same $period bar${if period > 1 { "s" } else { "" }}, every player and every note"
+                s.fault_at(
+                    .Error, "H08 dead loop", starts[b],
+                    "$same_bars, for the ${runs}th time: the listener left two rounds ago",
+                    "change one thing each time: the tune, the bass, who plays, how high, how loud"
+                )
+                return
+            }
+            b += period
+        }
+    }
+}
+
+/// Everything that happens in a bar, as text, to see whether another bar is the same.
+pub fn Song.bar_print(s: Song, at: i64, bar: i64) -> str {
+    let out = ""
+    let (lo, hi): (u64, u64) = (0, s.notes.len())
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if s.notes[mid].at < at { lo = mid + 1 } else { hi = mid }
+    }
+    while lo < s.notes.len() && s.notes[lo].at < at + bar {
+        let e = s.notes[lo]
+        out.push("${e.part}.${e.at - at}.${e.long}.${e.midi}.${(e.loud * 12.0).to_i64()} ")
+        lo += 1
+    }
+    if out == "" { "silence $at" } else { out }
+}

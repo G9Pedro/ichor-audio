@@ -1,0 +1,195 @@
+/// What differs over the whole of two recordings.
+namespace ear
+
+/// Adds a difference, unless it is less than one step.
+priv fn tell(mut list: Vec<Difference>, steps: f32, known: bool, what: str, why: str) {
+    if steps >= 1.0 { list.push(Difference { steps, what: what.clone(), why: why.clone(), known }) }
+}
+
+/// The loudness of the steps where there is something to hear.
+priv fn loud_steps(sone: [f32]) -> Vec<f32> {
+    let out: Vec<f32> = [v for v in sone if v > 1.0]
+    if out.is_empty() { out.push(0.1) }
+    out
+}
+
+/// The mean of a list over the steps where there is something to hear.
+priv fn heard_mean(d: Heard, x: [f32]) -> f32 {
+    let (s, w): (f32, f32) = (0.0, 0.0)
+    for i in 0..std.num.min(x.len(), d.nerve.sone.len()) {
+        if d.nerve.sone[i] > 1.0 {
+            s += x[i]
+            w += 1.0
+        }
+    }
+    if w > 0.0 { s / w } else { 0.0 }
+}
+
+/// How much louder the loud passages of `b` are, in phon.
+priv fn level_step(a: Heard, b: Heard) -> f32 {
+    let (x, y) = (loud_steps(a.nerve.sone.view_of()), loud_steps(b.nerve.sone.view_of()))
+    phon_step(rank(x.view_of(), 0.8), rank(y.view_of(), 0.8))
+}
+
+/// Everything that differs, most noticeable first. `same` says whether both are the same music.
+priv fn differences(a: Heard, b: Heard, same: bool) -> Vec<Difference> {
+    let list: Vec<Difference> = []
+    tell_loudness(a, b, mut list)
+    tell_tone(a, b, mut list)
+    tell_space(a, b, mut list)
+    tell_time(a.pulse, b.pulse, same, mut list)
+    tell_lines(a, b, mut list)
+    tell_key(a.mind.home, b.mind.home, mut list)
+    tell(
+        mut list,
+        std.f32.abs(b.seconds - a.seconds) / std.num.max(0.05 * a.seconds, 1.0),
+        false,
+        if b.seconds > a.seconds { "longer" } else { "shorter" },
+        "${clock(a.seconds)} to ${clock(b.seconds)}"
+    )
+    list.sort_by(|x, y| order(y.steps, x.steps))
+    list
+}
+
+/// How loud, and how far the loudness moves.
+priv fn tell_loudness(a: Heard, b: Heard, mut list: Vec<Difference>) {
+    let (la, lb) = (loud_steps(a.nerve.sone.view_of()), loud_steps(b.nerve.sone.view_of()))
+    let (x, y) = (rank(la.view_of(), 0.8), rank(lb.view_of(), 0.8))
+    let level = phon_step(x, y)
+    // a decibel moves the loudness of music by about 0.6 phon as counted here, and a decibel is what people notice
+    tell(
+        mut list, std.f32.abs(level) / 0.6, true, if level > 0.0 { "louder" } else { "quieter" },
+        "${tenths(std.f32.abs(level))} phon in its loud passages (${ones(x)} to ${ones(y)} sones)"
+    )
+    let ra = phon_step(rank(la.view_of(), 0.1), rank(la.view_of(), 0.9))
+    let rb = phon_step(rank(lb.view_of(), 0.1), rank(lb.view_of(), 0.9))
+    tell(
+        mut list, std.f32.abs(rb - ra) / 2.0, false,
+        if rb > ra { "more light and shade" } else { "flatter in loudness" },
+        "${ones(ra)} to ${ones(rb)} phon between quiet and loud"
+    )
+}
+
+priv const TONE_NAMES: [str; 5] = [
+    "below 150 Hz", "150 to 500 Hz", "500 to 1500 Hz", "1.5 to 4 kHz", "above 4 kHz"
+]
+priv const TONE_TOP: [f32; 5] = [150.0, 500.0, 1500.0, 4000.0, 99999.0]
+
+/// The share of the loudness in each of the five regions of [[TONE_NAMES]].
+priv fn tone_shares(m: Mind) -> Vec<f32> {
+    let part: Vec<u64> = []
+    for k in 0..BANDS {
+        let r: u64 = 0
+        while place_hz(k * 4 + 1) > TONE_TOP[r] { r += 1 }
+        part.push(r)
+    }
+    let sums: Vec<f32> = Vec.filled(5, 0.0)
+    let all: f32 = 0.0
+    for step in m.bands {
+        for k in 0..BANDS {
+            sums[part[k]] += step[k]
+            all += step[k]
+        }
+    }
+    [v / std.num.max(all, 0.001) for v in sums]
+}
+
+/// Brightness, where the loudness sits, and roughness.
+priv fn tell_tone(a: Heard, b: Heard, mut list: Vec<Difference>) {
+    let (sa, sb) = (heard_mean(a, a.nerve.sharp.view_of()), heard_mean(b, b.nerve.sharp.view_of()))
+    tell(
+        mut list, std.f32.abs(sb - sa) / 0.08, true, if sb > sa { "brighter" } else { "darker" },
+        "sharpness ${hundredths(sa)} to ${hundredths(sb)} acum"
+    )
+    let (ta, tb) = (tone_shares(a.mind), tone_shares(b.mind))
+    for r in 0..5u64 {
+        let d = 10.0 * ln2((tb[r] + 0.04) / (ta[r] + 0.04))
+        tell(
+            mut list, std.f32.abs(d) / 1.8, true,
+            "${if d > 0.0 { "more" } else { "less" }} ${TONE_NAMES[r]}",
+            "${percent(ta[r])} to ${percent(tb[r])} of the loudness"
+        )
+    }
+    let (ra, rb) = (heard_mean(a, a.nerve.rough.view_of()), heard_mean(b, b.nerve.rough.view_of()))
+    tell(
+        mut list, std.f32.abs(ln2((rb + 0.10) / (ra + 0.10))) / 0.24, true,
+        if rb > ra { "rougher" } else { "smoother" },
+        "roughness ${hundredths(ra)} to ${hundredths(rb)} asper"
+    )
+}
+
+/// Width and balance.
+priv fn tell_space(a: Heard, b: Heard, mut list: Vec<Difference>) {
+    let (wa, wb) = (heard_mean(a, a.nerve.wide.view_of()), heard_mean(b, b.nerve.wide.view_of()))
+    tell(
+        mut list, std.f32.abs(wb - wa) / 0.075, true, if wb > wa { "wider" } else { "narrower" },
+        "width ${hundredths(wa)} to ${hundredths(wb)} of 1"
+    )
+    let (la, lb) = (heard_mean(a, a.nerve.lean.view_of()), heard_mean(b, b.nerve.lean.view_of()))
+    tell(
+        mut list, std.f32.abs(lb - la) / 0.12, true,
+        if lb > la { "sits further right" } else { "sits further left" },
+        "balance ${hundredths(la)} to ${hundredths(lb)}, 0 is the middle"
+    )
+}
+
+/// How sure the pulse is, its tempo, and how much starts.
+priv fn tell_time(p: Pulse, q: Pulse, same: bool, mut list: Vec<Difference>) {
+    let (ca, cb) = (mean(p.clear.view_of()), mean(q.clear.view_of()))
+    tell(
+        mut list, std.f32.abs(cb - ca) / 0.10, false,
+        if cb > ca { "easier to tap to" } else { "harder to tap to" },
+        "pulse clearness ${hundredths(ca)} to ${hundredths(cb)} of 1"
+    )
+    if ca > 0.35 && cb > 0.35 {
+        let steps = std.f32.abs(ln2(q.main / p.main)) / 0.0566
+        let what = if q.main > p.main { "faster" } else { "slower" }
+        let why = "${ones(p.main)} to ${ones(q.main)} beats a minute"
+        if !same_tempo(p.main, q.main) {
+            tell(mut list, std.num.min(steps, 8.0), true, what, "$why (half and double count as the same)")
+        } else if same {
+            tell(mut list, steps, true, what, why)
+        }
+    }
+    let (ba, bb) = (mean(p.busy.view_of()), mean(q.busy.view_of()))
+    tell(
+        mut list, std.f32.abs(ln2((bb + 0.5) / (ba + 0.5))) / 0.40, false,
+        if bb > ba { "busier" } else { "sparser" },
+        "${tenths(ba)} to ${tenths(bb)} starts a second"
+    )
+}
+
+/// How much goes on, how clear it is what to follow, and how harsh the harmony is.
+priv fn tell_lines(a: Heard, b: Heard, mut list: Vec<Difference>) {
+    let (m, o): (view Mind, view Mind) = (a.mind, b.mind)
+    let (sa, sb) = (heard_mean(a, m.strands.view_of()), heard_mean(b, o.strands.view_of()))
+    tell(
+        mut list, std.f32.abs(sb - sa) / 0.5, false,
+        if sb > sa { "more going on at once" } else { "less going on at once" },
+        "${tenths(sa)} to ${tenths(sb)} strands moving on their own"
+    )
+    let (fa, fb) = (heard_mean(a, m.front.view_of()), heard_mean(b, o.front.view_of()))
+    tell(
+        mut list, std.f32.abs(fb - fa) / 0.08, false,
+        if fb > fa { "clearer what to follow" } else { "less clear what to follow" },
+        "foreground ${hundredths(fa)} to ${hundredths(fb)} of 1"
+    )
+    let (ba, bb) = (heard_mean(a, m.bite.view_of()), heard_mean(b, o.bite.view_of()))
+    tell(
+        mut list, std.f32.abs(bb - ba) / 0.08, false,
+        if bb > ba { "harsher harmony" } else { "sweeter harmony" },
+        "dissonance ${hundredths(ba)} to ${hundredths(bb)} of 1"
+    )
+}
+
+/// The key, when both have one that is sure enough.
+priv fn tell_key(a: Key, b: Key, mut list: Vec<Difference>) {
+    if a.lead <= 0.05 || b.lead <= 0.05 || a.open || b.open || a.which == b.which { return }
+    let keys = "${a.name()} to ${b.name()}"
+    if (a.which < 12) != (b.which < 12) {
+        tell(mut list, 3.0, false, "${if b.which < 12 { "major" } else { "minor" }} now", keys)
+    } else {
+        let few = "few people notice this without hearing both close together"
+        tell(mut list, 1.2, false, "in another key", "$keys; $few")
+    }
+}

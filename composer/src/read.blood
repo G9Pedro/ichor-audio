@@ -1,749 +1,136 @@
 /// Reads a `.song` file into a score, and says plainly what it could not read.
+///
+/// A line is either a setting, above the first section, or belongs to the section above it. Sections are kept as they
+/// were written until the whole file has been seen, because one may be like another. Only then is the score built.
 namespace composer
 
 /// A line of one part as written in a section.
-struct Raw { name: str, bar: i64, text: str, line: i64, col: i64 }
-struct Rough { sec: Section, raws: Vec<Raw>, chords: Vec<Raw>, marks: Vec<Vec<Word>>, mark_lines: Vec<i64>, others_rest: bool, has_bars: bool, own_key: bool, own_tempo: bool, own_metre: bool, own_lead: bool }
+priv struct Raw {
+    priv name: str
+    /// The bar it starts at, 0 for the start of the section, or -1 when it carries on the line above.
+    priv bar: i64
+    priv text: str
+    priv line: i64
+    priv col: i64
+}
 
-/// Loudness as it is written: 0 a level, 1 the start of a crescendo, 2 of a diminuendo.
-@derive(Copy) struct Swell { at: i64, kind: i64, value: f64, line: i64, col: i64 }
+/// A setting inside a section that waits until the section has its place in time.
+priv struct Mark { priv words: Vec<Word>, priv line: i64 }
 
-/// What a part remembers from one section to the next.
-struct Memory { tail: Vec<Atom>, tail_long: i64, last: Vec<u64>, style: Style, warmth: i64, swells: Vec<Swell>, until: i64, slurring: bool, joined: bool, voicing: Vec<i64> }
+/// A section as it was written.
+priv struct Rough {
+    priv sec: Section
+    priv raws: Vec<Raw> = []
+    priv chords: Vec<Raw> = []
+    priv marks: Vec<Mark> = []
+    priv others_rest: bool = false
+    /// What it says for itself, and does not take from a section it is like.
+    priv has_bars: bool
+    priv own_key: bool = false
+    priv own_tempo: bool = false
+    priv own_metre: bool = false
+}
 
-struct Builder { song: Song, reader: Reader, memory: Vec<Memory> }
+/// A mistake in the notation. The score cannot be performed until it is mended.
+pub fn Song.wrong(mut s: Song, line: i64, col: i64, place: str, says: str, fix: str) {
+    s.say(.Error, "notation", line, col, place, says, fix)
+}
 
-fn Song.wrong(mut s: Song, line: i64, col: i64, place: str, says: str, fix: str) { s.say(.Error, "notation", line, col, place, says, fix) }
-fn number(w: str) -> Option<f64> { try { .Some(std.num.parse_f64(w)?) } catch { std.Malformed { .. } => .None } }
-fn whole(w: str) -> Option<i64> { try { .Some(std.num.parse_i64(w)?) } catch { _ => .None } }
+/// A number, or nothing if the word is not one.
+priv fn number(w: str) -> Option<f64> { try { .Some(std.num.parse_f64(w)?) } catch { std.Malformed { .. } => .None } }
+
+/// A whole number, or nothing if the word is not one or is too large to be meant.
+priv fn whole(w: str) -> Option<i64> {
+    try {
+        .Some(std.num.parse_i64(w)?)
+    } catch {
+        std.Malformed { .. } => .None
+        std.Overflow { .. } => .None
+    }
+}
 
 /// Reads the whole text of a song. The remarks in the result say what was wrong, if anything was.
 pub fn read_song(text: str) -> Song {
-    let plain_key = Key { letter: 0, alter: 0, scale: [0, 2, 4, 5, 7, 9, 11], minor: false }
-    let song = Song { title: "", hall: "HALL", feel: "natural", style: [], target: "", allow: [], hairpins: [], seed: 1, length: 0.0, key: plain_key, metre: Metre { top: 4, under: 4 }, tempo: 90.0, tools: everybody(), parts: [], cells: [], turns: [], sections: [], chords: [], marks: [], cues: [], notes: [], remarks: [] }
+    let song = Song {
+        title: ""
+        hall: "HALL"
+        feel: "natural"
+        style: []
+        target: ""
+        allow: []
+        hairpins: []
+        seed: 1
+        length: 0.0
+        key: Key { letter: 0, alter: 0, scale: MAJOR, minor: false }
+        metre: Metre { top: 4, under: 4 }
+        tempo: 90.0
+        tools: everybody()
+        parts: []
+        cells: []
+        turns: []
+        sections: []
+        chords: []
+        marks: []
+        cues: []
+        notes: []
+        remarks: []
+    }
     let rough: Vec<Rough> = []
     let n: i64 = 0
-    for row0 in text.split("\n") {
+    for ending in text.split("\n") {
         n += 1
-        let row = row0.replace("\r", "")
+        let row = ending.replace("\r", "")
         let words = split_words(row, 1)
         if words.len() == 0 { continue }
         let head = words[0].text.clone()
         if head == "#" || head.starts_with("##") { continue }
-        if head == "section" { rough.push(read_section(mut song, words, n)); continue }
-        if rough.len() == 0 { read_header(mut song, row, words, n) } else { let k = rough.len() - 1; read_inside(mut song, mut rough[k], row, words, n) }
+        if head == "section" {
+            rough.push(read_section(mut song, words, n))
+        } else if rough.len() == 0 {
+            read_header(mut song, row, words, n)
+        } else {
+            let k = rough.len() - 1
+            read_inside(mut song, mut rough[k], row, words, n)
+        }
     }
-    if rough.len() == 0 { song.wrong(0, 0, "", "there is no section, so there is no music", "start one with: section opening bars 8"); return song }
-    if song.parts.len() == 0 { song.wrong(0, 0, "", "no part is declared", "say who plays, above the sections: part tune = violin 12 octave 4 as tune"); return song }
-    for r in song.remarks { if r.level == .Error { return song } }
+    if rough.len() == 0 {
+        song.wrong(
+            0, 0, "", "there is no section, so there is no music",
+            "start one with: section opening bars 8"
+        )
+    } else if song.parts.len() == 0 {
+        song.wrong(
+            0, 0, "", "no part is declared",
+            "say who plays, above the sections: part tune = violin 12 octave 4 as tune"
+        )
+    }
+    if !song.passes() { return song }
     let out = build(move song, rough)
     out.settle_leads()
     out
 }
 
-fn read_metre(w: str) -> Option<Metre> {
+/// Where a section does not say who leads, every part whose job is the tune does.
+priv fn Song.settle_leads(mut s: Song) {
+    for i in 0..s.sections.len() {
+        if s.sections[i].lead.len() > 0 { continue }
+        for p in 0..s.parts.len() {
+            if s.parts[p].role == .Tune && s.plays_in(p, i) { s.sections[i].lead.push(p) }
+        }
+    }
+}
+
+/// Reads `6/8`.
+priv fn read_metre(w: str) -> Option<Metre> {
     let b = w.split("/")
     if b.len() != 2 { return .None }
-    let (t, u) = (whole(b[0]) ?? 0, whole(b[1]) ?? 0)
-    if t < 1 || t > 24 || (u != 2 && u != 4 && u != 8 && u != 16) { return .None }
-    .Some(Metre { top: t, under: u })
+    let (top, under) = (whole(b[0]) ?? 0, whole(b[1]) ?? 0)
+    if top < 1 || top > 24 || (under != 2 && under != 4 && under != 8 && under != 16) { return .None }
+    .Some(Metre { top, under })
 }
+
 /// Where the text of a line starts after its `=` or `:`.
-fn after(row: str, mark: u8) -> Option<u64> {
+priv fn after(row: str, mark: u8) -> Option<u64> {
     for i in 0..row.len() { if row.byte(i) == mark { return .Some(i + 1) } }
     .None
-}
-
-fn read_header(mut s: Song, row: str, w: Vec<Word>, line: i64) {
-    let head = w[0].text.clone()
-    let a = if w.len() > 1 { w[1].text.clone() } else { "" }
-    if head == "title" { s.title = a; return }
-    if head == "hall" {
-        s.hall = if a == "small" || a == "SMALL" { "SMALL" } else if a == "room" || a == "ROOM" { "ROOM" } else if a == "hall" || a == "HALL" { "HALL" } else if a == "cathedral" || a == "CATHEDRAL" { "CATHEDRAL" } else { s.wrong(line, w[0].col, "", "there is no hall called `$a`", "choose SMALL, ROOM, HALL or CATHEDRAL"); "HALL" }
-        return
-    }
-    if head == "seed" { s.seed = whole(a) ?? 1; return }
-    if head == "length" { s.length = number(a) ?? 0.0; return }
-    if head == "feel" {
-        if feel_of(a).is_none() { s.wrong(line, w[0].col, "", "`$a` is not a feel the players know", "choose strict, natural, tender, driving, noble or restless") } else { s.feel = a }
-        return
-    }
-    if head == "style" {
-        for i in 1..w.len() { let x = w[i].text.clone(); if x == "lyrical" || x == "dance" || x == "hymn" || x == "minimal" || x == "groove" { s.style.push(x) } else { s.wrong(line, w[i].col, "", "`$x` is not a style the critic knows", "choose from lyrical, dance, hymn, minimal, groove") } }
-        return
-    }
-    if head == "target" {
-        if a == "tears" || a == "rage" || a == "love" || a == "joy" || a == "awe" { s.target = a } else { s.wrong(line, w[0].col, "", "`$a` is not a target the critic knows", "choose tears, rage, love, joy or awe") }
-        return
-    }
-    if head == "allow" {
-        if w.len() < 3 { s.wrong(line, w[0].col, "", "a rule can only be broken with a reason", "write: allow R01 \"the hands never stop\"") } else { s.allow.push((a, w[2].text.clone())) }
-        return
-    }
-    if head == "key" {
-        let k = read_key(a, if w.len() > 2 { w[2].text.clone() } else { "" })
-        if k is .Some(x) { s.key = x } else { s.wrong(line, w[0].col, "", "I cannot read this key", "write a capital letter and a mode: D minor, Bb major, E dorian") }
-        return
-    }
-    if head == "metre" || head == "meter" || head == "time" {
-        if read_metre(a) is .Some(m) { s.metre = m } else { s.wrong(line, w[0].col, "", "I cannot read this metre", "write it as a fraction: 3/4, 6/8, 4/4") }
-        return
-    }
-    if head == "tempo" {
-        let last = w[w.len() - 1].text.clone()
-        let t = number(last) ?? 0.0
-        if t < 20.0 || t > 300.0 { s.wrong(line, w[0].col, "", "`$last` is not a tempo", "write beats a minute: tempo 72 (in 6/8 a beat is a dotted quarter)") } else { s.tempo = t }
-        return
-    }
-    if head == "cue" {
-        let t = number(a) ?? -1.0
-        if t < 0.0 { s.wrong(line, w[0].col, "", "a cue needs its second", "write: cue 6.0 hit \"Race\""); return }
-        let (kind, name) = if w.len() > 3 { (w[2].text.clone(), w[3].text.clone()) } else if w.len() > 2 { ("hit", w[2].text.clone()) } else { ("hit", "cue") }
-        s.cues.push(Cue { second: t, kind, name, line }); return
-    }
-    if head == "cell" {
-        let e = after(row, '=')
-        let .Some(from) = e else { s.wrong(line, w[0].col, "", "this cell has no notes", "write: cell call = 5,q. 1e 2q 3h"); return }
-        if looks_like_note(a) { s.wrong(line, w[1].col, "", "`$a` cannot name a cell, because it reads as something else", "use a small-letter name of two letters or more, like call or turn"); return }
-        for c in s.cells { if c.name == a { s.wrong(line, w[1].col, "", "there are two cells called `$a`", "give the second another name"); return } }
-        s.cells.push(Cell { name: a, text: row[from..row.len()].clone(), line, col: from.to_i64() + 1 }); return
-    }
-    if head == "part" { read_part(mut s, w, line); return }
-    s.wrong(line, w[0].col, "", "I do not know the setting `$head`", "above the sections you can write title, key, metre, tempo, hall, seed, feel, style, target, length, cue, allow, cell and part")
-}
-
-fn read_part(mut s: Song, w: Vec<Word>, line: i64) {
-    let example = "write: part tune = violin 12 octave 4 as tune + flute 8va"
-    if w.len() < 4 || w[2].text != "=" { s.wrong(line, w[0].col, "", "this part does not say who plays", example); return }
-    let name = w[1].text.clone()
-    if s.part_named(name).is_some() { s.wrong(line, w[1].col, "", "there are two parts called `$name`", "give the second another name"); return }
-    for word in ["chords", "lead", "key", "tempo", "metre", "rit", "accel", "fermata", "lift", "land", "peak", "others", "section"] { if name == word { s.wrong(line, w[1].col, "", "`$name` has a meaning of its own here", "call the part something else"); return } }
-    let p = Part { name, desks: [], octave: 0, style: .Long, role: .Inner, line, col: w[1].col }
-    let (i, fresh, styled, roled): (u64, bool, bool, bool) = (3, true, false, false)
-    while i < w.len() {
-        let t = w[i].text.clone()
-        if t == "+" || t == "and" { fresh = true; i += 1; continue }
-        if fresh {
-            let k = find_tool(s.tools, t)
-            let .Some(tool) = k else { s.wrong(line, w[i].col, "", "nobody here plays `$t`", "choose from violin viola cello bass horn trumpet trombone tuba flute oboe clarinet bassoon piano harp marimba timpani bassdrum snare cymbals tambourine woodblock"); return }
-            let desk = Desk { tool, seats: s.tools[tool].seats, shift: 0 }
-            p.desks.push(desk)
-            fresh = false; i += 1; continue
-        }
-        let d = p.desks.len() - 1
-        if whole(t) is .Some(n) { p.desks[d].seats = n }
-        else if t == "octave" && i + 1 < w.len() { p.octave = whole(w[i + 1].text) ?? 0; i += 1 }
-        else if t == "as" && i + 1 < w.len() {
-            i += 1
-            if read_role(w[i].text) is .Some(r) { p.role = r; roled = true } else { s.wrong(line, w[i].col, "", "`${w[i].text}` is not a job for a part", "choose tune, counter, inner, bass, engine, pad, colour or drum") }
-        }
-        else if t == "8va" { p.desks[d].shift += 12 } else if t == "8vb" { p.desks[d].shift -= 12 } else if t == "15ma" { p.desks[d].shift += 24 } else if t == "15mb" { p.desks[d].shift -= 24 } else if t == "unison" {}
-        else if read_style(t) is .Some(x) { p.style = x; styled = true }
-        else { s.wrong(line, w[i].col, "", "I do not understand `$t` in a part", example) }
-        i += 1
-    }
-    let first = s.tools[p.desks[0].tool].family
-    if !styled { p.style = match first { .Drums => .Hit, .Keys => .Long, _ => .Long } }
-    if !roled { p.role = if first == .Drums { .Drum } else if s.tools[p.desks[0].tool].name == "bass" || s.tools[p.desks[0].tool].name == "tuba" { .Bass } else { .Inner } }
-    if p.octave == 0 {
-        // the octave whose tonic sits nearest the middle of the easy range
-        let t = p.desks[0].tool
-        let mid = (s.tools[t].from + s.tools[t].to) / 2
-        p.octave = floor_div(mid - s.key.home() + 6, 12) - 1
-    }
-    s.parts.push(p)
-}
-
-fn read_section(mut s: Song, w: Vec<Word>, line: i64) -> Rough {
-    let c = Section { name: if w.len() > 1 { w[1].text.clone() } else { "" }, line, at: 0, bars: 0, metre: s.metre, key: s.key, tempo: 0.0, lead: [], second: -1.0, peak: -1, phrases: [], pulse: [], allow: [], like: "", about: "" }
-    if c.name == "" { s.wrong(line, 1, "", "this section has no name", "write: section opening bars 8") }
-    let i: u64 = 2
-    let has = false
-    while i < w.len() {
-        let t = w[i].text.clone()
-        let a = if i + 1 < w.len() { w[i + 1].text.clone() } else { "" }
-        if t == "bars" { c.bars = whole(a) ?? 0; has = true; i += 1; if c.bars < 1 { s.wrong(line, w[i - 1].col, "", "`bars` needs a number", "write: bars 8") } }
-        else if t == "at" { c.second = number(a) ?? -1.0; i += 1; if c.second < 0.0 { s.wrong(line, w[i - 1].col, "", "`at` needs a second", "write: at 6.0") } }
-        else if t == "like" { c.like = a; i += 1 }
-        else if t == "phrases" { for x in a.split("+") { c.phrases.push(whole(x) ?? 4) }; i += 1 }
-        else if i == w.len() - 1 { c.about = t }
-        else { s.wrong(line, w[i].col, "", "I do not understand `$t` here", "a section can say: bars 8, at 6.0, like opening, phrases 4+4, and a few words in quotes") }
-        i += 1
-    }
-    Rough { sec: c, raws: [], chords: [], marks: [], mark_lines: [], others_rest: false, has_bars: has, own_key: false, own_tempo: false, own_metre: false, own_lead: false }
-}
-
-fn read_inside(mut s: Song, mut r: Rough, row: str, w: Vec<Word>, line: i64) {
-    let head = w[0].text.clone()
-    let a = if w.len() > 1 { w[1].text.clone() } else { "" }
-    if head == "chords" || head == "chords:" {
-        let from = (w[0].col - 1).to_u64() + head.len()
-        r.chords.push(Raw { name: "chords", bar: 0, text: row[from..row.len()].clone(), line, col: from.to_i64() + 1 }); return
-    }
-    if head.starts_with("|") {
-        // carries on the line above
-        let from = (w[0].col - 1).to_u64()
-        let k = r.raws.len()
-        let raw = Raw { name: "", bar: 0, text: row[from..row.len()].clone(), line, col: w[0].col }
-        if k == 0 { r.chords.push(raw) } else { raw.name = r.raws[k - 1].name.clone(); raw.bar = -1; r.raws.push(raw) }
-        return
-    }
-    if head == "key" {
-        if read_key(a, if w.len() > 2 { w[2].text.clone() } else { "" }) is .Some(k) { r.sec.key = k; r.own_key = true } else { s.wrong(line, w[0].col, r.sec.name, "I cannot read this key", "write: key F major") }
-        return
-    }
-    if head == "metre" || head == "meter" { if read_metre(a) is .Some(m) { r.sec.metre = m; r.own_metre = true } else { s.wrong(line, w[0].col, r.sec.name, "I cannot read this metre", "write: metre 6/8") }; return }
-    if head == "tempo" && !a.contains(":") {
-        let t = number(w[w.len() - 1].text) ?? 0.0
-        if t < 20.0 || t > 300.0 { s.wrong(line, w[0].col, r.sec.name, "that is not a tempo", "write beats a minute: tempo 72") } else { r.sec.tempo = t; r.own_tempo = true }
-        return
-    }
-    if head == "pulse" {
-        let sum: i64 = 0
-        for x in a.split("+") { let g = whole(x) ?? 0; sum += g; r.sec.pulse.push(g) }
-        if sum * QUARTER / 4 != r.sec.metre.bar() { s.wrong(line, w[0].col, r.sec.name, "this pulse adds up to $sum sixteenths and the bar holds ${r.sec.metre.bar() * 4 / QUARTER}", "write the groups in sixteenths, like pulse 3+3+3+3+4 in 4/4, after any metre line"); r.sec.pulse = [] }
-        return
-    }
-    if head == "allow" {
-        if w.len() < 3 { s.wrong(line, w[0].col, r.sec.name, "a rule can only be broken with a reason", "write: allow unresolved \"the lean is torn away until the last bar\"") } else { r.sec.allow.push((a, w[2].text.clone())) }
-        return
-    }
-    if head == "others" { r.others_rest = true; return }
-    if head == "tempo" || head == "rit" || head == "accel" || head == "fermata" || head == "lift" || head == "land" || head == "peak" || head == "lead" {
-        r.marks.push(w.clone()); r.mark_lines.push(line); return
-    }
-    // a part: NAME: music, or NAME@5: music from bar 5
-    let colon = after(row, ':')
-    let name = head.clone()
-    let bar: i64 = 0
-    let from: u64 = 0
-    if head.contains(":") { name = head.split(":")[0].clone(); from = colon ?? 0 } else if a.starts_with(":") { from = colon ?? 0 }
-    if from == 0 { s.wrong(line, w[0].col, r.sec.name, "I do not know what `$head` is", "in a section write chords, lead, key, tempo, metre, pulse, rit, accel, fermata, lift, land, peak, allow, others rest, or a part with a colon: tune: | 5q 4 3 |"); return }
-    if name.contains("@") { let b = name.split("@"); bar = whole(b[1]) ?? 0; name = b[0].clone(); if bar < 1 { s.wrong(line, w[0].col, r.sec.name, "`$head` does not say which bar", "write: $name@5: to start at bar 5") } }
-    if s.part_named(name).is_none() {
-        let all = std.text.join([p.name.clone() for p in s.parts], ", ")
-        s.wrong(line, w[0].col, r.sec.name, "there is no part called `$name`", "the parts are: $all"); return
-    }
-    r.raws.push(Raw { name, bar, text: row[from..row.len()].clone(), line, col: from.to_i64() + 1 })
-}
-
-/// Reads `3:2.5` as bar three, beat two and a half.
-fn read_place(w: str, c: Section) -> Option<i64> {
-    let b = w.split(":")
-    if b.len() > 2 { return .None }
-    let .Some(bar) = whole(b[0]) else { return .None }
-    let beat = if b.len() == 2 { number(b[1]) ?? -1.0 } else { 1.0 }
-    if beat < 1.0 { return .None }
-    .Some(c.at + (bar - 1) * c.metre.bar() + std.f64.round((beat - 1.0) * c.metre.beat().to_f64()).to_i64())
-}
-
-/// The steps between the notes of a cell, and the length of each.
-fn shape_of(atoms: Vec<Atom>) -> (Vec<i64>, Vec<i64>) {
-    let (steps, longs): (Vec<i64>, Vec<i64>) = ([], [])
-    let last: Option<i64> = .None
-    for a in atoms {
-        if a.what == .Hold && longs.len() > 0 { longs[longs.len() - 1] += a.long; continue }
-        if a.what != .Note || a.tones.len() == 0 { continue }
-        let now = match a.tones[a.tones.len() - 1] { .Fixed { step } => step, .Degree { step } => step, _ => { return ([], []) } }
-        if last is .Some(l) { steps.push(now - l) }
-        longs.push(a.long); last = .Some(now)
-    }
-    (steps, longs)
-}
-/// Where a section does not say who leads, every part whose job is the tune does.
-fn Song.settle_leads(mut s: Song) {
-    for i in 0..s.sections.len() { if s.sections[i].lead.len() == 0 { for p in 0..s.parts.len() { if s.parts[p].role == .Tune && s.plays_in(p, i) { s.sections[i].lead.push(p) } } } }
-}
-fn build(move song: Song, rough: Vec<Rough>) -> Song {
-    let memory: Vec<Memory> = []
-    for p in song.parts { memory.push(Memory { tail: [], tail_long: 0, last: [], style: p.style, warmth: 0, swells: [], until: -1000000000, slurring: false, joined: false, voicing: [] }) }
-    let reader = Reader { key: song.key, cells: song.cells.clone(), turns: [], remarks: [], long: QUARTER, statements: 0, place: "", depth: 0 }
-    // read every cell once by itself, so a mistake shows even if nobody uses it
-    for i in 0..reader.cells.len() { let (t, l, c) = (reader.cells[i].text.clone(), reader.cells[i].line, reader.cells[i].col); reader.long = QUARTER; let got = reader.music(t, l, c); if got.len() == 0 { reader.wrong(l, c, "this cell is empty", "write its notes after the =") }; let (steps, longs) = shape_of(got); reader.cells[i].steps = steps; reader.cells[i].longs = longs }
-    song.cells = reader.cells.clone()
-    let b = Builder { song: move song, reader: move reader, memory: move memory }
-    let at: i64 = 0
-    let tempo = b.song.tempo
-    let done: Vec<Rough> = []
-    for r0 in rough {
-        let r = r0.clone()
-        if r.sec.like != "" {
-            let found = false
-            for o in done { if o.sec.name == r.sec.like {
-                found = true
-                let mine = r.raws.clone()
-                let base: Vec<Raw> = []
-                for x in o.raws {
-                    let replaced = false
-                    for m in mine { if m.name == x.name && m.bar == 0 { replaced = true } }
-                    if !replaced { base.push(x.clone()) }
-                }
-                for m in mine { base.push(m.clone()) }
-                r.raws = base
-                if r.chords.len() == 0 { r.chords = o.chords.clone() }
-                if !r.has_bars { r.sec.bars = o.sec.bars; r.has_bars = true }
-                if !r.own_key { r.sec.key = o.sec.key }
-                if !r.own_metre { r.sec.metre = o.sec.metre }
-                if !r.own_lead { let lead: Vec<Vec<Word>> = []; for i in 0..o.marks.len() { if o.marks[i][0].text == "lead" { let have = false; for m in r.marks { if m[0].text == "lead" { have = true } }; if !have { lead.push(o.marks[i].clone()) } } }; for l in lead { r.marks.push(l.clone()); r.mark_lines.push(o.sec.line) } }
-                if r.sec.phrases.len() == 0 { r.sec.phrases = o.sec.phrases.clone() }
-                if r.sec.pulse.len() == 0 { r.sec.pulse = o.sec.pulse.clone() }
-            } }
-            if !found { b.song.wrong(r.sec.line, 1, r.sec.name, "there is no section called `${r.sec.like}` before this one", "a section can only be like one written above it") }
-        }
-        r.sec.at = at
-        if r.own_tempo { tempo = r.sec.tempo } else { r.sec.tempo = tempo }
-        b.section(mut r)
-        at += r.sec.bars * r.sec.metre.bar()
-        tempo = b.tempo_after(tempo, r.sec)
-        done.push(r)
-    }
-    b.finish()
-    let Builder { song: out, reader: used, .. } = move b
-    out.turns = used.turns.clone()
-    for m in used.remarks { out.say(m.level, m.rule, m.line, m.col, m.place, m.says, m.fix) }
-    out
-}
-/// The tempo the next section inherits, after any change inside this one.
-fn Builder.tempo_after(b: Builder, was: f64, c: Section) -> f64 {
-    let t = was
-    for m in b.song.marks { if m.kind == .Tempo && m.at >= c.at { t = m.amount } }
-    t
-}
-
-const CHORD_HELP: str = "write it like Dm, Bbmaj7, A7, Gm6/Bb, Csus4, Dm7b5, Eb7#11, Bb(no5), or as a numeral: i, iv, V7, bII; - for none"
-fn Builder.section(mut b: Builder, mut r: Rough) {
-    let bar = r.sec.metre.bar()
-    let n = b.song.sections.len()
-    b.reader.key = r.sec.key
-    b.reader.place = r.sec.name.clone()
-    // chords
-    let spans: Vec<Span> = []
-    let k: i64 = 0
-    let last: Vec<Span> = []
-    for raw in r.chords {
-        let from: u64 = 0
-        let text = raw.text.clone()
-        if text.contains("//") { for i in 0..text.len() - 1 { if text.byte(i) == '/' && text.byte(i + 1) == '/' { text = text[0..i].clone(); break } } }
-        let i: u64 = 0
-        while i <= text.len() {
-            if i == text.len() || text.byte(i) == '|' {
-                let words = split_words(text[from..i], raw.col + from.to_i64())
-                if words.len() > 0 {
-                    let one = words[0].text.clone()
-                    if one == "..." { while k < r.sec.bars && last.len() > 0 { for x in last { let y = x.clone(); y.at = r.sec.at + k * bar + wrap(x.at - r.sec.at, bar); spans.push(y) }; k += 1 } }
-                    else if one.starts_with("%") { for _ in 0..(if one.len() > 2 { whole(one[2..one.len()]) ?? 1 } else { 1 }) { for x in last { let y = x.clone(); y.at = r.sec.at + k * bar + wrap(x.at - r.sec.at, bar); spans.push(y) }; k += 1 } }
-                    else {
-                        let share = bar / words.len().to_i64()
-                        if one.contains(":") {
-                            // every chord says its own length: Dm:e. C:e. A7:q
-                            let mine: Vec<Span> = []
-                            let t: i64 = 0
-                            for q in words {
-                                let bits = q.text.split(":")
-                                let long = if bits.len() == 2 { read_long(bits[1], 0).0 } else { 0 }
-                                if long == 0 { b.song.wrong(raw.line, q.col, "${r.sec.name} bar ${k + 1}", "`${q.text}` does not say how long the chord lasts", "once one chord in a bar has a length, give them all one: Dm:h A7:q Bb:q"); continue }
-                                if read_chord(bits[0], r.sec.key) is .Some(c) { mine.push(Span { at: r.sec.at + k * bar + t, long, chord: c.clone(), sec: n, line: raw.line, col: q.col }) }
-                                else { b.song.wrong(raw.line, q.col, "${r.sec.name} bar ${k + 1}", "I cannot read the chord `${bits[0]}`", CHORD_HELP) }
-                                t += long
-                            }
-                            if t != bar { b.song.wrong(raw.line, words[0].col, "${r.sec.name} bar ${k + 1}", "these chords last ${quarters(t)} and the bar holds ${quarters(bar)}", "make the lengths add up") }
-                            for x in mine { spans.push(x.clone()) }
-                            last = mine
-                        } else if bar % words.len().to_i64() != 0 || (share % r.sec.metre.beat() != 0 && share % (QUARTER / 2) != 0) || (words.len() > 1 && share % r.sec.metre.beat() != 0 && words.len().to_i64() * r.sec.metre.beat() < bar) {
-                            b.song.wrong(raw.line, words[0].col, "${r.sec.name} bar ${k + 1}", "${words.len()} chords do not share ${r.sec.metre.top}/${r.sec.metre.under} evenly", "say how long each lasts with dots, one word to a beat: | Dm . A7 |  or with lengths: | Dm:h A7:q |")
-                        } else {
-                            let mine: Vec<Span> = []
-                            for j in 0..words.len() {
-                                let w = words[j].text.clone()
-                                if w == "." { if mine.len() > 0 { let q = mine.len() - 1; mine[q].long += share }; continue }
-                                let got = read_chord(w, r.sec.key)
-                                if got is .Some(c) { mine.push(Span { at: r.sec.at + k * bar + share * j.to_i64(), long: share, chord: c.clone(), sec: n, line: raw.line, col: words[j].col }) }
-                                else { b.song.wrong(raw.line, words[j].col, "${r.sec.name} bar ${k + 1}", "I cannot read the chord `$w`", CHORD_HELP) }
-                            }
-                            for x in mine { spans.push(x.clone()) }
-                            last = mine
-                        }
-                        k += 1
-                    }
-                }
-                from = i + 1
-            }
-            i += 1
-        }
-    }
-    if !r.has_bars { r.sec.bars = k }
-    if r.sec.bars < 1 { b.song.wrong(r.sec.line, 1, r.sec.name, "this section has no length", "write: section ${r.sec.name} bars 8"); r.sec.bars = 1 }
-    if k == 0 { b.song.wrong(r.sec.line, 1, r.sec.name, "this section names no chords, so nothing can be checked against them", "add a line: chords | Dm | Gm | A7 | Dm |   (or | - | for bare unison)") }
-    else if k != r.sec.bars { b.song.wrong(r.chords[0].line, 1, r.sec.name, "the chords fill $k bars and the section has ${r.sec.bars}", if k < r.sec.bars { "add the missing bars; % repeats a bar and ... keeps the last one going" } else { "take away ${k - r.sec.bars} or make the section longer" }) }
-    for x in spans { b.song.chords.push(x.clone()) }
-    b.song.sections.push(r.sec.clone())
-    b.time_marks(r, n)
-    // the parts, in the order they were declared
-    for p in 0..b.song.parts.len() {
-        let name = b.song.parts[p].name.clone()
-        let written = false
-        let i: u64 = 0
-        while i < r.raws.len() {
-            if r.raws[i].name != name { i += 1; continue }
-            // join lines that carry on from each other
-            let atoms: Vec<Atom> = []
-            let from = r.raws[i].bar
-            if split_words(r.raws[i].text, 1).len() == 1 && r.raws[i].text.trim() == "rest" { written = true; b.memory[p].tail = []; i += 1; continue }
-            b.reader.long = QUARTER
-            loop {
-                let (text, line, col) = (r.raws[i].text.clone(), r.raws[i].line, r.raws[i].col)
-                for a in b.reader.music(text, line, col) { atoms.push(a.clone()) }
-                i += 1
-                if i < r.raws.len() && r.raws[i].name == name && (r.raws[i].bar == -1 || (from == 0 && r.raws[i].bar == 0)) { continue }
-                break
-            }
-            if from > 1 && !written { b.memory[p].tail = [] }
-            b.place(p, n, atoms, from, false)
-            written = true
-        }
-        if !written && !r.others_rest && b.memory[p].tail.len() > 0 && b.memory[p].tail_long == bar && carries(b.memory[p].tail) {
-            // nobody said stop, so the strand goes on
-            let atoms: Vec<Atom> = [Atom { what: .Bar, tones: [], line: r.sec.line, col: 1 }, Atom { what: .Keep, tones: [], line: r.sec.line, col: 1 }]
-            b.place(p, n, atoms, 0, true)
-        } else if !written { b.memory[p].tail = [] }
-    }
-}
-/// Whether a bar can be played again over any chord: strokes, rests and chord tones only.
-fn carries(tail: Vec<Atom>) -> bool {
-    let some = false
-    for a in tail {
-        if a.what == .Hit { some = true }
-        if a.what == .Note { some = true; for t in a.tones { match t { .Degree { .. } => return false, .Fixed { .. } => return false, _ => {} } } }
-    }
-    some
-}
-
-fn Builder.time_marks(mut b: Builder, r: Rough, n: u64) {
-    for i in 0..r.marks.len() {
-        let (w, line) = (r.marks[i].clone(), r.mark_lines[i])
-        let head = w[0].text.clone()
-        if head == "lead" {
-            for j in 1..w.len() { if b.song.part_named(w[j].text) is .Some(p) { b.song.sections[n].lead.push(p) } else { b.song.wrong(line, w[j].col, r.sec.name, "there is no part called `${w[j].text}` to lead", "name a part you declared") } }
-            continue
-        }
-        let place: Option<i64> = if w.len() > 1 { read_place(w[1].text, r.sec) } else { .None }
-        let .Some(at) = place else { b.song.wrong(line, w[0].col, r.sec.name, "`$head` does not say where", "give a bar and beat: $head 7:1"); continue }
-        if head == "peak" { b.song.sections[n].peak = at; continue }
-        if head == "lift" { b.song.marks.push(TimeMark { kind: .Lift, at, to: at, amount: 0.0, name: "", line, sec: n }); continue }
-        if head == "land" {
-            let name = if w.len() > 2 { w[2].text.clone() } else { "" }
-            let known = false
-            for c in b.song.cues { if c.name == name { known = true } }
-            if !known { b.song.wrong(line, w[0].col, r.sec.name, "there is no cue called `$name`", "name one of the cues at the top of the file, in quotes") }
-            b.song.marks.push(TimeMark { kind: .Land, at, to: at, amount: 0.0, name, line, sec: n }); continue
-        }
-        if head == "tempo" || head == "fermata" {
-            let v = if w.len() > 2 { number(w[2].text) ?? 0.0 } else if head == "fermata" { 1.6 } else { 0.0 }
-            if v <= 0.0 { b.song.wrong(line, w[0].col, r.sec.name, "`$head` needs a number", if head == "tempo" { "write: tempo 5:1 84" } else { "write: fermata 8:3 1.6, for one and six tenths as long" }); continue }
-            b.song.marks.push(TimeMark { kind: if head == "tempo" { .Tempo } else { .Hold }, at, to: at + r.sec.metre.beat(), amount: v, name: "", line, sec: n }); continue
-        }
-        let to: Option<i64> = if w.len() > 2 { read_place(w[2].text, r.sec) } else { .None }
-        let v = if w.len() > 3 { number(w[3].text) ?? 0.0 } else if head == "rit" { 0.75 } else { 1.2 }
-        let .Some(end) = to else { b.song.wrong(line, w[0].col, r.sec.name, "`$head` does not say where it ends", "write: $head 7:1 9:1 $v, to reach ${plain(v)} of the tempo by bar 9"); continue }
-        if v <= 0.2 || v > 3.0 || end <= at { b.song.wrong(line, w[0].col, r.sec.name, "this $head cannot be played", "write: $head 7:1 9:1 0.75, the end after the start and the last number the share of the tempo it reaches"); continue }
-        b.song.marks.push(TimeMark { kind: if head == "rit" { .Rit } else { .Accel }, at, to: end, amount: v, name: "", line, sec: n })
-    }
-}
-
-/// Puts a line of atoms into the score. `from` is the bar it starts at, or 0 for the start of the section.
-fn Builder.place(mut b: Builder, p: u64, n: u64, atoms: Vec<Atom>, from: i64, carried: bool) {
-    let c = b.song.sections[n].clone()
-    let bar = c.metre.bar()
-    let end = c.at + c.bars * bar
-    let start = c.at + (if from > 1 { from - 1 } else { 0 }) * bar
-    let name = b.song.parts[p].name.clone()
-    // a pickup is whatever stands before the first bar line, if it is shorter than a bar
-    let (lead, saw, has_bar): (i64, bool, bool) = (0, false, false)
-    for a in atoms { if a.what == .Bar { has_bar = true; break }; if a.long > 0 { lead += a.long; saw = true } else if a.long < 0 || a.what == .Again || a.what == .Keep { lead = bar } }
-    let at = if saw && has_bar && lead < bar { start - lead } else { start }
-    let pickup = at < start
-    if pickup || from > 0 { b.clear(p, at, if from > 0 { least(end, start + length_of(atoms, bar, end - start)) } else { start }, n, from > 0, if atoms.len() > 0 { atoms[0].line } else { c.line }, if atoms.len() > 0 { atoms[0].col } else { 1 }) }
-    // voices for &1 &2 &3
-    let most_voices: i64 = 0
-    for a in atoms { for t in a.tones { if t is .Voice { which, .. } { most_voices = most(most_voices, which) } } }
-    for a in b.memory[p].tail { for t in a.tones { if t is .Voice { which, .. } { most_voices = most(most_voices, which) } } }
-    let voicing: Vec<Vec<i64>> = []
-    if most_voices > 0 { voicing = b.voice_chords(p, n, most_voices) }
-    let bar_at = start
-    let mine: Vec<Atom> = []
-    let kept = false
-    let queue = atoms.clone()
-    queue.push(Atom { what: .Bar, tones: [], word: "end", line: if atoms.len() > 0 { atoms[atoms.len() - 1].line } else { c.line }, col: if atoms.len() > 0 { atoms[atoms.len() - 1].col } else { 1 } })
-    let crossing = false
-    for a in queue {
-        match a.what {
-            .Bar => {
-                let got = at - bar_at
-                if got == 0 { if mine.len() > 0 && got == 0 && pickup { mine = [] }; continue }
-                if a.word == "end" && mine.len() == 0 { continue }
-                if got < 0 { continue }
-                let k = floor_div(bar_at - c.at, bar) + 1
-                if got == bar || (got % bar == 0 && crossing) {
-                    if mine.len() > 0 { b.memory[p].tail = mine; b.memory[p].tail_long = got }
-                    bar_at = at
-                } else {
-                    let over = got - bar
-                    let says = "bar $k of `$name` holds ${quarters(got)}, but a ${c.metre.top}/${c.metre.under} bar holds ${quarters(bar)}"
-                    b.song.wrong(a.line, a.col, "${c.name} bar $k", says, if over > 0 { "take away ${long_word(over)}, or move the bar line" } else { "add ${long_word(-over)}: hold the last note with _${long_word(-over)} or rest with r${long_word(-over)}" })
-                    bar_at = bar_at + bar * most(1, floor_div(got + bar - 1, bar)); at = bar_at
-                }
-                mine = []; crossing = false
-            }
-            .Keep => {
-                kept = true
-                if b.memory[p].tail.len() == 0 { b.song.wrong(a.line, a.col, c.name, "`...` has no bar to keep going", "write one full bar before it"); continue }
-                let tail = b.memory[p].tail.clone()
-                while at < end { for t in tail { b.lay(p, n, t, mut at, voicing, carried) } }
-                bar_at = at
-            }
-            .Again => {
-                if b.memory[p].tail.len() == 0 { b.song.wrong(a.line, a.col, c.name, "% has no bar to repeat", "write one full bar before it"); continue }
-                let tail = b.memory[p].tail.clone()
-                for _ in 0..a.value.to_i64() { for t in tail { b.lay(p, n, t, mut at, voicing, carried) } }
-                bar_at = at
-            }
-            .Rest => {
-                if a.long < 0 {
-                    if at != bar_at { b.song.wrong(a.line, a.col, c.name, "R rests for whole bars, and this bar has already begun", "use rq, rh and so on inside a bar") }
-                    at = bar_at + bar * a.value.to_i64(); bar_at = at; b.memory[p].joined = false; b.memory[p].tail = []
-                } else { mine.push(a.clone()); b.lay(p, n, a, mut at, voicing, carried) }
-            }
-            _ => {
-                if a.long > 0 { mine.push(a.clone()) }
-                let before = at
-                b.lay(p, n, a, mut at, voicing, carried)
-                if a.cell >= 0 && before < bar_at + bar && at > bar_at + bar { crossing = true }
-                if a.cell >= 0 && at - bar_at > bar { crossing = true }
-            }
-        }
-    }
-    if at < end && !kept && from == 0 {
-        let left = floor_div(end - at, bar)
-        b.song.wrong(if atoms.len() > 0 { atoms[atoms.len() - 1].line } else { c.line }, 1, c.name, "`$name` stops after ${c.bars - left} of ${c.bars} bars", "write R*$left to rest, or ... to keep the last bar going")
-    }
-    if at > end { b.song.wrong(if atoms.len() > 0 { atoms[atoms.len() - 1].line } else { c.line }, 1, c.name, "`$name` has ${floor_div(at - start + bar - 1, bar)} bars and there is room for ${floor_div(end - start, bar)}", "take some away, or make the section longer") }
-}
-/// Roughly how long a line of atoms will last.
-fn length_of(atoms: Vec<Atom>, bar: i64, room: i64) -> i64 {
-    let (n, first): (i64, bool) = (0, true)
-    let t: i64 = 0
-    for a in atoms {
-        if a.what == .Bar { if first && t < bar { t = 0 }; first = false; continue }
-        if a.what == .Keep { return room }
-        if a.long > 0 { t += a.long } else if a.long < 0 || a.what == .Again { t += bar * a.value.to_i64() }
-    }
-    n = t
-    n
-}
-/// Makes room for a pickup, or for a line written over a copied one.
-fn Builder.clear(mut b: Builder, p: u64, from: i64, to: i64, sec: u64, over: bool, line: i64, col: i64) {
-    let hit: i64 = -1
-    for i in 0..b.song.notes.len() {
-        let e = b.song.notes[i]
-        if e.part != p || e.dead { continue }
-        if e.at >= from && e.at < to { if over { b.song.notes[i].dead = true } else { hit = e.at } }
-        else if e.at < from && e.end() > from { b.song.notes[i].long = from - e.at }
-    }
-    if over { let kept: Vec<Swell> = []; for w in b.memory[p].swells { if w.at < from || w.at >= to { kept.push(w) } }; b.memory[p].swells = kept }
-    if hit >= 0 { b.song.wrong(line, col, b.song.place(hit), "this pickup lands on notes `${b.song.parts[p].name}` is already playing", "end the bar before it with a rest as long as the pickup") }
-}
-
-/// The scale note nearest to what the chord wants, for a run: raised where the chord raises it.
-fn run_note(key: Key, chord: Chord, step: i64) -> Pitch {
-    let p = Pitch { step, alter: 0 }
-    let m = key.midi(p)
-    if chord.empty || chord.holds(m) { return p }
-    for d in [1i64, -1] { if chord.holds(m + d) && !key.holds(m + d) && key.spell_in(chord, m + d).step == step { return Pitch { step, alter: d } } }
-    p
-}
-
-/// The MIDI number and spelling of a written tone, where it stands.
-fn Builder.resolve(mut b: Builder, p: u64, t: Tone, chord: Chord, key: Key, a: Atom, voicing: Vec<i64>, at: i64) -> Option<Pitch> {
-    let base = 7 * b.song.parts[p].octave
-    let home = key.midi(Pitch { step: base, alter: 0 })
-    match t {
-        .Degree { step, alter } => .Some(Pitch { step: base + step, alter }),
-        .Fixed { step, alter } => .Some(Pitch { step, alter }),
-        .Voice { which, octave } => {
-            if which < 1 || which > voicing.len().to_i64() { b.song.wrong(a.line, a.col, b.song.place(at), "there is no voice &$which here", "voices count from &1, the lowest, up to &6"); return .None }
-            .Some(key.spell_in(chord, voicing[(which - 1).to_u64()] + 12 * octave))
-        }
-        .OfChord { which, octave, up } => {
-            if chord.empty { b.song.wrong(a.line, a.col, b.song.place(at), "a chord tone is written where no chord is named", "name the chord there, or write the note as a degree"); return .None }
-            let root = home - 5 + wrap(chord.root - (home - 5), 12)
-            if which == 0 { let low = home - 5 + wrap(chord.bass - (home - 5), 12); return .Some(key.spell_in(chord, low + 12 * octave)) }
-            let got = chord.tone(which)
-            let .Some(off) = got else {
-                // a pattern written for sevenths still works on a plain triad: it takes the octave
-                if which == 7 { return .Some(key.spell_in(chord, root + 12 + 12 * octave)) }
-                b.song.wrong(a.line, a.col, b.song.place(at), "the chord ${chord.name} has no $which", if which == 3 { "name the chord with its third, or use @1 and @5" } else { "name it in the chord, like ${chord.name}9 or ${chord.name}6, or choose @1 @3 @5" })
-                return .None
-            }
-            if up == 0 { return .Some(key.spell_in(chord, root + off + (if which == 9 { 12 } else { 0 }) + 12 * octave)) }
-            let steps: Vec<i64> = []
-            for i in 0..5u64 { if chord.tones[i] >= 0 { steps.push(chord.tones[i]) } }
-            let k: i64 = 0
-            for i in 0..steps.len() { if steps[i] == off { k = i.to_i64() } }
-            let m = steps.len().to_i64()
-            .Some(key.spell_in(chord, root + steps[wrap(k + up, m).to_u64()] + 12 * (octave + floor_div(k + up, m))))
-        }
-    }
-}
-
-/// Lays one atom down at the cursor.
-fn Builder.lay(mut b: Builder, p: u64, n: u64, a: Atom, mut at: i64, voicing: Vec<Vec<i64>>, carried: bool) {
-    match a.what {
-        .Loud => { b.memory[p].swells.push(Swell { at, kind: 0, value: a.value, line: a.line, col: a.col }); return }
-        .Grow => { b.memory[p].swells.push(Swell { at, kind: 1, value: 0.0, line: a.line, col: a.col }); return }
-        .Fade => { b.memory[p].swells.push(Swell { at, kind: 2, value: 0.0, line: a.line, col: a.col }); return }
-        .Manner => { b.memory[p].style = a.style; return }
-        .Warm => { b.memory[p].warmth = 1; return }
-        .Cold => { b.memory[p].warmth = -1; return }
-        .Breath => { for i in b.memory[p].last { b.song.notes[i].breath = true }; b.memory[p].joined = false; return }
-        .Hand => {
-            if b.song.part_named(a.word).is_none() { b.song.wrong(a.line, a.col, b.song.place(at), "there is no part called `${a.word}` to hand over to", "write =>NAME with a part you declared") }
-            for i in b.memory[p].last { b.song.notes[i].hand = true }
-            return
-        }
-        .Rest => { at += a.long; b.memory[p].joined = false; return }
-        .Hold => {
-            let any = false
-            for i in b.memory[p].last { if b.song.notes[i].end() == at { b.song.notes[i].long += a.long; if a.marks.lean { b.song.notes[i].leans = at }; any = true } }
-            if !any { b.song.wrong(a.line, a.col, b.song.place(at), "`_` holds a note over, but nothing is sounding here", "write a rest, or a note before it") }
-            at += a.long
-            if a.closes { b.memory[p].slurring = false }
-            return
-        }
-        .Note => {}
-        .Hit => {}
-        _ => { return }
-    }
-    let key = b.song.sections[n].key
-    let span = b.song.chord_at(at)
-    let chord = if span is .Some(k) { b.song.chords[k].chord.clone() } else { Chord { name: "-", root: 0, letter: 0, bass: 0, tones: [-1, -1, -1, -1, -1, -1, -1], sus: false, empty: true } }
-    let mem = (b.memory[p].style, b.memory[p].warmth, b.memory[p].slurring && b.memory[p].joined)
-    let base = Ev { part: p, sec: n, at, long: a.long, midi: 0, pitch: Pitch { step: 0, alter: 0 }, marks: a.marks, slur: mem.2 && !a.opens, style: if a.marks.shaken { .Shaken } else { mem.0 }, warmth: mem.1, carried, cell: a.cell, turn: a.turn, statement: a.statement, line: a.line, col: a.col }
-    let first = b.song.notes.len()
-    if a.what == .Hit {
-        base.hit = if a.word == "X" { 2 } else if a.word == "o" { 3 } else { 1 }
-        let tool = b.song.parts[p].desks[0].tool
-        if !b.song.tools[tool].plain_drum() && b.song.tools[tool].family != .Drums { b.song.wrong(a.line, a.col, b.song.place(at), "x is a drum stroke, and `${b.song.parts[p].name}` plays notes", "write a degree or a note name") }
-        base.midi = if b.song.tools[tool].plain_drum() { b.song.tools[tool].low } else { key.midi(Pitch { step: 7 * b.song.parts[p].octave, alter: 0 }) }
-        b.song.notes.push(base)
-        at += a.long
-    } else {
-        let rows: Vec<i64> = if span is .Some(k) && voicing.len() > 0 { voice_of(voicing, b.song.chords, k, n) } else { [] }
-        let from = b.resolve(p, a.tones[0], chord, key, a, rows, at)
-        let .Some(low) = from else { at += a.long; return }
-        if a.to is .Some(t) {
-            let far = b.resolve(p, t, chord, key, a, rows, at)
-            let .Some(high) = far else { at += a.long; return }
-            // a run: every scale note, or every chord note, up to but not including the last
-            let notes: Vec<Pitch> = []
-            let by_chord = match a.tones[0] { .OfChord { .. } => true, .Voice { .. } => true, _ => false }
-            if by_chord {
-                let (m0, m1) = (key.midi(low), key.midi(high))
-                let m = m0
-                while m != m1 { if chord.holds(m) { notes.push(key.spell_in(chord, m)) }; m += if m1 > m0 { 1 } else { -1 } }
-            } else {
-                let s0 = low.step
-                notes.push(low)
-                while s0 != high.step { s0 += if high.step > s0 { 1 } else { -1 }; if s0 != high.step { notes.push(run_note(key, chord, s0)) } }
-            }
-            let k = notes.len().to_i64()
-            for i in 0..k {
-                let e = base
-                e.at = at + a.long * i / k
-                e.long = at + a.long * (i + 1) / k - e.at
-                e.pitch = notes[i.to_u64()]; e.midi = key.midi(e.pitch); e.run = true; e.tone = by_chord
-                if i > 0 { e.slur = mem.2 || a.opens; e.marks.accent = false; e.marks.strong = false }
-                b.song.notes.push(e)
-            }
-            at += a.long
-        } else {
-            let got: Vec<(i64, Pitch, bool)> = []
-            for t in a.tones {
-                let q = b.resolve(p, t, chord, key, a, rows, at)
-                if q is .Some(x) {
-                    let y = if a.word == "fit" { fitted(key, chord, x, b.song.weight(at) >= 1) } else { x }
-                    let by_chord = match t { .OfChord { .. } => true, .Voice { .. } => true, _ => false }
-                    if !by_chord && a.word != "fit" { b.outside(p, a, y, chord, key, at) }
-                    got.push((key.midi(y), y, by_chord))
-                }
-            }
-            got.sort_by({ (x: (i64, Pitch, bool), y: (i64, Pitch, bool)) -> std.Ordering => x.0.cmp(y.0) })
-            for i in 0..got.len() {
-                let e = base
-                e.midi = got[i].0; e.pitch = got[i].1; e.tone = got[i].2; e.voice = i.to_i64(); e.stack = got.len().to_i64()
-                if a.marks.lean { e.leans = at }
-                b.song.notes.push(e)
-            }
-            at += a.long
-        }
-    }
-    let now: Vec<u64> = []
-    for i in first..b.song.notes.len() { if b.song.notes[i].end() == at { now.push(i) } }
-    b.memory[p].last = now
-    b.memory[p].joined = true
-    if a.opens { b.memory[p].slurring = true }
-    if a.closes { b.memory[p].slurring = false }
-}
-/// A note moved to the nearest tone of the chord, or left alone if it is weak or already belongs.
-fn fitted(key: Key, chord: Chord, p: Pitch, strong: bool) -> Pitch {
-    let m = key.midi(p)
-    if !strong || chord.empty || chord.holds(m) { return p }
-    for d in 1..4i64 { if chord.holds(m - d) { return key.spell_in(chord, m - d) }; if chord.holds(m + d) { return key.spell_in(chord, m + d) } }
-    p
-}
-/// A note from outside the key must say so, unless the chord brings it.
-fn Builder.outside(mut b: Builder, p: u64, a: Atom, q: Pitch, chord: Chord, key: Key, at: i64) {
-    let m = key.midi(q)
-    if key.holds(m) || a.marks.outside || (!chord.empty && chord.holds(m)) { return }
-    for t in a.tones { if t is .Degree { alter, .. } { if alter != 0 { return } } }
-    b.song.wrong(a.line, a.col, b.song.place(at), "${key.name(q)} is not in ${key.words()} and the chord ${chord.name} does not bring it", "if you mean it, mark it: ${key.name(q)}${long_word(a.long)}!  otherwise use ${key.name(Pitch { step: q.step, alter: 0 })}")
-}
-
-fn along(l: (i64, f64, i64, f64), t: i64) -> f64 { if l.2 <= l.0 { l.3 } else { l.1 + (l.3 - l.1) * within((t - l.0).to_f64() / (l.2 - l.0).to_f64(), 0.0, 1.0) } }
-/// Works out how loud every note is, checks nothing overlaps, and puts the notes in order.
-fn Builder.finish(mut b: Builder) {
-    let live: Vec<Ev> = []
-    for e in b.song.notes { if !e.dead && e.long > 0 { live.push(e) } }
-    live.sort_by({ (x: Ev, y: Ev) -> std.Ordering => x.at.cmp(y.at).then(x.part.cmp(y.part)).then(x.voice.cmp(y.voice)) })
-    let (_a, end) = b.song.edges()
-    for p in 0..b.song.parts.len() {
-        let sw = b.memory[p].swells.clone()
-        sw.sort_by({ (x: Swell, y: Swell) -> std.Ordering => x.at.cmp(y.at) })
-        // stretches of loudness: from tick, value, to tick, value
-        let lines: Vec<(i64, f64, i64, f64)> = []
-        let now: f64 = 0.5
-        for i in 0..sw.len() {
-            let to = if i + 1 < sw.len() { sw[i + 1].at } else { end }
-            if sw[i].kind == 0 { now = sw[i].value; lines.push((sw[i].at, now, to, now)); continue }
-            let up = sw[i].kind == 1
-            let step = if up { 0.2f64 } else { -0.2f64 }
-            let goal = within(now + step, 0.08, 1.0)
-            if i + 1 < sw.len() && sw[i + 1].kind == 0 { let v = sw[i + 1].value; if (up && v > now) || (!up && v < now) { goal = v } }
-            else if i + 1 >= sw.len() { b.song.say(.Hint, "hairpin", sw[i].line, sw[i].col, b.song.place(sw[i].at), "this hairpin never says where it arrives", "write the loudness it reaches: p < 1q 2 3 f 5h") }
-            lines.push((sw[i].at, now, to, goal)); b.song.hairpins.push((p, sw[i].at, to, now, goal)); now = goal
-        }
-        let some = false
-        let first: i64 = 0
-        for i in 0..live.len() {
-            if live[i].part != p { continue }
-            if !some { some = true; first = live[i].at }
-            let (a, z): (f64, f64) = (0.5, 0.5)
-            for l in lines {
-                if l.0 <= live[i].at { a = along(l, live[i].at) }
-                if l.0 < live[i].end() { z = along(l, live[i].end()) }
-            }
-            live[i].loud = a; live[i].fades = z
-        }
-        if some && (sw.len() == 0 || sw[0].at > first) { b.song.say(.Warning, "no dynamic", b.song.parts[p].line, b.song.parts[p].col, "", "`${b.song.parts[p].name}` starts without saying how loud", "write a dynamic before its first note: pp p mp mf f ff") }
-    }
-    b.song.notes = live
 }

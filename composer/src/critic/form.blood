@@ -1,0 +1,149 @@
+/// Form: phrases, silence and loudness, which a listener follows without knowing it.
+namespace composer
+
+/// The loudest anything gets between two ticks.
+pub fn Song.level_at(s: Song, from: i64, to: i64) -> f64 {
+    let v: f64 = 0.0
+    for e in s.notes {
+        if e.at < to && e.end() > from { v = std.num.max(v, if e.at >= from { e.loud } else { e.fades }) }
+    }
+    v
+}
+
+/// How the piece is put together, from its seams to its swells.
+priv fn check_form(mut s: Song, q: Study) {
+    check_seams(mut s, q)
+    check_arc(mut s, q)
+    check_phrases(mut s, q)
+    if q.secs() > 60.0 && !everyone_stops(s, q, 0.3) {
+        s.fault_all(
+            .Hint, "P11 no silence",
+            "somebody is sounding from the first note to the last: silence is an event, and it is free",
+            "stop everyone for half a beat or more, once, before something that matters"
+        )
+    }
+    check_loudness(mut s, q)
+    check_flat(mut s)
+    check_shocks(mut s, q)
+    check_swells(mut s)
+}
+
+/// Whether everybody is ever silent together for this many seconds before going on.
+priv fn everyone_stops(s: Song, q: Study, secs: f64) -> bool {
+    let last = q.from
+    for e in s.notes {
+        if e.at > last && q.clock.time(e.at) - q.clock.time(last) >= secs { return true }
+        last = most(last, e.end())
+    }
+    false
+}
+
+/// Phrase lengths.
+priv fn check_phrases(mut s: Song, q: Study) {
+    let lengths = [(f.to - f.from) / s.sections[f.sec].metre.bar() for f in q.phrases]
+    let bars: i64 = 0
+    for b in lengths { bars += b }
+    if bars >= 24 && lengths.all({ b => b == lengths[0] }) && !s.has_style("dance") && !s.has_style("hymn") {
+        s.fault_all(
+            .Warning, "P01 square phrases",
+            "all ${lengths.len()} phrases are ${lengths[0]} bars long: the listener can count the next one before it comes",
+            "stretch one by a bar, cut one short, or let one begin before the last has ended; say so with phrases 4+5"
+        )
+    }
+}
+
+/// The distance from the softest to the loudest, leaving out a twentieth of the time at each end.
+priv fn check_loudness(mut s: Song, q: Study) {
+    let (levels, span): (Vec<(f64, f64)>, f64) = ([], 0.0)
+    for e in s.notes {
+        let secs = q.long(e)
+        let more = if e.marks.strong || e.hit == 2 { 0.12 } else if e.marks.accent { 0.08 } else { 0.0 }
+        levels.push((e.loud + more, secs))
+        levels.push((e.fades, secs))
+        span += 2.0 * secs
+    }
+    levels.sort_by({ (a: (f64, f64), b: (f64, f64)) -> std.Ordering => a.0.cmp(b.0) })
+    let (lo, hi, sum): (f64, f64, f64) = (-1.0, 0.0, 0.0)
+    for (level, secs) in levels {
+        sum += secs
+        if lo < 0.0 && sum >= span * 0.05 { lo = level }
+        if sum <= span * 0.95 { hi = level }
+    }
+    if hi - lo < 0.35 && q.secs() > 20.0 {
+        let range = "only ${fixed((hi - lo) * 40.0, 0)} dB, ${dynamic(lo)} to ${dynamic(hi)}"
+        s.fault_all(
+            if q.secs() > 45.0 { .Error } else { .Warning }, "D01 one loudness",
+            "from the softest to the loudest there is $range: nothing can rise",
+            "start softer and mean the loud place: pp to ff is thirty"
+        )
+    }
+}
+
+/// Long sections that never change loudness.
+priv fn check_flat(mut s: Song) {
+    for c in s.sections.clone() {
+        if c.bars < 8 { continue }
+        let (a, z): (f64, f64) = (2.0, 0.0)
+        for e in s.notes {
+            if e.at >= c.at && e.at < c.at + c.bars * c.metre.bar() {
+                a = std.num.min(a, std.num.min(e.loud, e.fades))
+                z = std.num.max(z, std.num.max(e.loud, e.fades))
+            }
+        }
+        if z > 0.0 && z - a < 0.09 {
+            s.fault_at(
+                .Warning, "D05 flat", c.at,
+                "`${c.name}` stays ${dynamic(z)} for ${c.bars} bars, in every part",
+                "let the tune swell toward the middle of each phrase: p < ... mp > ... p"
+            )
+        }
+    }
+}
+
+/// Loudness that changes from one beat to the next: never is too few, and often is worth nothing.
+priv fn check_shocks(mut s: Song, q: Study) {
+    let secs = q.secs()
+    let (sudden, t, was): (i64, i64, f64) = (0, q.from, -1.0)
+    while t < q.to {
+        let beat = s.sections[s.section_at(t)].metre.beat()
+        let v = s.level_at(t, t + beat / 2)
+        if v > 0.0 {
+            if was > 0.0 && apart(v, was) >= 0.34 { sudden += 1 }
+            was = v
+        }
+        t += beat
+    }
+    if secs > 45.0 && sudden == 0 {
+        s.fault_all(
+            .Hint, "D04 no shock",
+            "loudness never changes suddenly: every change is a slope",
+            "once, drop from forte to piano in one beat, or the other way"
+        )
+    }
+    if sudden.to_f64() > 4.0 * secs / 60.0 + 1.0 {
+        s.fault_all(
+            .Hint, "D04 no shock",
+            "loudness jumps $sudden times in ${fixed(secs, 0)} s: a shock is worth something once",
+            "keep the one that matters and slope the others"
+        )
+    }
+}
+
+/// Crescendos that always keep their promise.
+priv fn check_swells(mut s: Song) {
+    if s.hairpins.len() < 4 { return }
+    let (up, to_top): (i64, i64) = (0, 0)
+    for h in s.hairpins {
+        if h.4 > h.3 {
+            up += 1
+            if s.level_at(h.2, h.2 + QUARTER) >= h.4 - 0.05 { to_top += 1 }
+        }
+    }
+    if up >= 6 && to_top * 3 > up * 2 + up {
+        s.fault_all(
+            .Hint, "D03 every swell arrives",
+            "all $up crescendos end where they point: the listener is always right",
+            "let one swell and vanish: < ... then p on the arrival"
+        )
+    }
+}

@@ -1,0 +1,70 @@
+/// How much goes on at once.
+namespace ear
+
+/// How strongly things start in each of ten stretches of the ear, forty times a second.
+priv fn rises_by_stretch(h: Nerve) -> Vec<Vec<f32>> {
+    let rise: Vec<Vec<f32>> = []
+    for q in 0..10u64 {
+        let r: Vec<f32> = []
+        let fast: f32 = 0.0
+        for g in 0..h.glances {
+            let s: f32 = 0.0
+            if g >= 4 {
+                for k in (q * PLACES / 10)..((q + 1) * PLACES / 10) {
+                    s += std.num.max(h.sones[g * PLACES + k] - h.sones[(g - 4) * PLACES + k], 0.0)
+                }
+            }
+            fast += s
+            // squashed so a quiet strand beside a loud one still counts
+            if g % 5 == 4 {
+                r.push(std.f32.sqrt(fast * 0.2))
+                fast = 0.0
+            }
+        }
+        rise.push(smooth(r.view_of(), 1))
+    }
+    rise
+}
+
+/// How many strands start things on their own, over two seconds around a glance.
+priv fn strands_at(rise: Vec<Vec<f32>>, i: u64) -> f32 {
+    let n = rise[0].len()
+    let (a, b) = (i.saturating_sub(40), std.num.min(i + 41, n))
+    if b < a + 20 { return 0.0 }
+    let m = [mean(r[a..b]) for r in rise]
+    // the number of equal, independent strands that would vary together as these do
+    let (own, all): (f32, f32) = (0.0, 0.0)
+    for p in 0..rise.len() {
+        for q in p..rise.len() {
+            let s: f32 = 0.0
+            for j in a..b { s += (rise[p][j] - m[p]) * (rise[q][j] - m[q]) }
+            if p == q {
+                own += s
+                all += s * s
+            } else {
+                all += 2.0 * s * s
+            }
+        }
+    }
+    if all <= 0.000000001 { 0.0 } else { own * own / all }
+}
+
+/// Counts strands and notes, step by step, and says how far that is past what can be followed.
+priv fn read_strands(mut m: Mind, h: Nerve, t: Tones, p: Pulse) needs { std.tasks.Tasks } {
+    let rise = rises_by_stretch(h)
+    let steps = [i for i in 0..h.steps]
+    let strands = std.tasks.par_map_dynamic(steps.view_of(), 16, |i| strands_at(rise, i * 2 + 1))
+    let count: Vec<f32> = []
+    for i in 0..h.steps {
+        let notes = t.notes[i].len().to_f32() * ramp(t.pitched[i], 0.15, 0.5)
+        count.push(if h.sone[i] > 0.3 { notes } else { 0.0 })
+    }
+    m.voices = smooth(count.view_of(), 5)
+    for i in 0..h.steps {
+        let s = if h.sone[i] > 0.3 { std.num.max(strands[i], 1.0) } else { 0.0 }
+        m.strands.push(s)
+        let much = 0.55 * ramp(s, 2.2, 4.5) + 0.25 * ramp(m.voices[i], 3.5, 6.5)
+            + 0.30 * ramp(p.busy[i], 6.0, 14.0)
+        m.crowd.push(std.num.clamp(much, 0.0, 1.0))
+    }
+}

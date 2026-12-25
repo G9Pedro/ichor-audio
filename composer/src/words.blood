@@ -2,16 +2,19 @@
 namespace composer
 
 /// One word on a line, and the column it starts at.
-pub struct Word { pub text: str, pub col: i64 }
+priv struct Word { priv text: str, priv col: i64 }
 
 /// Splits a line of plain settings at spaces; words in quotes stay whole. Two strokes start a comment.
-pub fn split_words(text: str, col: i64) -> Vec<Word> {
+priv fn split_words(text: str, col: i64) -> Vec<Word> {
     let out: Vec<Word> = []
     let i: u64 = 0
     let n = text.len()
     while i < n {
         let c = text.byte(i)
-        if c == ' ' || c == '\t' { i += 1; continue }
+        if c == ' ' || c == '\t' {
+            i += 1
+            continue
+        }
         if c == '/' && i + 1 < n && text.byte(i + 1) == '/' { break }
         let from = i
         if c == '"' {
@@ -28,19 +31,25 @@ pub fn split_words(text: str, col: i64) -> Vec<Word> {
 }
 
 /// Splits a line of music. Bars, slurs and grids become words of their own; brackets inside a word stay with it.
-pub fn split_music(text: str, col: i64) -> Vec<Word> {
+priv fn split_music(text: str, col: i64) -> Vec<Word> {
     let out: Vec<Word> = []
     let i: u64 = 0
     let n = text.len()
     while i < n {
         let c = text.byte(i)
-        if c == ' ' || c == '\t' { i += 1; continue }
+        if c == ' ' || c == '\t' {
+            i += 1
+            continue
+        }
         if c == '/' && i + 1 < n && text.byte(i + 1) == '/' { break }
         let from = i
         if c == '|' || c == '(' || c == ')' || c == ']' {
             i += 1
             // a grid may be repeated: ]*4
-            if c == ']' && i < n && text.byte(i) == '*' { i += 1; while i < n && text.byte(i) >= '0' && text.byte(i) <= '9' { i += 1 } }
+            if c == ']' && i < n && text.byte(i) == '*' {
+                i += 1
+                while i < n && text.byte(i) >= '0' && text.byte(i) <= '9' { i += 1 }
+            }
             out.push(Word { text: text[from..i].clone(), col: col + from.to_i64() })
             continue
         }
@@ -57,8 +66,14 @@ pub fn split_music(text: str, col: i64) -> Vec<Word> {
             if (d == ' ' || d == '\t') && round == 0 && square == 0 { break }
             if d == '(' { round += 1 }
             if d == '[' { square += 1 }
-            if d == ')' { if round == 0 { break }; round -= 1 }
-            if d == ']' { if square == 0 { break }; square -= 1 }
+            if d == ')' {
+                if round == 0 { break }
+                round -= 1
+            }
+            if d == ']' {
+                if square == 0 { break }
+                square -= 1
+            }
             i += 1
         }
         out.push(Word { text: text[from..i].clone(), col: col + from.to_i64() })
@@ -67,394 +82,336 @@ pub fn split_music(text: str, col: i64) -> Vec<Word> {
 }
 
 /// Everything needed to read a line of music: the key, the cells, and the length written last.
-pub struct Reader {
-    pub key: Key
-    pub cells: Vec<Cell>
-    pub turns: Vec<str>
-    pub remarks: Vec<Remark>
-    pub long: i64
-    pub statements: i64
-    pub place: str
+priv struct Reader {
+    priv key: Key
+    priv cells: Vec<Cell>
+    /// Every way a cell has been turned so far, as it was written.
+    priv turns: Vec<str> = []
+    priv remarks: Vec<Remark> = []
+    priv long: i64 = QUARTER
+    /// How many times a cell has been stated.
+    priv statements: i64 = 0
+    /// The section being read, for remarks.
+    priv place: str = ""
     /// How deep in cells within cells.
-    pub depth: i64
-}
-fn Reader.wrong(mut r: Reader, line: i64, col: i64, says: str, fix: str) {
-    for m in r.remarks { if m.line == line && m.col == col && m.says == says { return } }
-    r.remarks.push(Remark { level: .Error, rule: "notation", line, col, place: r.place.clone(), says: says.clone(), fix: fix.clone(), sec: -1 })
+    priv depth: i64 = 0
 }
 
-/// The loudness of a written dynamic, from 0 to 1.
-pub fn loudness(w: str) -> Option<f64> {
-    if w == "ppp" { .Some(0.08) } else if w == "pp" { .Some(0.15) } else if w == "p" { .Some(0.30) } else if w == "mp" { .Some(0.40) } else if w == "mf" { .Some(0.50) }
-    else if w == "f" { .Some(0.70) } else if w == "ff" { .Some(0.90) } else if w == "fff" { .Some(1.0) } else { .None }
-}
-/// The nearest written dynamic to a loudness.
-pub fn dynamic(v: f64) -> str { if v < 0.115 { "ppp" } else if v < 0.225 { "pp" } else if v < 0.35 { "p" } else if v < 0.45 { "mp" } else if v < 0.6 { "mf" } else if v < 0.8 { "f" } else if v < 0.96 { "ff" } else { "fff" } }
-
-fn digit(c: u8) -> i64 { if c >= '0' && c <= '9' { (c - '0').to_i64() } else { -1 } }
-
-/// Reads a length at `i`: a letter w h q e s t, dots, and 3, 5, 6 or 7 for that many in the time of two or four.
-/// Gives the ticks and where reading stopped; ticks are zero if there is no length there.
-pub fn read_long(w: str, i: u64) -> (i64, u64) {
-    if i >= w.len() { return (0, i) }
-    let c = w.byte(i)
-    let base: i64 = if c == 'w' { QUARTER * 4 } else if c == 'h' { QUARTER * 2 } else if c == 'q' { QUARTER } else if c == 'e' { QUARTER / 2 } else if c == 's' { QUARTER / 4 } else if c == 't' { QUARTER / 8 } else { 0 }
-    if base == 0 { return (0, i) }
-    let j = i + 1
-    let extra = base
-    while j < w.len() && w.byte(j) == '.' { extra = extra / 2; base += extra; j += 1 }
-    if j < w.len() {
-        let d = digit(w.byte(j))
-        if d == 3 { base = base * 2 / 3; j += 1 } else if d == 5 || d == 6 || d == 7 { base = base * 4 / d; j += 1 }
-    }
-    (base, j)
-}
-/// Ticks in words: 1.5 beats of a quarter note reads `1.5 quarters`.
-pub fn quarters(ticks: i64) -> str { let x = plain(ticks.to_f64() / QUARTER.to_f64()); if x == "1" { "1 quarter" } else { "$x quarters" } }
-/// The way to write a length, if there is a plain one.
-pub fn long_word(ticks: i64) -> str {
-    for (w, n) in [("w", 4 * QUARTER), ("h", 2 * QUARTER), ("q", QUARTER), ("e", QUARTER / 2), ("s", QUARTER / 4), ("t", QUARTER / 8)] {
-        if ticks == n { return w.clone() }
-        if ticks == n * 3 / 2 { return "$w." }
-        if ticks == n * 2 / 3 { return "${w}3" }
-        if ticks == n * 7 / 4 { return "$w.." }
-    }
-    quarters(ticks)
+/// Notes a word that cannot be read. The same thing about the same word is only said once.
+priv fn complain(mut r: Reader, line: i64, col: i64, says: str, fix: str) {
+    if r.remarks.any({ m => m.line == line && m.col == col && m.says == says }) { return }
+    r.remarks.push(Remark {
+        level: .Error, rule: "notation", line, col, place: r.place.clone(), says: says.clone(),
+        fix: fix.clone(), sec: -1
+    })
 }
 
 /// Reads one pitch at `i`: `5`, `#4'`, `Bb3`, `@3,`, `&2`. Gives the tone and where reading stopped.
-fn Reader.tone(r: Reader, w: str, start: u64) -> (Option<Tone>, u64) {
-    let i = start
-    let n = w.len()
-    if i >= n { return (.None, start) }
-    let c = w.byte(i)
-    let l = letter_of(c)
-    if l >= 0 {
-        let alter: i64 = 0
-        i += 1
-        while i < n && (w.byte(i) == '#' || w.byte(i) == 'b') { alter += if w.byte(i) == '#' { 1 } else { -1 }; i += 1 }
-        if i >= n || digit(w.byte(i)) < 0 { return (.None, start) }
-        let p = r.key.read(l, alter, digit(w.byte(i)))
-        return (.Some(Tone.Fixed { step: p.step, alter: p.alter }), i + 1)
+priv fn read_tone(key: Key, w: str, start: u64) -> (Option<Tone>, u64) {
+    let none: (Option<Tone>, u64) = (.None, start)
+    if start >= w.len() { return none }
+    let c = w.byte(start)
+    if letter_of(c) >= 0 {
+        // a named note: D4, F#5
+        let (alter, i) = accidentals(w, start + 1)
+        if i >= w.len() || digit(w.byte(i)) < 0 { return none }
+        let p = key.read(letter_of(c), alter, digit(w.byte(i)))
+        return (.Some(.Fixed { step: p.step, alter: p.alter }), i + 1)
     }
     if c == '@' || c == '&' {
-        i += 1
-        if i >= n { return (.None, start) }
-        let which: i64 = if c == '@' && w.byte(i) == 'b' { 0 } else { digit(w.byte(i)) }
-        if which < 0 { return (.None, start) }
-        let (o, j) = octaves(w, i + 1)
-        if c == '&' { return (.Some(Tone.Voice { which, octave: o }), j) }
-        if which != 0 && !is_tone_name(which) { return (.None, start) }
-        return (.Some(Tone.OfChord { which, octave: o, up: 0 }), j)
+        // a tone of the chord, or a voice of a pad
+        if start + 1 >= w.len() { return none }
+        let sign = w.byte(start + 1)
+        let which: i64 = if c == '@' && sign == 'b' { 0 } else { digit(sign) }
+        let (octave, end) = octaves(w, start + 2)
+        if which < 0 { return none }
+        if c == '&' { return (.Some(.Voice { which, octave }), end) }
+        if which != 0 && !is_tone_name(which) { return none }
+        return (.Some(.OfChord { which, octave, up: 0 }), end)
     }
-    let alter: i64 = 0
-    while i < n && (w.byte(i) == '#' || w.byte(i) == 'b') { alter += if w.byte(i) == '#' { 1 } else { -1 }; i += 1 }
-    if i >= n { return (.None, start) }
+    let (alter, i) = accidentals(w, start)
+    if i >= w.len() { return none }
     let d = digit(w.byte(i))
-    if d < 1 || d > 7 { return (.None, start) }
-    let (o, j) = octaves(w, i + 1)
-    (.Some(Tone.Degree { step: d - 1 + 7 * o, alter }), j)
+    if d < 1 || d > 7 { return none }
+    let (octave, end) = octaves(w, i + 1)
+    (.Some(.Degree { step: d - 1 + 7 * octave, alter }), end)
 }
-fn is_tone_name(n: i64) -> bool { for t in TONE_NAMES { if t == n { return true } }; false }
-fn octaves(w: str, start: u64) -> (i64, u64) {
-    let (o, i): (i64, u64) = (0, start)
-    while i < w.len() && (w.byte(i) == '\'' || w.byte(i) == ',') { o += if w.byte(i) == ',' { -1 } else { 1 }; i += 1 }
-    (o, i)
+
+/// Whether a chord can have a tone of this number.
+priv fn is_tone_name(n: i64) -> bool {
+    for t in TONE_NAMES { if t == n { return true } }
+    false
 }
 
 /// Whether a word could be mistaken for a note, so a cell may not have that name.
-pub fn looks_like_note(w: str) -> bool {
+priv fn looks_like_note(w: str) -> bool {
     if w.len() == 0 { return true }
-    if loudness(w).is_some() || read_style(w).is_some() || w == "warm" || w == "cold" || w == "rest" { return true }
+    if loudness(w).is_some() || read_style(w).is_some() || w == "warm" || w == "cold" || w == "rest" {
+        return true
+    }
     let c = w.byte(0)
     if c < 'a' || c > 'z' { return true }
-    if c == 'r' || c == 'x' || c == 'o' { let (_t, j) = read_long(w, 1); if j == w.len() { return true } }
+    if c == 'r' || c == 'x' || c == 'o' {
+        let (_t, j) = read_long(w, 1)
+        if j == w.len() { return true }
+    }
     if c == 'b' && w.len() > 1 && digit(w.byte(1)) >= 0 { return true }
     w.len() < 2
 }
-fn Reader.cell_at(r: Reader, w: str) -> Option<(u64, u64)> {
+
+/// The cell a word starts with, and where its name ends.
+priv fn Reader.cell_at(r: Reader, w: str) -> Option<(u64, u64)> {
     let i: u64 = 0
-    while i < w.len() { let c = w.byte(i); if (c >= 'a' && c <= 'z') || c == '_' || (i > 0 && c >= '0' && c <= '9') { i += 1 } else { break } }
-    let name = w[0..i].clone()
-    for k in 0..r.cells.len() { if r.cells[k].name == name { return .Some((k, i)) } }
+    while i < w.len() {
+        let c = w.byte(i)
+        if (c >= 'a' && c <= 'z') || c == '_' || (i > 0 && c >= '0' && c <= '9') { i += 1 } else { break }
+    }
+    for k in 0..r.cells.len() { if r.cells[k].name == w[0..i] { return .Some((k, i)) } }
     .None
 }
 
+/// A stretch between square brackets, in which every word lasts as long as the last.
+@derive(Copy)
+priv struct Grid {
+    /// The length of one step, or zero outside a grid.
+    priv step: i64 = 0
+    /// The first atom in it, and where it was opened.
+    priv from: u64 = 0
+    priv col: i64 = 0
+}
+
 /// Reads a whole line of music into atoms.
-pub fn Reader.music(mut r: Reader, text: str, line: i64, col: i64) -> Vec<Atom> {
+priv fn read_music(mut r: Reader, text: str, line: i64, col: i64) -> Vec<Atom> {
     let out: Vec<Atom> = []
-    let words = split_music(text, col)
-    // inside a grid every word lasts this long
-    let (grid, from, grid_col): (i64, u64, i64) = (0, 0, 0)
+    let grid = Grid {}
     let opened = false
-    for word in words {
+    for word in split_music(text, col) {
         let w = word.text.clone()
         let c = w.byte(0)
         if w == "|" {
-            if grid > 0 { r.wrong(line, word.col, "a bar line stands inside a [ ] grid", "close the grid with ] before the bar line"); grid = 0 }
-            out.push(Atom { what: .Bar, tones: [], line, col: word.col }); continue
-        }
-        if w == "(" { opened = true; continue }
-        if w == ")" {
-            let k = out.len()
-            while k > 0 && out[k - 1].what != .Note && out[k - 1].what != .Hit && out[k - 1].what != .Hold { k -= 1 }
-            if k > 0 { out[k - 1].closes = true } else { r.wrong(line, word.col, "a slur closes before anything was played", "put ( before its first note") }
-            continue
-        }
-        if c == '[' {
-            let (t, j) = read_long(w, 1)
-            if t == 0 || j + 1 != w.len() || w.byte(j) != ':' { r.wrong(line, word.col, "`$w` does not start a grid", "a grid names its step first: [s: 1 2 3 5] for sixteenths, [e3: ...] for triplets"); continue }
-            grid = t; from = out.len(); grid_col = word.col; continue
-        }
-        if c == ']' {
-            if grid == 0 { r.wrong(line, word.col, "`]` closes nothing", "a grid opens with its step, like [s:"); continue }
-            let times: i64 = if w.len() > 2 { (std.num.parse_i64(w[2..w.len()].clone()) ?? 1) } else { 1 }
-            let end = out.len()
-            for _ in 1..times { for k in from..end { let a = out[k].clone(); if a.what != .Loud && a.what != .Grow && a.what != .Fade { out.push(a) } } }
-            grid = 0; continue
-        }
-        let got = r.word(w, line, word.col, grid)
-        for a in move got {
-            let b = a.clone()
-            if opened && (b.what == .Note || b.what == .Hit) { b.opens = true; opened = false }
-            out.push(b)
+            if grid.step > 0 {
+                complain(
+                    mut r, line, word.col, "a bar line stands inside a [ ] grid",
+                    "close the grid with ] before the bar line"
+                )
+                grid.step = 0
+            }
+            out.push(Atom { what: .Bar, tones: [], line, col: word.col })
+        } else if w == "(" {
+            opened = true
+        } else if w == ")" {
+            if !close_slur(mut out) {
+                complain(
+                    mut r, line, word.col, "a slur closes before anything was played",
+                    "put ( before its first note"
+                )
+            }
+        } else if c == '[' {
+            let (step, j) = read_long(w, 1)
+            if step == 0 || j + 1 != w.len() || w.byte(j) != ':' {
+                complain(
+                    mut r, line, word.col, "`$w` does not start a grid",
+                    "a grid names its step first: [s: 1 2 3 5] for sixteenths, [e3: ...] for triplets"
+                )
+                continue
+            }
+            grid = Grid { step, from: out.len(), col: word.col }
+        } else if c == ']' {
+            if grid.step == 0 {
+                complain(
+                    mut r, line, word.col, "`]` closes nothing",
+                    "a grid opens with its step, like [s:"
+                )
+                continue
+            }
+            // ]*4 plays it four times; a loudness inside it is only said once
+            let times: i64 = if w.len() > 2 { whole(w[2..w.len()]) ?? 1 } else { 1 }
+            let once = [a.clone() for a in out[grid.from..out.len()] if !is_loudness(a)]
+            for _ in 1..times { for a in once { out.push(a.clone()) } }
+            grid.step = 0
+        } else {
+            for a in read_word(mut r, w, line, word.col, grid.step) {
+                let b = a.clone()
+                if opened && (b.what == .Note || b.what == .Hit) {
+                    b.opens = true
+                    opened = false
+                }
+                out.push(b)
+            }
         }
     }
-    if grid > 0 { r.wrong(line, grid_col, "this grid is never closed", "end it with ]") }
-    if opened { r.wrong(line, col, "a slur opens at the end of the line and never starts", "put ( just before its first note") }
+    if grid.step > 0 { complain(mut r, line, grid.col, "this grid is never closed", "end it with ]") }
+    if opened {
+        complain(
+            mut r, line, col,
+            "a slur opens at the end of the line and never starts",
+            "put ( just before its first note"
+        )
+    }
     out
 }
 
-fn one(a: Atom) -> Vec<Atom> { [a.clone()] }
+/// Whether an atom only says how loud.
+priv fn is_loudness(a: Atom) -> bool { a.what == .Loud || a.what == .Grow || a.what == .Fade }
 
-/// Reads one word. A cell name gives as many atoms as the cell has.
-fn Reader.word(mut r: Reader, w: str, line: i64, col: i64, grid: i64) -> Vec<Atom> {
-    let c = w.byte(0)
-    let blank = Atom { what: .Empty, tones: [], line, col }
-    let n = w.len()
-    if w == "." && grid > 0 { return one(Atom { what: .Rest, long: grid, ..blank }) }
-    if w == "_" && grid > 0 { return one(Atom { what: .Hold, long: grid, ..blank }) }
-    if w == "..." { return one(Atom { what: .Keep, ..blank }) }
-    if w == "," { return one(Atom { what: .Breath, ..blank }) }
-    if w == "<" { return one(Atom { what: .Grow, ..blank }) }
-    if w == ">" { return one(Atom { what: .Fade, ..blank }) }
-    if w == "warm" { return one(Atom { what: .Warm, ..blank }) }
-    if w == "cold" { return one(Atom { what: .Cold, ..blank }) }
-    if c == '%' || c == 'R' {
-        let k: i64 = 1
-        if n > 1 { if w.byte(1) != '*' { r.wrong(line, col, "`$w` is not a whole-bar sign", "% repeats the bar before, %*3 does it three times, R*3 rests for three bars"); return [] }; k = std.num.parse_i64(w[2..n].clone()) ?? 1 }
-        return one(Atom { what: if c == '%' { .Again } else { .Rest }, value: k.to_f64(), long: if c == '%' { 0 } else { -1 }, ..blank })
-    }
-    if w.starts_with("=>") { return one(Atom { what: .Hand, word: w[2..n].clone(), ..blank }) }
-    let level = loudness(w)
-    if level is .Some(v) { return one(Atom { what: .Loud, value: v, ..blank }) }
-    let how = read_style(w)
-    if how is .Some(s) { return one(Atom { what: .Manner, style: s, ..blank }) }
-    // cells
-    if c >= 'a' && c <= 'z' {
-        let named = r.cell_at(w)
-        if named is .Some(hit) { return r.use_cell(hit.0, w, hit.1, line, col, grid) }
-    }
-    // rests, holds and drum strokes
-    if c == 'r' || c == '_' || c == 'x' || c == 'X' || c == 'o' {
-        let (t, j) = read_long(w, 1)
-        let long = if grid > 0 { grid } else if t > 0 { t } else { r.long }
-        if grid > 0 && t > 0 { r.wrong(line, col, "`$w` gives a length inside a grid", "the grid sets every length; use _ to hold for another step") }
-        if t > 0 { r.long = t }
-        let (marks, k) = read_marks(w, j)
-        if k == n {
-            if c == 'r' { return one(Atom { what: .Rest, long, ..blank }) }
-            if c == '_' { return one(Atom { what: .Hold, long, marks, ..blank }) }
-            return one(Atom { what: .Hit, long, marks, word: w[0..1].clone(), ..blank })
+/// Ends a slur on the last thing that sounds, and says whether there was one.
+priv fn close_slur(mut out: Vec<Atom>) -> bool {
+    let k = out.len()
+    while k > 0 {
+        k -= 1
+        if out[k].what == .Note || out[k].what == .Hit || out[k].what == .Hold {
+            out[k].closes = true
+            return true
         }
     }
-    // pitches, stacked with +
+    false
+}
+
+/// Words that mean the same wherever they stand.
+priv fn plain_word(w: str, blank: Atom, grid: i64) -> Option<Atom> {
+    match w {
+        "." if grid > 0 => .Some(Atom { what: .Rest, long: grid, ..blank.clone() })
+        "_" if grid > 0 => .Some(Atom { what: .Hold, long: grid, ..blank.clone() })
+        "..." => .Some(Atom { what: .Keep, ..blank.clone() })
+        "," => .Some(Atom { what: .Breath, ..blank.clone() })
+        "<" => .Some(Atom { what: .Grow, ..blank.clone() })
+        ">" => .Some(Atom { what: .Fade, ..blank.clone() })
+        "warm" => .Some(Atom { what: .Warm, ..blank.clone() })
+        "cold" => .Some(Atom { what: .Cold, ..blank.clone() })
+        _ => {
+            if w.starts_with("=>") {
+                return .Some(Atom { what: .Hand, word: w[2..w.len()].clone(), ..blank.clone() })
+            }
+            if loudness(w) is .Some(value) { return .Some(Atom { what: .Loud, value, ..blank.clone() }) }
+            if read_style(w) is .Some(style) {
+                return .Some(Atom { what: .Manner, style, ..blank.clone() })
+            }
+            .None
+        }
+    }
+}
+
+/// Reads one word. A cell name gives as many atoms as the cell has. `grid` is the step of the grid it stands in, or zero.
+priv fn read_word(mut r: Reader, w: str, line: i64, col: i64, grid: i64) -> Vec<Atom> {
+    let blank = Atom { what: .Empty, tones: [], line, col }
+    if plain_word(w, blank, grid) is .Some(a) { return [a] }
+    let c = w.byte(0)
+    if c == '%' || c == 'R' { return r.whole_bars(w, blank) }
+    if c >= 'a' && c <= 'z' {
+        if r.cell_at(w) is .Some((cell, end)) { return use_cell(mut r, cell, w, end, line, col, grid) }
+    }
+    match c {
+        'r' | '_' | 'x' | 'X' | 'o' => {
+            let (long, marks, end) = r.length_and_marks(w, 1, blank, grid)
+            if end == w.len() {
+                return [
+                    match c {
+                        'r' => Atom { what: .Rest, long, ..blank.clone() }
+                        '_' => Atom { what: .Hold, long, marks, ..blank.clone() }
+                        _ => Atom { what: .Hit, long, marks, word: w[0..1].clone(), ..blank.clone() }
+                    }
+                ]
+            }
+        }
+        _ => {}
+    }
+    r.pitches(w, blank, grid)
+}
+
+/// Reads `%`, `%*3`, `R` or `R*3`.
+priv fn Reader.whole_bars(mut r: Reader, w: str, blank: Atom) -> Vec<Atom> {
+    let times: i64 = 1
+    if w.len() > 1 {
+        if w.byte(1) != '*' {
+            complain(
+                mut r, blank.line, blank.col, "`$w` is not a whole-bar sign",
+                "% repeats the bar before, %*3 does it three times, R*3 rests for three bars"
+            )
+            return []
+        }
+        times = whole(w[2..w.len()]) ?? 1
+    }
+    let value = times.to_f64()
+    [
+        if w.byte(0) == '%' {
+            Atom { what: .Again, value, ..blank.clone() }
+        } else {
+            Atom { what: .Rest, value, long: -1, ..blank.clone() }
+        }
+    ]
+}
+
+/// Reads the end of a word: its length, which is the last one written if it has none, then its marks. Gives where they stop.
+priv fn Reader.length_and_marks(mut r: Reader, w: str, start: u64, blank: Atom, grid: i64) -> (i64, Marks, u64) {
+    let (long, i) = read_long(w, start)
+    if grid > 0 && long > 0 {
+        complain(
+            mut r, blank.line, blank.col, "`$w` gives a length inside a grid",
+            "the grid sets every length; use _ to hold for another step"
+        )
+    }
+    if long > 0 { r.long = long }
+    let (marks, end) = read_marks(w, i)
+    (if grid > 0 { grid } else { r.long }, marks, end)
+}
+
+/// Reads pitches, stacked with +, or a run from one to another.
+priv fn Reader.pitches(mut r: Reader, w: str, blank: Atom, grid: i64) -> Vec<Atom> {
+    let (line, col) = (blank.line, blank.col)
     let tones: Vec<Tone> = []
     let i: u64 = 0
-    let ok = true
     loop {
-        let (t, j) = r.tone(w, i)
-        if t is .Some(x) { tones.push(x); i = j } else { ok = false; break }
-        if i < n && w.byte(i) == '+' { i += 1; continue }
-        break
-    }
-    if !ok { r.puzzled(w, line, col); return [] }
-    let to: Option<Tone> = .None
-    if i < n && w.byte(i) == '/' {
-        let (t, j) = r.tone(w, i + 1)
-        if t is .Some(x) { to = .Some(x); i = j } else { r.wrong(line, col, "`$w` starts a run but does not say where to", "write the note it runs up to: 1/1'q runs from 1 to just under the next 1, which you then write"); return [] }
-    }
-    let (t, j) = read_long(w, i)
-    if grid > 0 && t > 0 { r.wrong(line, col, "`$w` gives a length inside a grid", "the grid sets every length; use _ to hold for another step") }
-    if t > 0 { r.long = t }
-    let (marks, k) = read_marks(w, j)
-    if k != n { r.puzzled(w, line, col); return [] }
-    one(Atom { what: .Note, tones, to, long: if grid > 0 { grid } else { r.long }, marks, ..blank })
-}
-fn read_marks(w: str, start: u64) -> (Marks, u64) {
-    let m = Marks {}
-    let i = start
-    while i < w.len() {
-        let c = w.byte(i)
-        if c == '!' { m.outside = true } else if c == '~' { m.lean = true } else if c == '>' { m.accent = true } else if c == '^' { m.strong = true } else if c == '*' { m.short = true }
-        else if c == '-' { m.broad = true } else if c == '?' { m.ghost = true } else if c == '$' { m.rolled = true } else if c == '=' { m.shaken = true } else { return (m, i) }
+        let (tone, end) = read_tone(r.key, w, i)
+        let .Some(t) = tone else {
+            puzzle_over(mut r, w, line, col)
+            return []
+        }
+        tones.push(t)
+        i = end
+        if i >= w.len() || w.byte(i) != '+' { break }
         i += 1
     }
-    (m, i)
-}
-/// Says what a word that cannot be read might have been meant to be.
-fn Reader.puzzled(mut r: Reader, w: str, line: i64, col: i64) {
-    let c = w.byte(0)
-    let last = w.byte(w.len() - 1)
-    let fix = if c == '8' || c == '9' || c == '0' { "scale degrees run from 1 to 7; write the 8th as 1' and the 9th as 2'" }
-        else if last == ',' && w.len() > 2 { "a breath needs a space before it: `5q ,`; a comma for the octave goes before the length: `5,q`" }
-        else if c >= 'a' && c <= 'g' && w.len() > 1 && (digit(w.byte(1)) >= 0 || w.byte(1) == '#') { "note names are capitals: D4q, F#5e, Bb3h" }
-        else if letter_of(c) >= 0 { "a named note needs its octave and then its length: D4q, F#5e., Bb3h" }
-        else if c == '<' { "stack notes with +, like 1+3+5h; a lone < starts a crescendo" }
-        else if c == '@' { "chord tones are @1 @3 @5 @6 @7 @9, or @b for the bass" }
-        else if c >= 'a' && c <= 'z' { "there is no cell with this name; make one above the sections with: cell NAME = 5,q. 1e 2q 3h" }
-        else { "a note is a degree or a name, then octave marks, then a length: 5q  1'e.  #4s!  D4h  @3q" }
-    r.wrong(line, col, "I cannot read `$w`", fix)
-}
-
-/// Puts a cell in, turned as asked: +2 -1 ' , [1..3] .inv .retro .aug .dim .fit .to(1) .seq(-1,3) *2
-fn Reader.use_cell(mut r: Reader, which: u64, w: str, start: u64, line: i64, col: i64, grid: i64) -> Vec<Atom> {
-    if grid > 0 { r.wrong(line, col, "a cell cannot stand inside a grid", "close the grid first"); return [] }
-    if r.depth > 4 { r.wrong(line, col, "cells are nested too deep here", "a cell cannot use itself"); return [] }
-    let (text, cl, cc) = (r.cells[which].text.clone(), r.cells[which].line, r.cells[which].col)
-    let keep = r.long
-    r.depth += 1
-    r.long = QUARTER
-    let body = r.music(text, cl, cc)
-    r.depth -= 1
-    r.long = keep
-    let n = w.len()
-    let i = start
-    let (repeat, seq_by, seq_n): (i64, i64, i64) = (1, 0, 1)
-    while i < n {
-        let c = w.byte(i)
-        if c == '\'' || c == ',' { let up: i64 = if c == '\'' { 7 } else { -7 }; for k in 0..body.len() { body[k] = lifted(body[k], up, true) }; i += 1; continue }
-        if c == '+' || c == '-' {
-            let j = i + 1
-            while j < n && digit(w.byte(j)) >= 0 { j += 1 }
-            let by = std.num.parse_i64(w[i + 1..j].clone()) ?? 0
-            if by == 0 { r.wrong(line, col, "`$w` does not say how many steps to move", "write a number of scale steps: ${r.cells[which].name}+2"); return [] }
-            for k in 0..body.len() { body[k] = lifted(body[k], if c == '-' { -by } else { by }, false) }
-            i = j; continue
+    let to: Option<Tone> = .None
+    if i < w.len() && w.byte(i) == '/' {
+        let (tone, end) = read_tone(r.key, w, i + 1)
+        if tone.is_none() {
+            complain(
+                mut r, line, col, "`$w` starts a run but does not say where to",
+                "write the note it runs up to: 1/1'q runs from 1 to just under the next 1, which you then write"
+            )
+            return []
         }
-        if c == '*' {
-            let j = i + 1
-            while j < n && digit(w.byte(j)) >= 0 { j += 1 }
-            repeat = std.num.parse_i64(w[i + 1..j].clone()) ?? 1
-            i = j; continue
-        }
-        if c == '[' {
-            let j = i
-            while j < n && w.byte(j) != ']' { j += 1 }
-            let span: str = w[i + 1..j].clone()
-            let ends = span.split("..")
-            let a = std.num.parse_i64(ends[0].trim()) ?? 0
-            let b = if ends.len() > 1 { std.num.parse_i64(ends[1].trim()) ?? 0 } else { a }
-            if a < 1 || b < a { r.wrong(line, col, "`$w` does not say which notes to keep", "count notes from 1: ${r.cells[which].name}[1..3]"); return [] }
-            body = some_of(body, a, b)
-            i = j + 1; continue
-        }
-        if c == '.' {
-            let j = i + 1
-            while j < n && w.byte(j) >= 'a' && w.byte(j) <= 'z' { j += 1 }
-            let name = w[i + 1..j].clone()
-            let args: Vec<i64> = []
-            if j < n && w.byte(j) == '(' {
-                let e = j
-                while e < n && w.byte(e) != ')' { e += 1 }
-                let inner = w[j + 1..e].clone()
-                if name == "to" {
-                    let (t, _k) = r.tone(inner, 0)
-                    let .Some(x) = t else { r.wrong(line, col, "`$w` does not say which note to end on", "write .to(1) or .to(D4)"); return [] }
-                    let k = body.len()
-                    while k > 0 && body[k - 1].what != .Note { k -= 1 }
-                    if k > 0 { body[k - 1].tones = [x] }
-                    i = e + 1; continue
-                }
-                for a in inner.split(",") { args.push(std.num.parse_i64(a.trim()) ?? 0) }
-                j = e + 1
-            }
-            if name == "inv" { inverted(mut body) } else if name == "retro" { backwards(mut body) } else if name == "aug" { for k in 0..body.len() { body[k].long = body[k].long * 2 } }
-            else if name == "dim" { for k in 0..body.len() { body[k].long = body[k].long / 2 } }
-            else if name == "fit" { for k in 0..body.len() { body[k].word = "fit" } }
-            else if name == "seq" && args.len() == 2 { seq_by = args[0]; seq_n = args[1] }
-            else { r.wrong(line, col, "`.$name` is not a way to turn a cell", "use .inv .retro .aug .dim .fit .to(1) .seq(-1,3), or +2 -1 ' , [1..3] *2"); return [] }
-            i = j; continue
-        }
-        r.wrong(line, col, "I cannot read the end of `$w`", "a cell can be turned with .inv .retro .aug .dim .fit .to(1) .seq(-1,3), or +2 -1 ' , [1..3] *2")
+        to = tone
+        i = end
+    }
+    let (long, marks, end) = r.length_and_marks(w, i, blank, grid)
+    if end != w.len() {
+        puzzle_over(mut r, w, line, col)
         return []
     }
-    let turn = w[start..n].clone()
-    let id: i64 = -1
-    for k in 0..r.turns.len() { if r.turns[k] == turn { id = k.to_i64() } }
-    if id < 0 { id = r.turns.len().to_i64(); r.turns.push(turn) }
-    let out: Vec<Atom> = []
-    for _ in 0..repeat { for s in 0..seq_n {
-        r.statements += 1
-        for a in body {
-            let b = lifted(a, seq_by * s, false)
-            b.cell = which.to_i64(); b.turn = id; b.statement = r.statements
-            b.line = line; b.col = col
-            out.push(b)
-        }
-    } }
-    out
+    [Atom { what: .Note, tones, to, long, marks, ..blank.clone() }]
 }
-/// An atom moved by scale steps, or by whole octaves. A chord tone moves up through its chord instead.
-fn lifted(a: Atom, by: i64, octave: bool) -> Atom {
-    let b = a.clone()
-    if by == 0 { return b }
-    for i in 0..b.tones.len() { b.tones[i] = moved(b.tones[i], by, octave) }
-    if a.to is .Some(t) { b.to = .Some(moved(t, by, octave)) }
-    b
-}
-fn moved(t: Tone, by: i64, octave: bool) -> Tone {
-    match t {
-        .Degree { step, alter } => Tone.Degree { step: step + by, alter },
-        .Fixed { step, alter } => Tone.Fixed { step: step + by, alter },
-        .OfChord { which, octave: o, up } => if octave { Tone.OfChord { which, octave: o + by / 7, up } } else { Tone.OfChord { which, octave: o, up: up + by } },
-        .Voice { which, octave: o } => if octave { Tone.Voice { which, octave: o + by / 7 } } else { Tone.Voice { which: which + by, octave: o } },
+
+/// Says what a word that cannot be read might have been meant to be.
+priv fn puzzle_over(mut r: Reader, w: str, line: i64, col: i64) {
+    let c = w.byte(0)
+    let last = w.byte(w.len() - 1)
+    let fix = if c == '8' || c == '9' || c == '0' {
+        "scale degrees run from 1 to 7; write the 8th as 1' and the 9th as 2'"
+    } else if last == ',' && w.len() > 2 {
+        "a breath needs a space before it: `5q ,`; a comma for the octave goes before the length: `5,q`"
+    } else if c >= 'a' && c <= 'g' && w.len() > 1 && (digit(w.byte(1)) >= 0 || w.byte(1) == '#') {
+        "note names are capitals: D4q, F#5e, Bb3h"
+    } else if letter_of(c) >= 0 {
+        "a named note needs its octave and then its length: D4q, F#5e., Bb3h"
+    } else if c == '<' {
+        "stack notes with +, like 1+3+5h; a lone < starts a crescendo"
+    } else if c == '@' {
+        "chord tones are @1 @3 @5 @6 @7 @9, or @b for the bass"
+    } else if c >= 'a' && c <= 'z' {
+        "there is no cell with this name; make one above the sections with: cell NAME = 5,q. 1e 2q 3h"
+    } else {
+        "a note is a degree or a name, then octave marks, then a length: 5q  1'e.  #4s!  D4h  @3q"
     }
-}
-/// Last note first. Held steps are folded into their notes, or they would hold the wrong ones.
-fn backwards(mut body: Vec<Atom>) {
-    let out: Vec<Atom> = []
-    for a in body {
-        if a.what == .Hold && out.len() > 0 { let k = out.len() - 1; out[k].long = out[k].long + a.long; continue }
-        out.push(a.clone())
-    }
-    out.reverse()
-    for i in 0..out.len() { let (o, c) = (out[i].opens, out[i].closes); out[i].opens = c; out[i].closes = o }
-    body = out
-}
-/// Upside down around its first note.
-fn inverted(mut body: Vec<Atom>) {
-    let axis: Option<Tone> = .None
-    for i in 0..body.len() {
-        if body[i].what != .Note || body[i].tones.len() == 0 { continue }
-        if axis.is_none() { axis = .Some(body[i].tones[0]) }
-        for j in 0..body[i].tones.len() {
-            let t = body[i].tones[j]
-            body[i].tones[j] = match axis {
-                .Some(.Degree { step: s0, .. }) => match t { .Degree { step, alter } => Tone.Degree { step: 2 * s0 - step, alter: -alter }, _ => t },
-                .Some(.Fixed { step: s0, .. }) => match t { .Fixed { step, alter } => Tone.Fixed { step: 2 * s0 - step, alter: -alter }, _ => t },
-                _ => t,
-            }
-        }
-    }
-}
-/// Notes a to b of a cell, with whatever stands between them.
-fn some_of(body: Vec<Atom>, a: i64, b: i64) -> Vec<Atom> {
-    let out: Vec<Atom> = []
-    let n: i64 = 0
-    for x in body {
-        if x.what == .Note || x.what == .Hit { n += 1 }
-        if n >= a && n <= b { out.push(x.clone()) }
-    }
-    out
+    complain(mut r, line, col, "I cannot read `$w`", fix)
 }

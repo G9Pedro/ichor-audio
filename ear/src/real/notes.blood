@@ -1,0 +1,96 @@
+/// Finding single notes in a recording, and probing one frequency at a time.
+namespace ear
+
+/// The strength of one frequency under a window that starts at `a`, and its phase.
+priv fn probe(x: [f32], a: u64, window: [f32], f: f32) -> (f32, f32) {
+    let w = 6.283185307179586 * f.to_f64() / 48000.0
+    // the phase counts from the start of the recording, so that a steady tone keeps it
+    let turn = w * a.to_f64()
+    let (cr, ci) = (std.f64.cos(turn).to_f32(), std.f64.sin(turn).to_f32())
+    let (kr, ki) = (std.f64.cos(w).to_f32(), std.f64.sin(w).to_f32())
+    let (r, i, re, im): (f32, f32, f32, f32) = (cr, ci, 0.0, 0.0)
+    for j in 0..window.len() {
+        if a + j >= x.len() { break }
+        let v = x[a + j] * window[j]
+        re += v * r
+        im -= v * i
+        let t = r * kr - i * ki
+        i = r * ki + i * kr
+        r = t
+    }
+    (re, im)
+}
+
+/// A soft-edged window of `n` samples that adds up to one.
+priv fn hann(n: u64) -> Vec<f32> {
+    let w: Vec<f32> = []
+    for i in 0..n { w.push((1.0 - std.f32.cos(TAU * (i.to_f32() + 0.5) / n.to_f32())) / n.to_f32()) }
+    w
+}
+
+/// Is this the distance from a note to one of its partials, in semitones?
+priv fn partial_gap(d: f32) -> bool {
+    for k in [12.0f32, 19.02, 24.0, 27.86, 31.02, 7.02] { if std.f32.abs(d - k) < 0.8 { return true } }
+    false
+}
+
+/// A note taken for one of its own partials has strong partials half way between the ones expected: put it right.
+priv fn settled(x: [f32], from: f32, to: f32, midi: f32) -> f32 {
+    let m = midi
+    for _ in 0..2u32 {
+        let f = hz(m)
+        if f < 60.0 { break }
+        let w = hann(std.num.clamp((8.0 * RATE / f).to_u64(), 1920, 12000))
+        let (at, between): (f32, f32) = (0.0, 0.0)
+        for i in 1..6u64 {
+            let a = sample(from + (to - from) * i.to_f32() / 6.0)
+            for k in 1..9u64 {
+                let (r, i1) = probe(x, a, w.view_of(), f * k.to_f32())
+                let (q, i2) = probe(x, a, w.view_of(), f * (k.to_f32() - 0.5))
+                at += r * r + i1 * i1
+                between += q * q + i2 * i2
+            }
+        }
+        if between < 0.05 * at { break }
+        m -= 12.0
+    }
+    m
+}
+
+/// Where single notes lie in a recording: start, end and pitch.
+priv fn notes_of(t: Tones, h: Nerve) -> Vec<(f32, f32, f32)> {
+    let out: Vec<(f32, f32, f32)> = []
+    let n = t.fine.len()
+    let top = peak(h.loud.view_of(), 0, h.glances)
+    let i: u64 = 0
+    while i < n {
+        if t.fine[i] <= 0.0 {
+            i += 1
+            continue
+        }
+        // hold on while the pitch stays. Gaps of a twentieth of a second do not end a note, nor does a third of a
+        // second in which one of its partials is taken for the note, if the note is there again afterwards
+        let (j, last, sum, w): (u64, u64, f32, f32) = (i, i, 0.0, 0.0)
+        while j < n {
+            let d = if t.fine[j] > 0.0 && w >= 1.0 { std.f32.abs(t.fine[j] - sum / w) } else { 0.0 }
+            if t.fine[j] > 0.0 && d < 0.75 {
+                sum = sum * 0.95 + t.fine[j]
+                w = w * 0.95 + 1.0
+                last = j
+            } else if j > last + (if t.fine[j] <= 0.0 || partial_gap(d) { 16 } else { 3 }) {
+                break
+            }
+            j += 1
+        }
+        let (a, b) = (i, last + 1)
+        let g = std.num.min((a + b) * 2, h.glances - 1)
+        if b - a >= 7
+            && peak(h.loud.view_of(), a * 4, std.num.min(b * 4, h.glances)) > 0.12 * top
+            && h.loud[g] > 0.03 * top
+        {
+            out.push((a.to_f32() * 0.02, b.to_f32() * 0.02, rank(t.fine[a..b], 0.5)))
+        }
+        i = last + 1
+    }
+    out
+}

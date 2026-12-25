@@ -1,0 +1,125 @@
+name: This sounds wrong
+description: A note, an instrument or a whole passage that does not sound as it should.
+title: "[sound] "
+labels: ["sound", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Your ears count for more than our measures here. Say what you hear in your own words; you do not need to know the cause.
+        **Using `gh` or a coding agent?** Keep every `### <label>` heading below, and see [CONTRIBUTING.md](https://github.com/G9Pedro/ichor-audio/blob/main/CONTRIBUTING.md).
+
+  - type: input
+    id: instrument
+    attributes:
+      label: Instrument
+      description: "Which one, or `all` for the hall or the mix."
+      placeholder: violin, bowed long
+    validations:
+      required: true
+
+  - type: dropdown
+    id: verification
+    attributes:
+      label: Verification status
+      options:
+        - I listened to a rendering I made myself
+        - I listened to a rendering somebody else made
+        - I only saw it in a measurement (nobody has listened)
+    validations:
+      required: true
+
+  - type: textarea
+    id: song
+    attributes:
+      label: Song text or a small phrase
+      description: "The fewer notes the better: one part and one bar is ideal. For a song from the repository, its name is enough."
+      render: text
+    validations:
+      required: true
+
+  - type: input
+    id: where
+    attributes:
+      label: Bar or seconds
+      placeholder: "bar 5, or 0:12 to 0:14"
+    validations:
+      required: true
+
+  - type: textarea
+    id: hear
+    attributes:
+      label: What it sounds like
+      description: "Plain words: scratchy, hollow, like a toy, late, clicking, out of tune."
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: A real player or a recording to compare with helps. Link it; do not attach recordings you may not share.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: listening
+    attributes:
+      label: Headphones or speakers
+      options:
+        - Headphones or earbuds
+        - Speakers
+        - Laptop or phone speaker
+        - Both headphones and speakers
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Versions and computer
+      description: CONTRIBUTING.md has a command that collects this.
+      value: |
+        - Ichor commit (`git rev-parse --short HEAD`):
+        - Blood (`blood --version`):
+        - OS, version and arch:
+        - CPU and RAM:
+    validations:
+      required: true
+
+  - type: textarea
+    id: ear
+    attributes:
+      label: What the ear says (optional)
+      description: "The output of `ichor ear judge` or `ichor ear compare`, if you ran it."
+      render: text
+
+  - type: textarea
+    id: audio
+    attributes:
+      label: Audio (optional)
+      description: A few seconds in a zip file, or a link.
+
+  - type: dropdown
+    id: working-on-fix
+    attributes:
+      label: Are you working on a fix?
+      description: So that two people do not do the same work.
+      options:
+        - "No"
+        - Yes, planning to open a PR
+        - Maybe, waiting for an answer first
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched open and closed issues for the same thing.
+          required: true
+        - label: I say above whether a person has listened to it.
+          required: true
+        - label: I removed secrets and private paths, and everything I pasted is real output.
+          required: true

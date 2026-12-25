@@ -1,0 +1,93 @@
+name: Feature request
+description: An instrument, a rule, a measure, notation, or a command.
+title: "[feat] "
+labels: ["enhancement", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ichor is written in Blood, and every sound in it is computed. Ideas that need samples in the output do not fit.
+        **Using `gh` or a coding agent?** Keep every `### <label>` heading below, and see [CONTRIBUTING.md](https://github.com/G9Pedro/ichor-audio/blob/main/CONTRIBUTING.md).
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Composer (notation, critic, performance)
+        - Orchestra (instruments, hall, mixing)
+        - Ear (measures, judging, comparing)
+        - Command line
+        - Docs
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Commit checked
+      description: "The commit of `main` you looked at."
+      placeholder: 2ffbe86
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem and use
+      description: What do you want to write, hear or find out, and what is in the way?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed design
+      description: The smallest thing that would do. For notation, show how it would look in a song. For a model or a measure, name the source it follows.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: impact
+    attributes:
+      label: Impact on existing songs
+      options:
+        - None
+        - Changes how existing songs sound
+        - Changes the notation or a file format
+        - Changes what the critic or the ear reports
+        - Unsure
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Related issues, sources, or open questions
+
+  - type: dropdown
+    id: working-on-pr
+    attributes:
+      label: Are you planning to open a PR?
+      options:
+        - "No"
+        - Yes, once the design is agreed
+        - Yes, already working on it
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched open and closed issues for the same thing.
+          required: true
+        - label: This needs no recordings in the output.
+          required: true

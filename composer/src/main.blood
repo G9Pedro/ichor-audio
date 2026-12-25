@@ -1,39 +1,68 @@
 /// `composer check SONG`, `composer play SONG OUT.notes`, and the other ways to look at a score.
 namespace composer
 
-const HELP: str = "composer check SONG             read a score and say what is wrong with it\ncomposer play SONG OUT.notes    perform it, into a note file for the orchestra\ncomposer show SONG [--svg OUT.svg]   see it: who plays when, chords, cells, the peak and the cues\ncomposer reduce SONG            tune, bass and chords only\ncomposer hum SONG PART          one line in words\n"
+priv const HELP: str = """
+    composer check SONG             read a score and say what is wrong with it
+    composer play SONG OUT.notes    perform it, into a note file for the orchestra
+    composer show SONG [--svg OUT.svg]   see it: who plays when, chords, cells, the peak and the cues
+    composer reduce SONG            tune, bass and chords only
+    composer hum SONG PART          one line in words
+
+    """
 
 /// Reads the words after the program name, does one thing, and returns 0 when the score passes, 1 when it does not, 2 when asked wrongly.
 pub fn serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     let what = args.get_cloned(0) ?? ""
     let path = args.get_cloned(1) ?? ""
-    if what == "" || path == "" { say(HELP); return 2 }
-    let text = std.sys.Fs.read_text(path) catch { _ => { std.sys.Stdio.eprintln("I cannot open $path."); return 2 } }
+    if what == "" || path == "" { return answer(HELP, 2) }
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => { return sorry("I cannot open $path.") }
+        std.Malformed { .. } => { return sorry("$path is not plain text.") }
+    }
     let song = read_song(text)
-    let bad = false
-    for r in song.remarks { if r.level == .Error { bad = true } }
-    if what == "check" { if !bad { criticise(mut song) }; say(song.report()); return if song.passes() { 0 } else { 1 } }
-    if bad { say(song.report()); return 1 }
-    if what == "play" {
-        let out = args.get_cloned(2) ?? ""
-        if out == "" { say(HELP); return 2 }
-        std.sys.write_text(out, perform(song).text()) catch { _ => { std.sys.Stdio.eprintln("I cannot write $out."); return 2 } }
-        return 0
-    }
-    if what == "show" {
-        if (args.get_cloned(2) ?? "") == "--svg" {
-            let out = args.get_cloned(3) ?? ""
-            if out == "" { say(HELP); return 2 }
-            std.sys.write_text(out, song.svg()) catch { _ => { std.sys.Stdio.eprintln("I cannot write $out."); return 2 } }
-            return 0
+    // a score that cannot be read is only ever told what to mend
+    if !song.passes() { return answer(song.report(), 1) }
+    match what {
+        "check" => {
+            criticise(mut song)
+            answer(song.report(), if song.passes() { 0 } else { 1 })
         }
-        say(song.show()); return 0
+        "play" => {
+            let out = args.get_cloned(2) ?? ""
+            if out == "" { answer(HELP, 2) } else { save(out, perform(song).text()) }
+        }
+        "show" => {
+            if (args.get_cloned(2) ?? "") != "--svg" { return answer(song.show(), 0) }
+            let out = args.get_cloned(3) ?? ""
+            if out == "" { answer(HELP, 2) } else { save(out, song.svg()) }
+        }
+        "reduce" => answer(song.reduce(), 0)
+        "hum" => answer(song.hum(args.get_cloned(2) ?? ""), 0)
+        _ => answer(HELP, 2)
     }
-    if what == "reduce" { say(song.reduce()); return 0 }
-    if what == "hum" { say(song.hum(args.get_cloned(2) ?? "")); return 0 }
-    say(HELP)
+}
+
+/// The command, on the machine it is started on.
+pub fn main() -> u8 { provide { std.sys.Host } { serve(std.os.args()) } }
+
+/// Says what went wrong, and gives back the exit code for it.
+priv fn sorry(t: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(t)
     2
 }
 
-pub fn main() -> u8 { provide { std.sys.Host } { serve(std.os.args()) } }
-fn say(t: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out(t) catch { _ => {} } }
+/// Prints an answer and gives back the exit code that goes with it.
+priv fn answer(t: str, code: u8) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out(t) catch {
+        std.sys.IoError { .. } => { return sorry("I cannot write the answer.") }
+    }
+    code
+}
+
+/// Writes a file and gives back the exit code.
+priv fn save(path: str, t: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    std.sys.write_text(path, t) catch {
+        std.sys.IoError { .. } => { return sorry("I cannot write $path.") }
+    }
+    0
+}

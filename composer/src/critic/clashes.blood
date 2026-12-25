@@ -1,0 +1,74 @@
+/// Clashes between parts: a lean whose answer is already sounding beside it, and plain grinding.
+namespace composer
+
+/// How long two parts rub a half step or a flat ninth apart, or nothing if they do not.
+priv fn Study.rub(q: Study, a: Sound, b: Sound) -> Option<f64> {
+    if b.end <= a.at || b.part == a.part || b.role == .Bass || b.role == .Drum || b.midi < 48 {
+        return .None
+    }
+    let d = size(a.midi - b.midi)
+    if d != 1 && d != 13 { return .None }
+    let secs = q.clock.time(least(a.end, b.end)) - q.clock.time(most(a.at, b.at))
+    if secs < 0.25 { .None } else { .Some(secs) }
+}
+
+/// A lean whose answer is already sounding beside it, and plain clashes between parts.
+priv fn check_clashes(mut s: Song, q: Study) {
+    for a in q.sounds {
+        let e = s.notes[a.ev]
+        if a.role == .Bass || a.role == .Drum || e.run { continue }
+        let .Some(k) = s.chord_at(e.at) else { continue }
+        let c = s.chords[k].chord.clone()
+        // one remark for one lean, about whoever spoils it most
+        let (worst, hard, lasts): (Option<Sound>, bool, f64) = (.None, false, 0.0)
+        for b in q.sounds {
+            if b.at >= a.end { break }
+            let .Some(secs) = q.rub(a, b) else { continue }
+            let f = s.notes[b.ev]
+            if f.run { continue }
+            let close = size(a.midi - b.midi) == 1
+            let (mine, theirs) = (c.holds(e.midi), c.holds(f.midi))
+            if mine && theirs && !c.empty {
+                if !close && secs > 0.6 && a.midi < b.midi && !s.has_style("minimal") {
+                    let pair = "${s.name_of(e)} and the ${s.name_of(f)} of ${s.parts[b.part].name}"
+                    s.fault(
+                        .Warning, "H04 spoiled lean", e,
+                        "$pair stand a flat ninth apart for ${plain(secs)} s: both belong to ${c.name}, and it still grates",
+                        "turn the chord over so the lower one is on top, or drop one of them"
+                    )
+                }
+            } else if theirs && !mine {
+                let leaning = e.leans >= 0 || s.weight(e.at) >= 2
+                // an answer lying an octave under the lean is the old and good way to do it
+                if !leaning || a.midi - b.midi == 13 { continue }
+                let harsh = close && secs > 0.5 && s.tools[b.tool].breath > 0.0 && f.style != .Pluck
+                if worst.is_none() || (harsh && !hard) {
+                    worst = .Some(b)
+                    hard = harsh
+                    lasts = secs
+                }
+            } else if !mine && !theirs && a.part < b.part {
+                let pair = "${s.name_of(e)} here and ${s.name_of(f)} in ${s.parts[b.part].name}"
+                s.fault(
+                    .Error, "L06 clash", e,
+                    "$pair grind against each other for ${plain(secs)} s, and neither belongs to ${c.name}",
+                    "move one of them to a note of ${c.name}"
+                )
+            }
+        }
+        if worst is .Some(b) { say_spoiled(mut s, a, b, hard, lasts) }
+    }
+}
+
+/// The remark about a lean that somebody has answered too soon.
+priv fn say_spoiled(mut s: Song, a: Sound, b: Sound, hard: bool, secs: f64) {
+    let (e, f) = (s.notes[a.ev], s.notes[b.ev])
+    let who = s.parts[b.part].name.clone()
+    let gap = if size(a.midi - b.midi) == 1 { "a half step away" } else { "a flat ninth above" }
+    let answer = "$who is already holding ${s.name_of(f)}, the answer, $gap for ${plain(secs)} s"
+    s.fault(
+        if hard { .Error } else { .Warning }, "H04 spoiled lean", e,
+        "${s.name_of(e)} leans, and $answer: the question is spoiled${if hard { " and it sounds like a mistake" } else { "" }}",
+        "take ${s.name_of(f)} out of $who until the lean resolves, or put it an octave lower than the lean"
+    )
+}

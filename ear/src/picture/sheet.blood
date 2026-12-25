@@ -1,0 +1,89 @@
+/// The sheet the picture is drawn on: one time axis, with lanes under each other.
+namespace ear
+
+priv const PAPER: u32 = 0x191919
+priv const WHITE: u32 = 0xefefef
+priv const GREY: u32 = 0xa8a8a8
+priv const BLUE: u32 = 0x338ced
+priv const GREEN: u32 = 0x00a888
+priv const AMBER: u32 = 0xd28e05
+priv const ORANGE: u32 = 0xe76624
+
+/// How wide the sheet is, and what the names on the left and the values on the right take of it.
+priv const WIDE: f32 = 2400.0
+priv const LEFT: f32 = 292.0
+priv const RIGHT: f32 = 96.0
+
+/// Where things go: the canvas, the stretch of time it shows in seconds, and the ceiling of the next lane.
+priv struct Sheet { priv c: Canvas, priv from: f32, priv to: f32, priv y: f32 }
+
+/// The ceiling of a lane and how high the lane is.
+@derive(Copy)
+priv struct Lane { priv top: f32, priv high: f32 }
+
+/// Whether a moment is in the stretch shown.
+priv fn shows(s: Sheet, t: f32) -> bool { t >= s.from && t <= s.to }
+
+/// Where a moment falls across the sheet.
+priv fn x_of(s: Sheet, t: f32) -> f32 { LEFT + (t - s.from) / (s.to - s.from) * (s.c.wide.to_f32() - LEFT - RIGHT) }
+
+/// Where the lanes end on the right.
+priv fn edge(s: Sheet) -> f32 { s.c.wide.to_f32() - RIGHT }
+
+/// The steps that fall on one column of dots.
+priv fn steps_at(s: Sheet, x: u64, n: u64) -> (u64, u64) {
+    let per = (s.to - s.from) * PACE / (edge(s) - LEFT)
+    let a = std.num.min((s.from * PACE + (x.to_f32() - LEFT) * per).to_u64(), n - 1)
+    (a, std.num.clamp((s.from * PACE + (x.to_f32() - LEFT + 1.0) * per).to_u64(), a + 1, n))
+}
+
+/// Starts a lane: its name, a line of explanation in smaller letters, and a floor.
+priv fn lane(mut s: Sheet, name: str, note: str, more: str, high: f32) -> Lane {
+    let top = s.y
+    s.c.fill(LEFT, top, edge(s), top + high, ink(0x202020), 1.0)
+    s.c.text(name, 14.0, top + 24.0, 19.0, ink(WHITE))
+    s.c.text(note, 14.0, top + 50.0, 14.0, ink(GREY))
+    s.c.text(more, 14.0, top + 73.0, 14.0, ink(GREY))
+    s.y = top + high + 14.0
+    Lane { top, high }
+}
+
+/// Draws a curve as an area with a line on top. `most` is the value at the ceiling.
+priv fn curve(mut s: Sheet, v: [f32], at: Lane, least: f32, most: f32, k: u32) {
+    let col = ink(k)
+    let (top, high) = (at.top, at.high)
+    let last: f32 = -1.0
+    for x in LEFT.to_u64()..edge(s).to_u64() {
+        let (a, b) = steps_at(s, x, v.len())
+        // between two steps the curve runs straight; over many it takes their middle
+        let u = s.from * PACE + (x.to_f32() - LEFT) * (s.to - s.from) * PACE / (edge(s) - LEFT) - 0.5
+        let i = std.num.max(u, 0.0).to_u64()
+        let one = if b - a > 1 || i + 1 >= v.len() {
+            over(v, a, b)
+        } else {
+            mix(v[i], v[i + 1], std.num.clamp(u - i.to_f32(), 0.0, 1.0))
+        }
+        let q = std.num.clamp((one - least) / (most - least), 0.0, 1.0)
+        let y = top + high - q * (high - 6.0)
+        s.c.fill(x.to_f32(), y, x.to_f32() + 1.0, top + high, col, 0.26)
+        if last >= 0.0 { s.c.stroke(x.to_f32() - 1.0, last, x.to_f32(), y, 1.4, col, 0.9) }
+        last = y
+    }
+}
+
+/// A faint level line with its value at the right edge.
+priv fn level(mut s: Sheet, at: Lane, q: f32, name: str) {
+    let y = at.top + at.high - q * (at.high - 6.0)
+    s.c.fill(LEFT, y - 0.5, edge(s), y + 0.5, ink(WHITE), 0.16)
+    s.c.text(name, edge(s) + 8.0, y + 7.0, 15.0, ink(GREY))
+}
+
+/// Writes the first of these labels that fits in `room`, or none of them.
+priv fn write_fitting(mut s: Sheet, labels: [str], room: f32, x: f32, y: f32) {
+    for l in labels {
+        if text_width(l, 16.0) < room {
+            s.c.text(l, x, y, 16.0, ink(WHITE))
+            return
+        }
+    }
+}

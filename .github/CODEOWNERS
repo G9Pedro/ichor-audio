@@ -1,0 +1,8 @@
+# Normal code can be merged without the owner. The plumbing needs the owner's approval.
+/.github/ @G9Pedro
+/AGENTS.md @G9Pedro
+/workspace.blood @G9Pedro
+/LICENSE @G9Pedro
+*.yml @G9Pedro
+*.yaml @G9Pedro
+*.sh @G9Pedro

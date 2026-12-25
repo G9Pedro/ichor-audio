@@ -1,0 +1,228 @@
+/// One note taken apart into its traits.
+namespace ear
+
+/// How many samples lie between two looks at the pitch: 5 ms.
+priv const HOP: u64 = 240
+
+/// How many samples lie between two looks at the level: 2.5 ms.
+priv const LEVEL_HOP: u64 = 120
+
+/// How many samples lie between two looks at the partials: 10 ms.
+priv const PARTIAL_HOP: u64 = 480
+
+/// Where a note speaks and where its body lies, in samples.
+@derive(Copy)
+priv struct Body {
+    priv speaks: u64
+    priv from: u64
+    priv to: u64
+    /// The attack in ms, only for a note that comes out of quiet.
+    priv attack: Option<f32>
+}
+
+/// Finds the body of a note from its envelope; none when the note is too short to tell.
+priv fn body_of(x: [f32], from: f32, to: f32, f0: f32, before: f32, longest: f32) -> Option<Body> {
+    let start = if from > 0.12 { std.num.max(from - 0.12, before) } else { 0.0 }
+    // over a period and a half at least
+    let span = std.num.max(sample(0.006), (1.5 * RATE / f0).to_u64())
+    let (first, end) = (sample(start), std.num.min(sample(to + 0.05), x.len()))
+    let level: Vec<f32> = []
+    let i = first
+    while i + span < end {
+        let s: f32 = 0.0
+        for j in i..(i + span) { s += x[j] * x[j] }
+        level.push(db(s / span.to_f32()))
+        i += LEVEL_HOP
+    }
+    if level.len() < 24 { return .None }
+    let top = peak(level.view_of(), 0, std.num.min(level.len(), 600))
+    let on: u64 = 0
+    while on < level.len() && level[on] < top - 20.0 { on += 1 }
+    let up = on
+    while up < level.len() && level[up] < top - 3.0 { up += 1 }
+    let off = level.len() - 1
+    while off > up && level[off] < top - 12.0 { off -= 1 }
+    let body = first + up * LEVEL_HOP + sample(0.03)
+    let fresh = on > 2 || start <= 0.0
+    .Some(Body {
+        speaks: first + on * LEVEL_HOP
+        from: body
+        to: std.num.min(first + off * LEVEL_HOP, body + sample(longest))
+        attack: if fresh { .Some(std.num.max((up - on).to_f32() * 2.5, 2.5)) } else { .None }
+    })
+}
+
+/// How many samples one look at the pitch covers: five periods.
+priv fn pitch_window(f0: f32) -> u64 { std.num.clamp((5.0 * RATE / f0).to_u64(), 960, 8192) }
+
+/// Cents away from `f0` every 5 ms between two samples, from how the phases of the first partials turn.
+priv fn bends(x: [f32], w: [f32], f0: f32, a: u64, b: u64) -> Vec<f32> {
+    let last: Vec<(f32, f32)> = Vec.filled(5, (0.0, 0.0))
+    let o: Vec<f32> = []
+    let at = a
+    while at + w.len() < b {
+        let (num, den): (f32, f32) = (0.0, 0.0)
+        for k in 1..5u64 {
+            let kf = k.to_f32()
+            if k > 1 && kf * f0 > 2000.0 { break }
+            let (re, im) = probe(x, at, w, kf * f0)
+            let (pr, pi) = last[k]
+            let (cr, ci) = (re * pr + im * pi, im * pr - re * pi)
+            if at > a {
+                let d = std.f32.atan2(ci, cr) / TAU * RATE / HOP.to_f32()
+                let g = kf * kf * (re * re + im * im)
+                num += g * d / kf
+                den += g
+            }
+            last[k] = (re, im)
+        }
+        if at > a {
+            o.push(
+                if den > 0.0 { 1731.234 * std.f32.ln(std.num.max(1.0 + num / den / f0, 0.5)) } else { 0.0 }
+            )
+        }
+        at += HOP
+    }
+    o
+}
+
+/// Takes one note apart. `longest` caps how much of its body is looked at, so that long and short notes compare.
+priv fn touch(x: [f32], from: f32, to: f32, midi: f32, before: f32, longest: f32) -> Touch {
+    let v: Vec<f32> = Vec.filled(TRAITS.len(), NONE)
+    let f0 = hz(midi)
+    if body_of(x, from, to, f0, before, longest) is .Some(body) {
+        if body.attack is .Some(ms) { v[ATTACK] = ms }
+        let cents = bends(x, hann(pitch_window(f0)).view_of(), f0, body.from, body.to)
+        measure_pitch(x, f0, body, cents, mut v)
+        let l = levels_of(x, f0, body, cents)
+        measure_noise(l, f0, mut v)
+        if l.tone.len() >= 24 {
+            measure_movement(l, mut v)
+            let length = (std.num.max(body.to, body.from) - body.from).to_f32() / RATE
+            if length >= 0.3 { v[FADE] = std.num.clamp(slope(l.tone), -60.0, 60.0) }
+        }
+    }
+    Touch { from, to, midi, v }
+}
+
+/// Scoop, drift and vibrato, from how the phases of the first partials turn.
+priv fn measure_pitch(x: [f32], f0: f32, body: Body, cents: Vec<f32>, mut v: Vec<f32>) {
+    if cents.len() < 40 { return }
+    if body.attack is .Some(_) {
+        let size = pitch_window(f0)
+        let end = std.num.min(body.speaks + size + sample(0.05), x.len())
+        let early = bends(x, hann(size).view_of(), f0, body.speaks, end)
+        if early.len() > 3 {
+            v[SCOOP] = std.num.clamp(rank(early.view_of(), 0.5) - rank(cents.view_of(), 0.5), -150.0, 150.0)
+        }
+    }
+    // slower than about 3 a second, and what is left
+    let slow = smooth(smooth(cents.view_of(), 30).view_of(), 30)
+    let quick = smooth([cents[k] - slow[k] for k in 0..cents.len()].view_of(), 3)
+    v[DRIFT] = std.num.max(spread(slow.view_of()), 0.05)
+    if cents.len() < 100 { return }
+    // depth is half the way from the lowest to the highest point of a steady swing
+    v[VIBRATO_DEPTH] = std.num.max(1.4142 * spread(quick.view_of()), 0.05)
+    let (best, period): (f32, u64) = (0.0, 0)
+    for lag in 22..67u64 {
+        let c = alike(quick[0..(quick.len() - lag)], quick[lag..quick.len()])
+        if c > best {
+            best = c
+            period = lag
+        }
+    }
+    if best > 0.4 && v[VIBRATO_DEPTH] > 4.0 { v[VIBRATO_RATE] = 200.0 / period.to_f32() }
+}
+
+/// Levels along a note in decibels: each partial, all of them together, and what lies between them below and above
+/// 3 kHz, against the partials.
+priv struct Levels {
+    priv partials: Vec<Vec<f32>>
+    priv tone: Vec<f32> = []
+    priv noise: Vec<f32> = []
+    priv air: Vec<f32> = []
+}
+
+/// Follows the partials along a note, and its pitch with them.
+priv fn levels_of(x: [f32], f0: f32, body: Body, cents: Vec<f32>) -> Levels {
+    let most = std.num.clamp((9000.0 / f0).to_u64(), 3, 24)
+    let l = Levels { partials: [Vec.new() for _ in 0..most] }
+    let w = hann(std.num.clamp((6.0 * RATE / f0).to_u64(), 960, 9600))
+    let at = if body.to > body.from + w.len() { body.from } else { body.speaks }
+    let stop = std.num.max(body.to, std.num.min(at + w.len() + 4 * PARTIAL_HOP, x.len()))
+    while at + w.len() < stop {
+        let bend = if cents.len() > 0 && at >= body.from {
+            let middle = at + w.len() / 2 - pitch_window(f0) / 2
+            cents[std.num.min(middle.saturating_sub(body.from) / HOP, cents.len() - 1)]
+        } else {
+            0.0
+        }
+        let f = f0 * std.f32.exp(bend * 0.00057762265)
+        let (all, between, high): (f32, f32, f32) = (0.0, 0.0, 0.0)
+        for k in 0..most {
+            let kf = (k + 1).to_f32()
+            let g = power(probe(x, at, w.view_of(), f * kf))
+            all += g
+            l.partials[k].push(db(g))
+            let e = power(probe(x, at, w.view_of(), f * (kf + 0.5)))
+            if f * (kf + 0.5) > 3000.0 { high += e } else { between += e }
+        }
+        l.tone.push(db(all))
+        l.noise.push(db(between) - db(all))
+        l.air.push(db(high) - db(all))
+        at += PARTIAL_HOP
+    }
+    l
+}
+
+priv fn power(z: (f32, f32)) -> f32 { z.0 * z.0 + z.1 * z.1 }
+
+/// Noise, air and brightness.
+priv fn measure_noise(l: Levels, f0: f32, mut v: Vec<f32>) {
+    if l.tone.len() < 3 { return }
+    v[NOISE] = std.num.max(rank(l.noise.view_of(), 0.5), -90.0)
+    if f0 * l.partials.len().to_f32() > 3500.0 { v[AIR] = std.num.max(rank(l.air.view_of(), 0.5), -90.0) }
+    let (num, den): (f32, f32) = (0.0, 0.0)
+    for k in 0..l.partials.len() {
+        let g = undb(0.5 * mean(l.partials[k].view_of()))
+        num += g * (k + 1).to_f32()
+        den += g
+    }
+    v[BRIGHTNESS] = num / std.num.max(den, 0.0000000000001)
+}
+
+/// Flutter in level, and how the partials move against each other.
+priv fn measure_movement(l: Levels, mut v: Vec<f32>) {
+    let slow = smooth(smooth(l.tone.view_of(), 12).view_of(), 12)
+    let quick = [l.tone[k] - slow[k] for k in 0..l.tone.len()]
+    v[FLUTTER] = std.num.max(spread(quick.view_of()), 0.01)
+    // partials within 35 dB of the strongest count
+    let tops = [rank(p.view_of(), 0.5) for p in l.partials]
+    let best = peak(tops.view_of(), 0, tops.len())
+    let heard = [k for k in 0..tops.len() if tops[k] >= best - 35.0]
+    if heard.len() < 2 { return }
+    let (moves, joint, pairs): (f32, f32, f32) = (0.0, 0.0, 0.0)
+    for i in 0..heard.len() {
+        let p: view Vec<f32> = l.partials[heard[i]]
+        moves += spread([p[j] - l.tone[j] for j in 0..l.tone.len()].view_of())
+        for q in heard[(i + 1)..heard.len()] {
+            joint += alike(p.view_of(), l.partials[q].view_of())
+            pairs += 1.0
+        }
+    }
+    v[MOVEMENT] = std.num.max(moves / heard.len().to_f32(), 0.01)
+    v[LOOSENESS] = std.num.clamp(1.0 - joint / std.num.max(pairs, 1.0), 0.0, 2.0)
+}
+
+/// The slope of the straight line through a level read every 10 ms, in decibels a second.
+priv fn slope(tone: Vec<f32>) -> f32 {
+    let (sx, sy, sxx, sxy, n): (f32, f32, f32, f32, f32) = (0.0, 0.0, 0.0, 0.0, tone.len().to_f32())
+    for k in 0..tone.len() {
+        let t = k.to_f32() * 0.01
+        sx += t
+        sy += tone[k]
+        sxx += t * t
+        sxy += t * tone[k]
+    }
+    (n * sxy - sx * sy) / std.num.max(n * sxx - sx * sx, 0.000001)
+}

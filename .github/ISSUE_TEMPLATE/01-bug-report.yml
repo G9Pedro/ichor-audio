@@ -1,0 +1,129 @@
+name: Bug report
+description: A crash, a wrong answer, or a build that fails.
+title: "[bug] "
+labels: ["bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for telling us. If a piece sounds wrong but nothing breaks, use **This sounds wrong** instead.
+        **Using `gh` or a coding agent?** Keep every `### <label>` heading below, and see [CONTRIBUTING.md](https://github.com/G9Pedro/ichor-audio/blob/main/CONTRIBUTING.md).
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Which part goes wrong?
+      options:
+        - Composer (notation, critic, performance)
+        - Orchestra (instruments, hall, mixing)
+        - Ear (measures, judging, comparing)
+        - Command line
+        - Docs
+        - Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Severity
+      options:
+        - It crashes, loses work, or does not build
+        - Broken, with no way around it
+        - Broken, with a way around it
+        - Minor
+    validations:
+      required: true
+
+  - type: dropdown
+    id: verification
+    attributes:
+      label: Verification status
+      description: Be exact. Findings from reading alone are welcome when they say so.
+      options:
+        - Reproduced by running the command
+        - Reproduced in a test
+        - Found by reading the source only (not run)
+    validations:
+      required: true
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: One or two plain sentences.
+      placeholder: "`ichor check` stops with a trap when a cell has no name."
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Versions and computer
+      description: CONTRIBUTING.md has a command that collects this.
+      value: |
+        - Ichor commit (`git rev-parse --short HEAD`):
+        - Blood (`blood --version`):
+        - OS, version and arch:
+        - CPU and RAM:
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: The exact command and the smallest song or sound that shows it.
+      placeholder: |
+        1. Save this as small.song: ...
+        2. Run `./ichor check small.song`
+        How often: always / sometimes (X of Y runs)
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected-actual
+    attributes:
+      label: Expected vs. actual behavior
+      value: |
+        **Expected:**
+
+        **Actual:**
+    validations:
+      required: true
+
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: The lines that matter, as they were printed.
+      render: text
+
+  - type: textarea
+    id: cause
+    attributes:
+      label: Suspected cause or code pointers (optional)
+      description: Files, lines, names. Say what you checked and what you guess.
+
+  - type: dropdown
+    id: working-on-fix
+    attributes:
+      label: Are you working on a fix?
+      description: So that two people do not do the same work.
+      options:
+        - "No"
+        - Yes, planning to open a PR
+        - Maybe, waiting for an answer first
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched open and closed issues for the same thing.
+          required: true
+        - label: I removed secrets and private paths, and everything I pasted is real output.
+          required: true

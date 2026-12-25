@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: How to write a song
+    url: https://github.com/G9Pedro/ichor-audio/blob/main/composer/README.md
+    about: The notation on one page, a complete piece, and what the critic says.
+  - name: Report a security problem
+    url: https://github.com/G9Pedro/ichor-audio/security/advisories/new
+    about: Private. Please do not open a public issue.

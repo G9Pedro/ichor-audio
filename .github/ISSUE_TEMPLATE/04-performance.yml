@@ -1,0 +1,72 @@
+name: Performance report
+description: Playing, checking or listening takes too long or too much memory.
+title: "[perf] "
+labels: ["performance", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Measured numbers only, please; no estimates. Wind players practise notes they meet for the first time, so say whether `habits/` already had them.
+        **Using `gh` or a coding agent?** Keep every `### <label>` heading below, and see [CONTRIBUTING.md](https://github.com/G9Pedro/ichor-audio/blob/main/CONTRIBUTING.md).
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Playing (orchestra)
+        - Checking and performing (composer)
+        - Listening (ear)
+        - Building and testing
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Versions and computer
+      value: |
+        - Ichor commit (`git rev-parse --short HEAD`):
+        - Blood (`blood --version`):
+        - OS, version and arch:
+        - CPU and RAM:
+        - Build (`--release` or not):
+        - Last commit that was fast, if you know:
+    validations:
+      required: true
+
+  - type: textarea
+    id: measurements
+    attributes:
+      label: Measured numbers
+      description: With units and how many runs. The length of the piece matters too.
+      value: |
+        | Metric | Baseline | Observed | Delta |
+        | --- | --- | --- | --- |
+        | | | | |
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Exact command
+      description: The command, the song, and whether anything else was running.
+    validations:
+      required: true
+
+  - type: textarea
+    id: artifacts
+    attributes:
+      label: Profiler notes (optional)
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: Every number above was measured, not estimated.
+          required: true
+        - label: I removed secrets and private paths, and everything I pasted is real output.
+          required: true

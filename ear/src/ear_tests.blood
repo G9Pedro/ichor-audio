@@ -3,19 +3,55 @@
 /// that real players fall inside their own crowd.
 namespace ear
 
-fn all_pass(list: Vec<Check>) -> str { let o = ""; for c in list { if !c.passed() { o.push("${c.what}: ${c.got} is not in ${c.low} to ${c.high}\n") } }; o }
+priv fn all_pass(list: Vec<Check>) -> str {
+    let o = ""
+    for c in list { if !c.passed() { o.push("${c.what}: ${c.got} is not in ${c.low} to ${c.high}\n") } }
+    o
+}
 
-test "loudness follows the sone and the contours" { provide { std.tasks.PoolTasks } { assert all_pass(check_loudness()) == "" } }
-test "colour: sharpness, roughness and width" { provide { std.tasks.PoolTasks } { assert all_pass(check_colour()) == "" } }
-test "pitch: notes, chords, dissonance and key" { provide { std.tasks.PoolTasks } { assert all_pass(check_pitch()) == "" } }
-test "time: tempo, looseness and noise" { provide { std.tasks.PoolTasks } { assert all_pass(check_time()) == "" } }
-test "form: loops, changes and strands" { provide { std.tasks.PoolTasks } { assert all_pass(check_form()) == "" } }
-test "faults are found where they are and only there" { provide { std.tasks.PoolTasks } { assert all_pass(check_faults()) == "" } }
-test "copies are told from notes by a hand" { provide { std.tasks.PoolTasks } { assert all_pass(check_hands()) == "" } }
-test "attention: lead, crowd and shivers" { provide { std.tasks.PoolTasks } { assert all_pass(check_attention()) == "" } }
-test "comparison says what differs and nothing else" { provide { std.tasks.PoolTasks } { assert all_pass(check_compare()) == "" } }
-test "players and plain waves" { provide { std.tasks.PoolTasks } { assert all_pass(check_real()) == "" } }
-test "files and pictures" { provide { std.tasks.PoolTasks } { assert all_pass(check_files()) == "" } }
+test "loudness follows the sone and the contours" {
+    provide { std.tasks.PoolTasks } { assert all_pass(check_loudness()) == "" }
+}
+
+test "colour: sharpness, roughness and width" {
+    provide { std.tasks.PoolTasks } { assert all_pass(check_colour()) == "" }
+}
+
+test "pitch: notes, chords, dissonance and key" {
+    provide { std.tasks.PoolTasks } { assert all_pass(check_pitch()) == "" }
+}
+
+test "time: tempo, looseness and noise" {
+    provide { std.tasks.PoolTasks } { assert all_pass(check_time()) == "" }
+}
+
+test "form: loops, changes and strands" {
+    provide { std.tasks.PoolTasks } { assert all_pass(check_form()) == "" }
+}
+
+test "faults are found where they are and only there" {
+    provide { std.tasks.PoolTasks } { assert all_pass(check_faults()) == "" }
+}
+
+test "copies are told from notes by a hand" {
+    provide { std.tasks.PoolTasks } { assert all_pass(check_hands()) == "" }
+}
+
+test "attention: lead, crowd and shivers" {
+    provide { std.tasks.PoolTasks } { assert all_pass(check_attention()) == "" }
+}
+
+test "comparison says what differs and nothing else" {
+    provide { std.tasks.PoolTasks } { assert all_pass(check_compare()) == "" }
+}
+
+test "players and plain waves" {
+    provide { std.tasks.PoolTasks } { assert all_pass(check_real()) == "" }
+}
+
+test "files and pictures" {
+    provide { std.tasks.PoolTasks } { assert all_pass(check_files()) == "" }
+}
 
 test "the command line refuses what it cannot do" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks } {
@@ -33,14 +69,16 @@ test "real players fall inside their own crowd" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let dir = std.sys.Env.var("EAR_REFERENCES") ?? ""
         if dir.is_empty() { return }
-        let notes = players(recordings(dir), 1.5, 24)
+        let notes = players(recordings(dir)?, 1.5, 24).notes
         assert notes.len() >= 8
-        let far_: Vec<f32> = []
+        let ways: Vec<f32> = []
         for i in 0..notes.len() {
             let (one, rest): (Vec<Touch>, Vec<Touch>) = ([], [])
-            for j in 0..notes.len() { if j == i { one.push(notes[j].clone()) } else { rest.push(notes[j].clone()) } }
-            far_.push(against(one, rest).distance)
+            for j in 0..notes.len() {
+                if j == i { one.push(notes[j].clone()) } else { rest.push(notes[j].clone()) }
+            }
+            ways.push(against(one, rest).distance)
         }
-        assert rank(far_.view_of(), 0.5) < 1.6
+        assert rank(ways.view_of(), 0.5) < 1.6
     }
 }

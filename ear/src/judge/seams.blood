@@ -1,0 +1,125 @@
+/// Where parts meet: what changes from one to the next, and what comes back.
+namespace ear
+
+/// Two parts that meet, and what changes between them.
+priv struct Seam {
+    priv before: Section
+    priv after: Section
+    /// How far the tone moves, in decibels a band.
+    priv gap: f32
+    /// The step in loudness, in phon.
+    priv step: f32
+    /// Whether the key goes somewhere far.
+    priv key_jumps: bool
+}
+
+priv fn seams_of(d: Heard) -> Vec<Seam> {
+    let (sone, m): ([f32], view Mind) = (d.nerve.sone.view_of(), d.mind)
+    let out: Vec<Seam> = []
+    for i in 1..m.sections.len() {
+        let (a, b) = (m.sections[i - 1], m.sections[i])
+        // a last breath dying away is not a part of its own
+        if i + 1 == m.sections.len() && b.sone < 0.45 * a.sone && b.to - b.from < 4.0 { continue }
+        let gap = tone_gap(
+            tone_of(m, (a.from * PACE).to_u64(), (a.to * PACE).to_u64()).view_of(),
+            tone_of(m, (b.from * PACE).to_u64(), (b.to * PACE).to_u64()).view_of()
+        )
+        let j = (b.from * PACE).to_u64()
+        let step = phon_step(
+            over(sone, j.saturating_sub(24), j.saturating_sub(2)),
+            over(sone, j + 2, j + 24)
+        )
+        let key_jumps = !close_keys(a.key.which, b.key.which)
+            && a.key.which % 12 != b.key.which % 12
+            && a.key.fit > 0.6
+            && b.key.fit > 0.6
+        out.push(Seam { before: a, after: b, gap, step, key_jumps })
+    }
+    out
+}
+
+/// How much louder `b` sones are than `a`, in phon.
+priv fn phon_step(a: f32, b: f32) -> f32 { 10.0 * ln2((b + 0.25) / (a + 0.25)) }
+
+/// The tone of a stretch: its nineteen bands in phon-like steps, whatever its loudness.
+priv fn tone_of(m: Mind, a: u64, b: u64) -> Vec<f32> {
+    let s: Vec<f32> = Vec.filled(BANDS, 0.0)
+    for i in a..std.num.min(b, m.bands.len()) { for q in 0..BANDS { s[q] += m.bands[i][q] } }
+    let whole: f32 = 0.0
+    for v in s { whole += v }
+    let out: Vec<f32> = []
+    for v in s { out.push(10.0 * ln2(v / std.num.max(whole, 0.0001) * 19.0 + 0.10)) }
+    out
+}
+
+/// How far two tones lie from each other, in decibels a band.
+priv fn tone_gap(a: [f32], b: [f32]) -> f32 {
+    let s: f32 = 0.0
+    for q in 0..BANDS { s += std.f32.abs(a[q] - b[q]) }
+    s / 19.0
+}
+
+/// The same tempo, or half, double, a third or three times it, within four parts in a hundred.
+priv fn same_tempo(a: f32, b: f32) -> bool {
+    for k in [0.33333334f32, 0.5, 1.0, 2.0, 3.0] {
+        if std.f32.abs(a / (b * k) - 1.0) < 0.045 { return true }
+    }
+    false
+}
+
+/// The share of two-second passages that return in another part, in any key.
+priv fn returns(d: Heard) -> f32 {
+    let m: view Mind = d.mind
+    let n = d.nerve.steps / 5
+    if n < 24 || m.sections.len() < 2 { return 0.0 }
+    let patches = note_patches(d.tones, n)
+    let part: Vec<u64> = []
+    for i in 0..n {
+        let at = i.to_f32() * 0.25
+        let k: u64 = 0
+        while k + 1 < m.sections.len() && at >= m.sections[k].to { k += 1 }
+        part.push(k)
+    }
+    let (hits, all): (f32, f32) = (0.0, 0.0)
+    for i in 0..(n - 8) {
+        if i % 2 == 1 || part[i] != part[i + 7] || d.nerve.sone[i * 5 + 20] <= 1.0 { continue }
+        let best: f32 = 0.0
+        for j in 0..(n - 8) {
+            if part[j] != part[j + 7] || part[j] == part[i] { continue }
+            for up in 0..12u64 { best = std.num.max(best, turned_alike(patches, i, j, up)) }
+        }
+        all += 1.0
+        hits += ramp(best, 0.55, 0.85)
+    }
+    if all > 0.0 { hits / all } else { 0.0 }
+}
+
+/// How strong each of the twelve notes is in each quarter of a second, around their average.
+priv fn note_patches(t: Tones, n: u64) -> Vec<Vec<f32>> {
+    let out: Vec<Vec<f32>> = []
+    for i in 0..n {
+        let c: Vec<f32> = Vec.filled(12, 0.0)
+        for j in (i * 5)..(i * 5 + 5) {
+            for k in 0..12u64 { c[k] += t.chroma[j][k] * t.pitched[j] }
+            if t.line[j] > 0.0 { c[(t.line[j] + 0.5).to_u64() % 12] += 0.35 * t.lead[j] }
+        }
+        let middle = mean(c.view_of())
+        for v in mut c { v -= middle }
+        out.push(move c)
+    }
+    out
+}
+
+/// How alike the two seconds from `i` and from `j` are, the second turned by `up` semitones.
+priv fn turned_alike(patches: Vec<Vec<f32>>, i: u64, j: u64, up: u64) -> f32 {
+    let (xy, xx, yy): (f32, f32, f32) = (0.0, 0.0, 0.0)
+    for q in 0..8u64 {
+        for k in 0..12u64 {
+            let (x, y) = (patches[i + q][k], patches[j + q][(k + up) % 12])
+            xy += x * y
+            xx += x * x
+            yy += y * y
+        }
+    }
+    if xx * yy > 0.0 { xy / std.f32.sqrt(xx * yy) } else { 0.0 }
+}

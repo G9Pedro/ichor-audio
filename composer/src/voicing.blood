@@ -2,7 +2,7 @@
 namespace composer
 
 /// Which row of a voicing belongs to a chord: rows follow the section's own chords, and earlier chords take the first.
-fn voice_of(rows: Vec<Vec<i64>>, spans: Vec<Span>, k: u64, sec: u64) -> Vec<i64> {
+priv fn voice_of(rows: Vec<Vec<i64>>, spans: Vec<Span>, k: u64, sec: u64) -> Vec<i64> {
     let first: u64 = 0
     while first < spans.len() && spans[first].sec < sec { first += 1 }
     if k < first { return rows[0].clone() }
@@ -10,11 +10,18 @@ fn voice_of(rows: Vec<Vec<i64>>, spans: Vec<Span>, k: u64, sec: u64) -> Vec<i64>
 }
 
 /// Every way to stack `n` tones of a chord between two notes, lowest first.
-fn stacks(notes: Vec<i64>, n: u64, from: u64, sofar: Vec<i64>, mut out: Vec<Vec<i64>>) {
-    if sofar.len() == n { out.push(sofar.clone()); return }
+priv fn stacks(notes: Vec<i64>, n: u64, from: u64, sofar: Vec<i64>, mut out: Vec<Vec<i64>>) {
+    if sofar.len() == n {
+        out.push(sofar.clone())
+        return
+    }
     if out.len() > 400 { return }
     for i in from..notes.len() {
-        if sofar.len() > 0 { let gap = notes[i] - sofar[sofar.len() - 1]; if gap > 12 || gap < 2 { continue }; if sofar[sofar.len() - 1] < 50 && gap < 5 { continue } }
+        if sofar.len() > 0 {
+            let gap = notes[i] - sofar[sofar.len() - 1]
+            if gap > 12 || gap < 2 { continue }
+            if sofar[sofar.len() - 1] < 50 && gap < 5 { continue }
+        }
         let next = sofar.clone()
         next.push(notes[i])
         stacks(notes, n, i + 1, next, mut out)
@@ -22,11 +29,14 @@ fn stacks(notes: Vec<i64>, n: u64, from: u64, sofar: Vec<i64>, mut out: Vec<Vec<
 }
 
 /// How well a stack speaks for its chord. Lower is better.
-fn plainness(v: Vec<i64>, c: Chord, mid: i64) -> f64 {
+priv fn plainness(v: Vec<i64>, c: Chord, mid: i64) -> f64 {
     let cost: f64 = 0.0
     let sum: i64 = 0
     let seen: [i64; 7] = [0, 0, 0, 0, 0, 0, 0]
-    for m in v { sum += m; for i in 0..7u64 { if c.tones[i] >= 0 && wrap(m - c.root - c.tones[i], 12) == 0 { seen[i] = seen[i] + 1 } } }
+    for m in v {
+        sum += m
+        for i in 0..7u64 { if c.tones[i] >= 0 && wrap(m - c.root - c.tones[i], 12) == 0 { seen[i] += 1 } }
+    }
     let n = v.len().to_i64()
     cost += apart(sum.to_f64() / n.to_f64(), mid.to_f64()) * 0.5
     if c.tones[1] >= 0 { if seen[1] == 0 { cost += 14.0 } else if seen[1] > 1 { cost += 5.0 } }
@@ -36,16 +46,25 @@ fn plainness(v: Vec<i64>, c: Chord, mid: i64) -> f64 {
     if seen[0] == 0 && n > 3 { cost += 4.0 }
     if seen[2] == 0 && n > 3 { cost += 2.0 }
     // open at the bottom, close at the top
-    for i in 2..v.len() { let (a, z) = (v[i - 1] - v[i - 2], v[i] - v[i - 1]); if z > a + 4 { cost += 1.0 } }
+    for i in 2..v.len() {
+        let (a, z) = (v[i - 1] - v[i - 2], v[i] - v[i - 1])
+        if z > a + 4 { cost += 1.0 }
+    }
     cost
 }
+
 /// What it costs to move from one stack to the next.
-fn moving(a: Vec<i64>, b: Vec<i64>, low_a: i64, low_b: i64) -> f64 {
+priv fn moving(a: Vec<i64>, b: Vec<i64>, low_a: i64, low_b: i64) -> f64 {
     let cost: f64 = 0.0
     for i in 0..a.len() {
         let d = size(b[i] - a[i]).to_f64()
         cost += d + (if d > 4.0 { (d - 4.0) * 1.5 } else { 0.0 })
-        for j in 0..i { let (x, y) = (wrap(a[i] - a[j], 12), wrap(b[i] - b[j], 12)); if x == y && (x == 7 || x == 0) && a[i] != b[i] && (a[i] < b[i]) == (a[j] < b[j]) && a[j] != b[j] { cost += 24.0 } }
+        for j in 0..i {
+            let (x, y) = (wrap(a[i] - a[j], 12), wrap(b[i] - b[j], 12))
+            if x == y && (x == 7 || x == 0) && a[i] != b[i] && (a[i] < b[i]) == (a[j] < b[j]) && a[j] != b[j] {
+                cost += 24.0
+            }
+        }
         let (x, y) = (wrap(a[i] - low_a, 12), wrap(b[i] - low_b, 12))
         if x == y && (x == 7 || x == 0) && a[i] != b[i] && low_a != low_b { cost += 7.0 }
     }
@@ -53,77 +72,128 @@ fn moving(a: Vec<i64>, b: Vec<i64>, low_a: i64, low_b: i64) -> f64 {
 }
 
 /// What it costs to walk in parallel with a line somebody else already has.
-fn beside(a: Vec<i64>, b: Vec<i64>, was: Vec<(u64, i64)>, now: Vec<(u64, i64)>) -> f64 {
+priv fn beside(a: Vec<i64>, b: Vec<i64>, was: Vec<(u64, i64)>, now: Vec<(u64, i64)>) -> f64 {
     let cost: f64 = 0.0
-    for w in was { for n in now {
-        if w.0 != n.0 || w.1 == n.1 { continue }
-        for i in 0..a.len() {
-            if a[i] == b[i] || (a[i] < b[i]) != (w.1 < n.1) { continue }
-            let (x, y) = (size(a[i] - w.1) % 12, size(b[i] - n.1) % 12)
-            if x == y && (x == 0 || x == 7) { cost += 18.0 }
+    for (part, from) in was {
+        for (other, to) in now {
+            if part != other || from == to { continue }
+            for i in 0..a.len() {
+                if a[i] == b[i] || (a[i] < b[i]) != (from < to) { continue }
+                let (x, y) = (size(a[i] - from) % 12, size(b[i] - to) % 12)
+                if x == y && (x == 0 || x == 7) { cost += 18.0 }
+            }
         }
-    } }
+    }
+    cost
+}
+
+/// One chord to be voiced, and everything around it that matters.
+priv struct Stop {
+    priv chord: Chord
+    /// What the parts above are already playing over it, so that no voice sits a half step under it.
+    priv above: Vec<i64>
+    /// The leaning notes among them, whose answers no voice may give away.
+    priv leaning: Vec<i64>
+    /// Which note each of their lines has where the chord begins, so that no voice walks in fifths or octaves with them.
+    priv lines: Vec<(u64, i64)>
+    /// Every way to stack it.
+    priv ways: Vec<Vec<i64>>
+}
+
+/// What a chord of the section has around it, leaving out the part that is being voiced.
+priv fn stop_at(b: Builder, p: u64, s: Span) -> Stop {
+    let end = s.at + s.long
+    let stop = Stop { chord: s.chord.clone(), above: [], leaning: [], lines: [], ways: [] }
+    for e in b.song.notes {
+        if e.dead || e.part == p { continue }
+        if e.sec == s.sec {
+            let heard = e.hit == 0 && e.at < end && e.end() > s.at && e.long >= QUARTER / 2
+            if heard && !stop.above.contains(e.midi) { stop.above.push(e.midi) }
+            if e.leans >= s.at && e.leans < end && !s.chord.plain_tone(e.midi) { stop.leaning.push(e.midi) }
+        }
+        let top = e.hit == 0 && !e.run && e.voice == e.stack - 1
+        if top && e.at <= s.at && e.end() > s.at && b.song.parts[e.part].role != .Engine {
+            stop.lines.push((e.part, e.midi))
+        }
+    }
+    stop
+}
+
+/// What one way to stack a chord costs by itself.
+priv fn Stop.cost(s: Stop, way: Vec<i64>, mid: i64) -> f64 {
+    let cost = plainness(way, s.chord, mid)
+    for m in way {
+        for o in s.above { if o - m == 13 || size(o - m) == 1 { cost += 11.0 } }
+    }
+    for m in way {
+        for o in s.leaning { if size(o - m) == 1 || m - o == 13 { cost += 24.0 } }
+    }
     cost
 }
 
 /// Voices the chords of a section for `n` players around the part's own octave, carrying on from the section before.
-fn Builder.voice_chords(mut b: Builder, p: u64, sec: u64, n: i64) -> Vec<Vec<i64>> {
-    let key = b.song.sections[sec].key
-    let mid = key.midi(Pitch { step: 7 * b.song.parts[p].octave, alter: 0 }) + 3
-    let tool = b.song.parts[p].desks[0].tool
-    let (floor_, roof) = (most(b.song.tools[tool].low, mid - 14), least(b.song.tools[tool].high, mid + 16))
-    let ways: Vec<Vec<Vec<i64>>> = []
-    let chords: Vec<Chord> = []
-    // what the parts above are already playing over each chord, so that no voice sits a half step under it
-    let above: Vec<Vec<i64>> = []
-    // the leaning notes among them, whose answers no voice may give away
-    let leaning: Vec<Vec<i64>> = []
-    // and which note each of their lines has where the chord begins, so that no voice walks in fifths or octaves with them
-    let lines: Vec<Vec<(u64, i64)>> = []
-    for s in b.song.chords { if s.sec == sec {
-        chords.push(s.chord.clone())
-        let over: Vec<i64> = []
-        for e in b.song.notes { if e.sec == sec && !e.dead && e.part != p && e.hit == 0 && e.at < s.at + s.long && e.end() > s.at && e.long >= QUARTER / 2 && !over.contains(e.midi) { over.push(e.midi) } }
-        above.push(over)
-        let press: Vec<i64> = []
-        for e in b.song.notes { if e.sec == sec && !e.dead && e.part != p && e.leans >= s.at && e.leans < s.at + s.long && !s.chord.plain_tone(e.midi) { press.push(e.midi) } }
-        leaning.push(press)
-        let row: Vec<(u64, i64)> = []
-        for e in b.song.notes { if !e.dead && e.part != p && e.hit == 0 && !e.run && e.voice == e.stack - 1 && e.at <= s.at && e.end() > s.at && b.song.parts[e.part].role != .Engine { row.push((e.part, e.midi)) } }
-        lines.push(row)
-    } }
-    for c in chords {
-        let notes: Vec<i64> = []
-        for m in floor_..roof + 1 { if !c.empty && c.holds(m) { notes.push(m) } }
-        let out: Vec<Vec<i64>> = []
-        stacks(notes, n.to_u64(), 0, [], mut out)
-        if out.len() == 0 { let flat: Vec<i64> = []; for i in 0..n { flat.push(mid + i * 3) }; out.push(flat) }
-        ways.push(out)
+priv fn voice_chords(mut b: Builder, p: u64, sec: u64, n: i64) -> Vec<Vec<i64>> {
+    let mid = b.song.sections[sec].key.midi(Pitch { step: 7 * b.song.parts[p].octave, alter: 0 }) + 3
+    let tool = b.song.tools[b.song.parts[p].desks[0].tool].clone()
+    let (lowest, highest) = (most(tool.low, mid - 14), least(tool.high, mid + 16))
+    let stops = [stop_at(b, p, s) for s in b.song.chords if s.sec == sec]
+    if stops.len() == 0 { return [] }
+    for s in mut stops {
+        if !s.chord.empty {
+            stacks([m for m in lowest..highest + 1 if s.chord.holds(m)], n.to_u64(), 0, [], mut s.ways)
+        }
+        if s.ways.len() == 0 { s.ways = [[mid + i * 3 for i in 0..n]] }
     }
-    if ways.len() == 0 { return [] }
-    // the cheapest path through all of them
+    let out = cheapest(stops, b.memory[p].voicing, mid)
+    b.memory[p].voicing = out[out.len() - 1].clone()
+    out
+}
+
+/// The least it can cost to reach one way to stack a chord, and which way the chord before was stacked for that.
+/// `so_far` is what it cost to get to each of those.
+priv fn cheapest_step(last: Stop, so_far: Vec<f64>, stop: Stop, way: Vec<i64>) -> (f64, u64) {
+    let (best, who): (f64, u64) = (1000000.0, 0)
+    for j in 0..last.ways.len() {
+        let t = so_far[j] + moving(last.ways[j], way, last.chord.bass, stop.chord.bass)
+            + beside(last.ways[j], way, last.lines, stop.lines)
+        if t < best {
+            best = t
+            who = j
+        }
+    }
+    (best, who)
+}
+
+/// The cheapest path through all the chords, one way to stack each. `before` is what the players come from.
+priv fn cheapest(stops: Vec<Stop>, before: Vec<i64>, mid: i64) -> Vec<Vec<i64>> {
+    // for every way to stack every chord: the least it can cost to get there, and from which way
     let cost: Vec<Vec<f64>> = []
     let back: Vec<Vec<u64>> = []
-    for k in 0..ways.len() {
+    for k in 0..stops.len() {
         let (row, from): (Vec<f64>, Vec<u64>) = ([], [])
-        for w in ways[k] {
-            let own = plainness(w, chords[k], mid)
-            for m in w { for o in above[k] { if o - m == 13 || size(o - m) == 1 { own += 11.0 } } }
-            for m in w { for o in leaning[k] { if size(o - m) == 1 || m - o == 13 { own += 24.0 } } }
-            let (best, who): (f64, u64) = (1000000.0, 0)
-            if k == 0 { best = if b.memory[p].voicing.len() == w.len() { moving(b.memory[p].voicing, w, 0, 0) } else { 0.0 } }
-            else { for j in 0..ways[k - 1].len() { let t = cost[k - 1][j] + moving(ways[k - 1][j], w, chords[k - 1].bass, chords[k].bass) + beside(ways[k - 1][j], w, lines[k - 1], lines[k]); if t < best { best = t; who = j } } }
-            row.push(best + own); from.push(who)
+        for way in stops[k].ways {
+            let (best, who): (f64, u64) = if k > 0 {
+                cheapest_step(stops[k - 1], cost[k - 1], stops[k], way)
+            } else if before.len() == way.len() {
+                (moving(before, way, 0, 0), 0)
+            } else {
+                (0.0, 0)
+            }
+            row.push(best + stops[k].cost(way, mid))
+            from.push(who)
         }
-        cost.push(row); back.push(from)
+        cost.push(row)
+        back.push(from)
     }
-    let last = ways.len() - 1
+    let k = stops.len() - 1
     let who: u64 = 0
-    for j in 0..cost[last].len() { if cost[last][j] < cost[last][who] { who = j } }
-    let out: Vec<Vec<i64>> = []
-    let k = ways.len()
-    while k > 0 { k -= 1; out.push(ways[k][who].clone()); who = back[k][who] }
+    for j in 0..cost[k].len() { if cost[k][j] < cost[k][who] { who = j } }
+    let out: Vec<Vec<i64>> = [stops[k].ways[who].clone()]
+    while k > 0 {
+        who = back[k][who]
+        k -= 1
+        out.push(stops[k].ways[who].clone())
+    }
     out.reverse()
-    b.memory[p].voicing = out[out.len() - 1].clone()
     out
 }

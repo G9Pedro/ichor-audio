@@ -1,57 +1,95 @@
-/// Something to draw on: soft-edged lines, a typeface made of strokes, and PNG files.
+/// Something to draw on: soft-edged lines and a typeface made of strokes.
 namespace ear
 
 /// A colour from its usual six figures.
-fn ink(rgb: u32) -> [f32; 3] { [((rgb >> 16u32) & 255u32).to_f32(), ((rgb >> 8u32) & 255u32).to_f32(), (rgb & 255u32).to_f32()] }
+priv fn ink(rgb: u32) -> [f32; 3] {
+    [((rgb >> 16u32) & 255u32).to_f32(), ((rgb >> 8u32) & 255u32).to_f32(), (rgb & 255u32).to_f32()]
+}
 
+/// A picture in the making: three bytes a dot, red, green and blue, row after row from the top.
 pub struct Canvas { pub wide: u64, pub high: u64, pub px: Vec<u8> }
+
+/// An empty canvas of the colour `paper`.
 pub fn Canvas.new(wide: u64, high: u64, paper: u32) -> Canvas {
     let c = ink(paper)
     let px: Vec<u8> = Vec.with_capacity(wide * high * 3)
     for _ in 0..(wide * high) { for k in 0..3u64 { px.push(c[k].to_u8()) } }
     Canvas { wide, high, px: move px }
 }
-fn Canvas.dot(mut c: Canvas, x: u64, y: u64, k: [f32; 3], a: f32) {
+
+/// Mixes colour `k` into one dot by the share `a`. Dots off the canvas are left out.
+pub fn Canvas.dot(mut c: Canvas, x: u64, y: u64, k: [f32; 3], a: f32) {
     if x >= c.wide || y >= c.high || a <= 0.0 { return }
     let i = (y * c.wide + x) * 3
     let q = std.num.min(a, 1.0)
-    for j in 0..3u64 { let v = c.px[i + j].to_f32(); c.px[i + j] = (v + (k[j] - v) * q + 0.5).to_u8() }
+    for j in 0..3u64 {
+        let v = c.px[i + j].to_f32()
+        c.px[i + j] = (v + (k[j] - v) * q + 0.5).to_u8()
+    }
 }
-fn Canvas.fill(mut c: Canvas, x0: f32, y0: f32, x1: f32, y1: f32, k: [f32; 3], a: f32) {
-    let (xa, xb, ya, yb) = (std.num.max(x0 + 0.5, 0.0).to_u64(), std.num.max(x1 + 0.5, 0.0).to_u64(), std.num.max(y0 + 0.5, 0.0).to_u64(), std.num.max(y1 + 0.5, 0.0).to_u64())
+
+/// Fills a rectangle.
+pub fn Canvas.fill(mut c: Canvas, x0: f32, y0: f32, x1: f32, y1: f32, k: [f32; 3], a: f32) {
+    let (xa, xb, ya, yb) = (
+        std.num.max(x0 + 0.5, 0.0).to_u64(), std.num.max(x1 + 0.5, 0.0).to_u64(),
+        std.num.max(y0 + 0.5, 0.0).to_u64(), std.num.max(y1 + 0.5, 0.0).to_u64()
+    )
     for y in ya..std.num.max(yb, ya) { for x in xa..std.num.max(xb, xa) { c.dot(x, y, k, a) } }
 }
+
 /// A straight stroke with round ends, `r` its half width.
-fn Canvas.stroke(mut c: Canvas, x0: f32, y0: f32, x1: f32, y1: f32, r: f32, k: [f32; 3], a: f32) {
-    let (lx, hx) = (std.num.max(std.num.min(x0, x1) - r - 1.0, 0.0).to_u64(), (std.num.max(x0, x1) + r + 2.0).to_u64())
-    let (ly, hy) = (std.num.max(std.num.min(y0, y1) - r - 1.0, 0.0).to_u64(), (std.num.max(y0, y1) + r + 2.0).to_u64())
+pub fn Canvas.stroke(mut c: Canvas, x0: f32, y0: f32, x1: f32, y1: f32, r: f32, k: [f32; 3], a: f32) {
+    let (lx, hx) = (
+        std.num.max(std.num.min(x0, x1) - r - 1.0, 0.0).to_u64(),
+        (std.num.max(x0, x1) + r + 2.0).to_u64()
+    )
+    let (ly, hy) = (
+        std.num.max(std.num.min(y0, y1) - r - 1.0, 0.0).to_u64(),
+        (std.num.max(y0, y1) + r + 2.0).to_u64()
+    )
     let (dx, dy) = (x1 - x0, y1 - y0)
     let len = dx * dx + dy * dy
-    for y in ly..std.num.min(hy, c.high) { for x in lx..std.num.min(hx, c.wide) {
-        let (px, py) = (x.to_f32() + 0.5 - x0, y.to_f32() + 0.5 - y0)
-        let t = if len > 0.0 { std.num.clamp((px * dx + py * dy) / len, 0.0, 1.0) } else { 0.0 }
-        let (ex, ey) = (px - t * dx, py - t * dy)
-        c.dot(x, y, k, (r + 0.5 - std.f32.sqrt(ex * ex + ey * ey)) * a)
-    } }
+    for y in ly..std.num.min(hy, c.high) {
+        for x in lx..std.num.min(hx, c.wide) {
+            let (px, py) = (x.to_f32() + 0.5 - x0, y.to_f32() + 0.5 - y0)
+            let t = if len > 0.0 { std.num.clamp((px * dx + py * dy) / len, 0.0, 1.0) } else { 0.0 }
+            let (ex, ey) = (px - t * dx, py - t * dy)
+            c.dot(x, y, k, (r + 0.5 - std.f32.sqrt(ex * ex + ey * ey)) * a)
+        }
+    }
 }
 
 // The typeface. Each sign is a few strokes on a grid 4 wide; two figures a point, x then y; capitals stand from 2 to 8.
-const SIGNS: [str; 95] = [
-    "", "2824 2222", "1816 3836", "1218 3238 0444 0646", "473818070615354443321203 2921", "0248 0818170708 3343423233", "421718282705031222 1244", "2826", "38272332", "18272312",
-    "2723 1634 3614", "0545 2723", "232211", "0545", "2222", "0248", "120307183847433212", "172822 1232", "07183847460242", "0718384746354443321203 1535",
-    "32380444", "480805354443321203", "4738180703123243443505", "084812", "15060718384746351504031232434435", "4515060718384743321203", "2626 2323", "2626 232211", "371533", "0646 0444", "173513",
-    "07183847462524 2222", "321203071838474434 3436262434", "022842 1434", "02083847463505 3544433202", "4738180703123243", "02083847433202", "48080242 0535", "480802 0535", "473818070312324345 4525",
-    "0208 4248 0545", "1232 2228 1838", "4843321203", "0208 480542", "080242", "0208254842", "02084248", "120307183847433212", "02083847463505", "120307183847433212 2442", "02083847463505 2542",
-    "473818070615354443321203", "0848 2822", "080312324348", "082248", "0812253248", "0248 0842", "082548 2522", "08480242", "38282232", "0842", "18282212", "062846", "0141", "1827",
-    "16364542 441403123243", "0802 0516364543321203", "4536160503123243", "4842 4536160503123243", "04444536160503123243", "38282722 1636", "4536160503123243 4641301001", "0802 0516364542", "2622 2828", "26211011 2828",
-    "0802 460442", "282332", "0602 05162522 25364542", "0602 0516364542", "160503123243453616", "0600 0516364543321203", "4640 4536160503123243", "0602 04163645", "45361605143443321203", "28233242 1636",
-    "0603123243 4642", "062246", "0612243246", "0246 0642", "0603123243 4641301001", "06460242", "38272615242332", "2821", "18272635242312", "04153445",
+priv const SIGNS: [str; 95] = [
+    "", "2824 2222", "1816 3836", "1218 3238 0444 0646", "473818070615354443321203 2921",
+    "0248 0818170708 3343423233", "421718282705031222 1244", "2826", "38272332", "18272312",
+    "2723 1634 3614", "0545 2723", "232211", "0545", "2222", "0248", "120307183847433212",
+    "172822 1232", "07183847460242", "0718384746354443321203 1535", "32380444",
+    "480805354443321203", "4738180703123243443505", "084812", "15060718384746351504031232434435",
+    "4515060718384743321203", "2626 2323", "2626 232211", "371533", "0646 0444", "173513",
+    "07183847462524 2222", "321203071838474434 3436262434", "022842 1434",
+    "02083847463505 3544433202", "4738180703123243", "02083847433202", "48080242 0535",
+    "480802 0535", "473818070312324345 4525", "0208 4248 0545", "1232 2228 1838", "4843321203",
+    "0208 480542", "080242", "0208254842", "02084248", "120307183847433212", "02083847463505",
+    "120307183847433212 2442", "02083847463505 2542", "473818070615354443321203", "0848 2822",
+    "080312324348", "082248", "0812253248", "0248 0842", "082548 2522", "08480242", "38282232",
+    "0842", "18282212", "062846", "0141", "1827", "16364542 441403123243", "0802 0516364543321203",
+    "4536160503123243", "4842 4536160503123243", "04444536160503123243", "38282722 1636",
+    "4536160503123243 4641301001", "0802 0516364542", "2622 2828", "26211011 2828", "0802 460442",
+    "282332", "0602 05162522 25364542", "0602 0516364542", "160503123243453616",
+    "0600 0516364543321203", "4640 4536160503123243", "0602 04163645", "45361605143443321203",
+    "28233242 1636", "0603123243 4642", "062246", "0612243246", "0246 0642",
+    "0603123243 4641301001", "06460242", "38272615242332", "2821", "18272635242312", "04153445"
 ]
-fn figure(b: [u8], i: u64) -> f32 { (b[i] - 48u8).to_f32() }
+
+/// One figure of a stroke as a number.
+priv fn figure(b: [u8], i: u64) -> f32 { (b[i] - 48u8).to_f32() }
+
 /// How far text of this size runs. `size` is the height of a capital.
-fn text_width(s: str, size: f32) -> f32 { s.len().to_f32() * size * 0.92 }
-fn Canvas.text(mut c: Canvas, s: str, x: f32, y: f32, size: f32, k: [f32; 3]) {
-    // y is the foot of the letters
+priv fn text_width(s: str, size: f32) -> f32 { s.len().to_f32() * size * 0.92 }
+
+/// Writes text from `x`, its foot at `y`. `size` is the height of a capital.
+pub fn Canvas.text(mut c: Canvas, s: str, x: f32, y: f32, size: f32, k: [f32; 3]) {
     let u = size / 6.0
     let r = std.num.max(size * 0.062, 0.8)
     let b: [u8] = s
@@ -61,55 +99,17 @@ fn Canvas.text(mut c: Canvas, s: str, x: f32, y: f32, size: f32, k: [f32; 3]) {
         let left = x + i.to_f32() * size * 0.92
         let j: u64 = 0
         while j + 1 < g.len() {
-            if g[j] == 32u8 { j += 1; continue }
+            if g[j] == 32u8 {
+                j += 1
+                continue
+            }
             let (x0, y0) = (left + figure(g, j) * u, y - (figure(g, j + 1) - 2.0) * u)
-            if j + 3 < g.len() && g[j + 2] != 32u8 && g[j + 3] != 32u8 { c.stroke(x0, y0, left + figure(g, j + 2) * u, y - (figure(g, j + 3) - 2.0) * u, r, k, 1.0) }
-            else if j == 0 || g[j - 1] == 32u8 { c.stroke(x0, y0, x0, y0, r * 1.5, k, 1.0) }
+            if j + 3 < g.len() && g[j + 2] != 32u8 && g[j + 3] != 32u8 {
+                c.stroke(x0, y0, left + figure(g, j + 2) * u, y - (figure(g, j + 3) - 2.0) * u, r, k, 1.0)
+            } else if j == 0 || g[j - 1] == 32u8 {
+                c.stroke(x0, y0, x0, y0, r * 1.5, k, 1.0)
+            }
             j += 2
         }
     }
-}
-
-// ---------------------------------------------------------------------------------------------- PNG
-
-@overflow(wrap)
-fn check_table() -> Vec<u32> {
-    let t: Vec<u32> = []
-    for n in 0..256u32 { let v = n; for _ in 0..8u32 { v = if v & 1u32 == 1u32 { 3988292384u32 ^ (v >> 1u32) } else { v >> 1u32 } }; t.push(v) }
-    t
-}
-fn chunk(mut out: std.bytes.Bytes, table: Vec<u32>, name: str, body: [u8]) {
-    out.push_u32_be(body.len().to_u32())
-    let v: u32 = 4294967295
-    let n: [u8] = name
-    for b in n { v = table[((v ^ b.to_u32()) & 255u32).to_u64()] ^ (v >> 8u32) }
-    for b in body { v = table[((v ^ b.to_u32()) & 255u32).to_u64()] ^ (v >> 8u32) }
-    out.push_str(name)
-    out.push_bytes(body)
-    out.push_u32_be(v ^ 4294967295u32)
-}
-/// The picture as the bytes of a PNG file.
-pub fn Canvas.png(c: Canvas) -> Vec<u8> {
-    let table = check_table()
-    let out = std.bytes.Bytes.new()
-    for b in [137u8, 80, 78, 71, 13, 10, 26, 10] { out.push_byte(b) }
-    let head = std.bytes.Bytes.new()
-    head.push_u32_be(c.wide.to_u32()); head.push_u32_be(c.high.to_u32())
-    for b in [8u8, 2, 0, 0, 0] { head.push_byte(b) }
-    chunk(mut out, table, "IHDR", head.view_of())
-    // each row is written as its difference from the row above
-    let row = c.wide * 3
-    let raw: Vec<u8> = Vec.with_capacity((row + 1) * c.high)
-    for y in 0..c.high { raw.push(2u8); for i in 0..row { raw.push(if y == 0 { c.px[i] } else { c.px[y * row + i].wrapping_sub(c.px[(y - 1) * row + i]) }) } }
-    let (a, b): (u32, u32) = (1, 0)
-    for v in raw { a = (a + v.to_u32()) % 65521u32; b = (b + a) % 65521u32 }
-    // the deflate stream inside a gzip file is the one a PNG wants, in other wrapping
-    let packed = std.compress.gzip.compress(raw.view_of())
-    let body = std.bytes.Bytes.new()
-    body.push_byte(120u8); body.push_byte(1u8)
-    body.push_bytes(packed[10..(packed.len() - 8)])
-    body.push_u32_be(b * 65536u32 + a)
-    chunk(mut out, table, "IDAT", body.view_of())
-    chunk(mut out, table, "IEND", [])
-    std.bytes.Bytes.into_vec(move out)
 }

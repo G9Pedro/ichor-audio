@@ -1,0 +1,45 @@
+/// The lane of problems, packed into as few rows as their words allow.
+namespace ear
+
+/// Where a problem is written: which one, its row, and where its words start.
+@derive(Copy)
+priv struct Mark { priv which: u64, priv row: u64, priv start: f32 }
+
+/// Finds a place for each problem in the stretch shown, and how many rows that takes. What does not fit in nine rows is
+/// left out.
+priv fn place_problems(s: Sheet, faults: Vec<Fault>) -> (Vec<Mark>, u64) {
+    // where each row is free again
+    let rows: Vec<f32> = []
+    let marks: Vec<Mark> = []
+    for i in 0..faults.len() {
+        let f: view Fault = faults[i]
+        if f.from >= s.to || f.to < s.from { continue }
+        let a = std.num.max(x_of(s, std.num.max(f.from, s.from)), LEFT)
+        // the words must fit even when the mark is at the right edge
+        let words = text_width(f.what, 15.0) + 46.0
+        let start = std.num.min(a, WIDE - RIGHT - words)
+        let end = std.num.max(x_of(s, std.num.min(f.to, s.to)), start + words) + 12.0
+        let r: u64 = 0
+        while r < rows.len() && rows[r] > start { r += 1 }
+        if r >= 9 { continue }
+        if r == rows.len() { rows.push(end) } else { rows[r] = end }
+        marks.push(Mark { which: i, row: r, start })
+    }
+    (marks, rows.len())
+}
+
+/// Draws the problems, the worst in red.
+priv fn draw_problems(mut s: Sheet, faults: Vec<Fault>, marks: Vec<Mark>, high: f32) {
+    let at = lane(mut s, "PROBLEMS", "red first, then", "amber, then grey", high)
+    if marks.is_empty() { s.c.text("nothing found", LEFT + 12.0, at.top + 26.0, 15.0, ink(GREY)) }
+    for m in marks {
+        let f: view Fault = faults[m.which]
+        let y = at.top + 5.0 + m.row.to_f32() * 30.0
+        let a = x_of(s, std.num.max(f.from, s.from))
+        let b = std.num.max(x_of(s, std.num.min(f.to, s.to)), a + 4.0)
+        let k = ink(if f.weight == 3u8 { 0xdc3c3d } else if f.weight == 2u8 { AMBER } else { 0x8a8a8a })
+        s.c.fill(a, y, b, y + 26.0, k, 0.42)
+        s.c.fill(a, y, a + 5.0, y + 26.0, k, 1.0)
+        s.c.text("${f.weight.to_u64()} ${f.what}", m.start + 12.0, y + 20.0, 15.0, ink(WHITE))
+    }
+}

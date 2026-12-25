@@ -1,0 +1,62 @@
+/// Pictures as PNG files.
+namespace ear
+
+/// The table that makes the check number of a chunk quick to work out.
+@overflow(wrap)
+priv fn check_table() -> Vec<u32> {
+    let t: Vec<u32> = []
+    for n in 0..256u32 {
+        let v = n
+        for _ in 0..8u32 { v = if v & 1u32 == 1u32 { 3988292384u32 ^ (v >> 1u32) } else { v >> 1u32 } }
+        t.push(v)
+    }
+    t
+}
+
+/// Adds one chunk: its length, its name, what it holds, and a check number.
+priv fn chunk(mut out: std.bytes.Bytes, table: Vec<u32>, name: str, body: [u8]) {
+    out.push_u32_be(body.len().to_u32())
+    let v: u32 = 4294967295
+    let n: [u8] = name
+    for b in n { v = table[((v ^ b.to_u32()) & 255u32).to_u64()] ^ (v >> 8u32) }
+    for b in body { v = table[((v ^ b.to_u32()) & 255u32).to_u64()] ^ (v >> 8u32) }
+    out.push_str(name)
+    out.push_bytes(body)
+    out.push_u32_be(v ^ 4294967295u32)
+}
+
+/// The picture as the bytes of a PNG file.
+pub fn Canvas.png(c: Canvas) -> Vec<u8> {
+    let table = check_table()
+    let out = std.bytes.Bytes.new()
+    for b in [137u8, 80, 78, 71, 13, 10, 26, 10] { out.push_byte(b) }
+    let head = std.bytes.Bytes.new()
+    head.push_u32_be(c.wide.to_u32())
+    head.push_u32_be(c.high.to_u32())
+    for b in [8u8, 2, 0, 0, 0] { head.push_byte(b) }
+    chunk(mut out, table, "IHDR", head.view_of())
+    // each row is written as its difference from the row above
+    let row = c.wide * 3
+    let raw: Vec<u8> = Vec.with_capacity((row + 1) * c.high)
+    for y in 0..c.high {
+        raw.push(2u8)
+        for i in 0..row {
+            raw.push(if y == 0 { c.px[i] } else { c.px[y * row + i].wrapping_sub(c.px[(y - 1) * row + i]) })
+        }
+    }
+    let (a, b): (u32, u32) = (1, 0)
+    for v in raw {
+        a = (a + v.to_u32()) % 65521u32
+        b = (b + a) % 65521u32
+    }
+    // the deflate stream inside a gzip file is the one a PNG wants, in other wrapping
+    let packed = std.compress.gzip.compress(raw.view_of())
+    let body = std.bytes.Bytes.new()
+    body.push_byte(120u8)
+    body.push_byte(1u8)
+    body.push_bytes(packed[10..(packed.len() - 8)])
+    body.push_u32_be(b * 65536u32 + a)
+    chunk(mut out, table, "IDAT", body.view_of())
+    chunk(mut out, table, "IEND", [])
+    std.bytes.Bytes.into_vec(move out)
+}

@@ -1,0 +1,65 @@
+/// What a listener follows.
+namespace ear
+
+/// What leads at a moment: nothing, a line of notes, the beat, or a held or washing texture.
+@derive(Copy, Eq)
+pub enum Lead { Nothing, Line, Beat, Texture }
+
+/// How strongly things start at each step, against how loud it is.
+priv fn kicks_by_step(h: Nerve, p: Pulse) -> Vec<f32> {
+    let change = smooth(p.flux.view_of(), 20)
+    [change[i * STEP + 5] / (h.sone[i] + 1.0) for i in 0..h.steps]
+}
+
+/// Writes down what leads, how clearly, and which register pulls the ear.
+priv fn read_leads(mut m: Mind, h: Nerve, t: Tones, p: Pulse, kick: Vec<f32>) {
+    let held = [if t.line[i] > 0.0 { t.lead[i] } else { 0.0f32 } for i in 0..h.steps]
+    let steady = smooth(held.view_of(), 8)
+    for i in 0..h.steps {
+        if h.sone[i] < 0.5 {
+            m.leads.push(.Nothing)
+            m.front.push(0.0)
+            m.focus.push(3u8)
+            continue
+        }
+        // a line stands out when it holds a good share of the pitch (four equal parts have a quarter each), lies above
+        // the middle and is not buried in noise
+        let line = ramp(steady[i], 0.22, 0.65) * ramp(t.pitched[i], 0.1, 0.6) * (
+            0.65 + 0.35 * ramp(t.line[i], 48.0, 67.0)
+        ) * (1.0 - 0.4 * m.crowd[i])
+        let beat = p.clear[i] * ramp(kick[i], 0.004, 0.030) * 0.95
+        let wash = 0.30 * (1.0 - ramp(kick[i], 0.004, 0.030)) + 0.12
+        let v = std.num.max(line, std.num.max(beat, wash))
+        m.leads.push(
+            if v < 0.22 {
+                .Nothing
+            } else if v == line {
+                .Line
+            } else if v == beat {
+                .Beat
+            } else {
+                .Texture
+            }
+        )
+        m.front.push(std.num.clamp(v, 0.0, 1.0))
+        let own: Option<u64> = if v == line { .Some(register_of(hz(t.line[i]))) } else { .None }
+        m.focus.push(focus_at(m, h, i, own).to_u8())
+    }
+}
+
+/// The register the ear goes to at step `i`: what is loud and moving. `line` is where the leading line lies, if one leads.
+priv fn focus_at(m: Mind, h: Nerve, i: u64, line: Option<u64>) -> u64 {
+    let (who, top): (u64, f32) = (3, 0.0)
+    let j = i.saturating_sub(6)
+    for r in 0..REGISTERS {
+        let was = m.share[j][r] * h.sone[j]
+        let now = m.share[i][r] * h.sone[i]
+        let pull = now * (0.4 + std.num.min(std.f32.abs(now - was) / (was + 0.5), 2.0))
+            + (if line == .Some(r) { h.sone[i] * 0.3 } else { 0.0f32 })
+        if pull > top {
+            top = pull
+            who = r
+        }
+    }
+    who
+}

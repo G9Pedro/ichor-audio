@@ -1,0 +1,84 @@
+/// Loudness, once every note is in its place.
+namespace composer
+
+/// A stretch over which loudness holds or moves evenly.
+@derive(Copy)
+priv struct Slope { priv from: i64, priv start: f64, priv to: i64, priv goal: f64 }
+
+/// The loudness at a tick, which may lie past the end.
+priv fn Slope.at(l: Slope, tick: i64) -> f64 {
+    if l.to <= l.from { return l.goal }
+    let x = within((tick - l.from).to_f64() / (l.to - l.from).to_f64(), 0.0, 1.0)
+    l.start + (l.goal - l.start) * x
+}
+
+/// Puts the notes in order, drops the ones written over, and works out how loud each of them is.
+priv fn settle_loudness(mut b: Builder) {
+    let live = [e.clone() for e in b.song.notes if !e.dead && e.long > 0]
+    live.sort_by(
+        {
+            (x: Ev, y: Ev) -> std.Ordering => x.at.cmp(y.at).then(x.part.cmp(y.part)).then(
+                x.voice.cmp(y.voice)
+            )
+        }
+    )
+    for p in 0..b.song.parts.len() {
+        let slopes = slopes_of(mut b, p)
+        let first: Option<i64> = .None
+        for e in mut live {
+            if e.part != p { continue }
+            if first.is_none() { first = .Some(e.at) }
+            e.loud = 0.5
+            e.fades = 0.5
+            for l in slopes {
+                if l.from <= e.at { e.loud = l.at(e.at) }
+                if l.from < e.end() { e.fades = l.at(e.end()) }
+            }
+        }
+        let .Some(start) = first else { continue }
+        if slopes.len() == 0 || slopes[0].from > start {
+            let part = b.song.parts[p].clone()
+            b.song.say(
+                .Warning, "no dynamic", part.line, part.col, "",
+                "`${part.name}` starts without saying how loud",
+                "write a dynamic before its first note: pp p mp mf f ff"
+            )
+        }
+    }
+    b.song.notes = live
+}
+
+/// The loudness of a part from its marks. A hairpin aims at the level written after it, or goes a fifth of the way by itself.
+priv fn slopes_of(mut b: Builder, p: u64) -> Vec<Slope> {
+    let marks = b.memory[p].swells.clone()
+    marks.sort_by({ (x: Swell, y: Swell) -> std.Ordering => x.at.cmp(y.at) })
+    let (_, end) = b.song.edges()
+    let out: Vec<Slope> = []
+    let now: f64 = 0.5
+    for i in 0..marks.len() {
+        let m = marks[i]
+        let last = i + 1 == marks.len()
+        let to = if last { end } else { marks[i + 1].at }
+        if m.kind == .Level {
+            now = m.value
+            out.push(Slope { from: m.at, start: now, to, goal: now })
+            continue
+        }
+        let up = m.kind == .Grow
+        let goal = within(now + (if up { 0.2f64 } else { -0.2f64 }), 0.08, 1.0)
+        if last {
+            b.song.say(
+                .Hint, "hairpin", m.line, m.col, b.song.place(m.at),
+                "this hairpin never says where it arrives",
+                "write the loudness it reaches: p < 1q 2 3 f 5h"
+            )
+        } else if marks[i + 1].kind == .Level {
+            let v = marks[i + 1].value
+            if (up && v > now) || (!up && v < now) { goal = v }
+        }
+        out.push(Slope { from: m.at, start: now, to, goal })
+        b.song.hairpins.push((p, m.at, to, now, goal))
+        now = goal
+    }
+    out
+}

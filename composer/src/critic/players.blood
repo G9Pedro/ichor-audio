@@ -1,0 +1,360 @@
+/// The players: what each instrument can reach, how fast it can go, and when somebody has to breathe.
+namespace composer
+
+/// Range, seats, hands and breath, for every desk of every part.
+priv fn check_players(mut s: Song, q: Study) {
+    for p in 0..s.parts.len() {
+        let line = s.line_of(p)
+        for d in s.parts[p].desks.clone() {
+            let t = s.tools[d.tool].clone()
+            if t.plain_drum() {
+                check_strokes(mut s, line, t)
+                continue
+            }
+            check_range(mut s, q, line, t, d)
+            check_seats(mut s, line, t, d)
+            check_hands(mut s, q, line, t, d)
+        }
+        check_breath(mut s, q, p, line)
+    }
+    check_brass_entries(mut s, q)
+}
+
+/// A drum without a pitch cannot be given one.
+priv fn check_strokes(mut s: Song, line: Vec<Ev>, t: Tool) {
+    for e in line {
+        if e.hit == 0 {
+            s.fault(
+                .Error, "I01 range", e, "a ${t.name} has no pitches",
+                "write strokes: xq, Xe, or [s: x . . x]"
+            )
+            return
+        }
+    }
+}
+
+/// The range, and the ends of the range.
+priv fn check_range(mut s: Song, q: Study, line: Vec<Ev>, t: Tool, d: Desk) {
+    let (edge, all): (i64, i64) = (0, 0)
+    let first: Option<Ev> = .None
+    for e in line {
+        if e.hit != 0 { continue }
+        let m = e.midi + d.shift
+        all += 1
+        if m < t.low || m > t.high {
+            let way = if m < t.low { "up with '" } else { "down with ," }
+            s.fault(
+                .Error, "I01 range", e,
+                "${note_name(m)} does not exist on a ${t.name}, which goes from ${note_name(t.low)} to ${note_name(t.high)}",
+                "move it an octave $way, or give it to ${neighbour(t.name, m < t.low)}"
+            )
+            continue
+        }
+        if (m < t.low + 5 && s.parts[e.part].role != .Bass && t.name != "cello") || m > t.high - 5 {
+            edge += 1
+            if first.is_none() { first = .Some(e.clone()) }
+        }
+        if e.loud < 0.3 && q.long(e) > 0.5 && t.cracks_softly(m, e.loud) {
+            s.fault(
+                .Warning, "I03 soft and hard", e,
+                "${note_name(m)} this softly does not speak on a ${t.name}: it cracks or bulges",
+                "play it louder, or give it to a clarinet, a flute or a muted string"
+            )
+        }
+    }
+    if all <= 7 || edge * 4 <= all || t.family == .Drums || t.family == .Keys { return }
+    if first is .Some(e) {
+        let sound = if e.midi + d.shift < t.low + 5 { t.below.clone() } else { t.above.clone() }
+        let share = "${edge * 100 / all} percent of what the ${t.name} plays"
+        s.fault(
+            .Warning, "I02 edge of range", e,
+            "$share sits in the last five notes of its range, where it is $sound",
+            "keep the ends of a range for moments: move the part, or hand it to a neighbour"
+        )
+    }
+}
+
+/// Whether a note played softly is likely to break: high brass, and the bottom of the oboe.
+priv fn Tool.cracks_softly(t: Tool, midi: i64, loud: f64) -> bool {
+    match t.name {
+        "trumpet" => midi > 77
+        "horn" => midi > 72
+        "trombone" => midi > 67
+        "oboe" => midi < 62 && loud < 0.25
+        _ => false
+    }
+}
+
+/// Enough players for the chord.
+priv fn check_seats(mut s: Song, line: Vec<Ev>, t: Tool, d: Desk) {
+    for e in line {
+        if e.voice == 0 && e.stack > d.seats && (t.single() || t.family == .Strings && e.stack > d.seats * 2) {
+            s.fault(
+                .Error, "I11 too few players", e,
+                "${e.stack} notes at once for ${d.seats} ${t.name}${if d.seats > 1 { "s" } else { "" }}, who can hold one each",
+                "ask for more players, or write fewer notes"
+            )
+            return
+        }
+    }
+}
+
+/// Brass that has been away comes back whispering or shouting, not in between.
+priv fn check_brass_entries(mut s: Song, q: Study) {
+    for p in 0..s.parts.len() {
+        if s.tools[s.parts[p].desks[0].tool].family != .Brass { continue }
+        let was = q.from
+        for e in s.line_of(p) {
+            let away = q.clock.time(e.at) - q.clock.time(was)
+            if away > 10.0 && e.loud > 0.38 && e.loud < 0.62 && e.voice == 0 {
+                let entry = "for ${plain(away)} s and comes back ${dynamic(e.loud)}"
+                s.fault(
+                    .Hint, "I12 brass entry", e,
+                    "the brass has been silent $entry, which is heard as furniture",
+                    "bring it in pp and let it grow, or save it and bring it in ff"
+                )
+            }
+            was = most(was, e.end())
+        }
+    }
+}
+
+/// Who could take a note that is too low, or too high, for this instrument.
+priv fn neighbour(name: str, below: bool) -> str {
+    if below {
+        match name {
+            "violin" => "the violas"
+            "viola" => "the cellos"
+            "cello" => "the basses"
+            "flute" | "oboe" => "a clarinet"
+            "trumpet" => "a horn"
+            "horn" | "trombone" => "a tuba"
+            "clarinet" => "a bassoon"
+            _ => "somebody lower"
+        }
+    } else {
+        match name {
+            "viola" => "the violins"
+            "cello" => "the violas"
+            "bass" => "the cellos"
+            "bassoon" => "a clarinet"
+            "oboe" | "clarinet" => "a flute"
+            "horn" => "a trumpet"
+            "trombone" => "a horn"
+            "tuba" => "a trombone"
+            _ => "somebody higher"
+        }
+    }
+}
+
+/// Speed, hands and drums.
+priv fn check_hands(mut s: Song, q: Study, line: Vec<Ev>, t: Tool, d: Desk) {
+    let onsets = [e.clone() for e in line if e.voice == 0]
+    check_speed(mut s, q, onsets, t)
+    if t.family == .Strings || t.single() { check_leaps(mut s, q, onsets, t) }
+    if t.name == "piano" || t.name == "harp" || t.name == "marimba" { check_grip(mut s, line, t, d) }
+    if t.name == "harp" { check_pedals(mut s, q, line) }
+    if t.name == "timpani" { check_tuning(mut s, line) }
+}
+
+/// The fastest stretch of eight notes.
+priv fn check_speed(mut s: Song, q: Study, onsets: Vec<Ev>, t: Tool) {
+    for k in 8..onsets.len() {
+        let (a, b) = (onsets[k - 8], onsets[k])
+        let secs = q.clock.time(b.at) - q.clock.time(a.at)
+        if secs <= 0.0 { continue }
+        let speed = 8.0 / secs
+        let limit = t.quick * (if b.run { 1.7 } else if b.slur { 1.25 } else { 1.0 })
+        if speed > limit {
+            let easy = "a ${t.name} is comfortable up to about ${plain(limit)}"
+            s.fault(
+                if speed > limit * 1.35 { .Error } else { .Warning },
+                "I13 too fast", a,
+                "${plain(speed)} notes a second here, and $easy: it will smear",
+                "use longer notes, slur them in groups, or share the figure between two players"
+            )
+            return
+        }
+        let same = for j in k - 8..k {
+            if onsets[j].midi != onsets[j + 1].midi { break false }
+        } else {
+            true
+        }
+        if same && t.family == .Keys && speed > 9.0 {
+            s.fault(
+                .Warning, "I13 too fast", a,
+                "one key repeated ${plain(speed)} times a second is a machine, not a hand",
+                "alternate two notes, or slow the figure"
+            )
+            return
+        }
+    }
+}
+
+/// Wide leaps between short notes.
+priv fn check_leaps(mut s: Song, q: Study, onsets: Vec<Ev>, t: Tool) {
+    for k in 1..onsets.len() {
+        let (a, b) = (onsets[k - 1], onsets[k])
+        let leap = size(b.midi - a.midi)
+        if a.end() == b.at && leap > 12 && q.long(a) < 0.16 && !b.run && a.stack == 1 {
+            s.fault(
+                .Warning, "I14 awkward leap", b,
+                "a leap of $leap half steps in ${fixed(q.long(a) * 1000.0, 0)} ms is a gamble on a ${t.name}",
+                "bring the notes closer together, or give the outer ones to someone else"
+            )
+            return
+        }
+    }
+}
+
+/// Chords for two hands.
+priv fn check_grip(mut s: Song, line: Vec<Ev>, t: Tool, d: Desk) {
+    // how far one hand reaches in half steps, and how many notes it can take
+    let (reach, fingers): (i64, u64) = match t.name {
+        "marimba" => (19, 2)
+        "harp" => (16, 4)
+        _ => (16, 5)
+    }
+    let i: u64 = 0
+    while i < line.len() {
+        let e = line[i]
+        let keys: Vec<i64> = []
+        while i < line.len() && line[i].at == e.at {
+            keys.push(line[i].midi + d.shift)
+            i += 1
+        }
+        keys.sort()
+        if !two_hands(keys, reach, fingers) {
+            let spread = "${note_name(keys[0])} to ${note_name(keys[keys.len() - 1])}"
+            s.fault(
+                if e.marks.rolled { .Warning } else { .Error }, "I15 hands", e,
+                "two hands cannot take ${keys.len()} notes from $spread on a ${t.name}",
+                "leave out doubled notes, or keep each hand within a tenth"
+            )
+            return
+        }
+    }
+}
+
+/// Whether sorted keys can be cut in two so that each hand reaches its share.
+priv fn two_hands(keys: Vec<i64>, reach: i64, fingers: u64) -> bool {
+    for cut in 0..keys.len() + 1 {
+        let left = cut == 0 || (cut <= fingers && keys[cut - 1] - keys[0] <= reach)
+        let right = cut == keys.len()
+            || (keys.len() - cut <= fingers && keys[keys.len() - 1] - keys[cut] <= reach)
+        if left && right { return true }
+    }
+    false
+}
+
+/// The harp has one pedal for each letter, and a foot needs time.
+priv fn check_pedals(mut s: Song, q: Study, line: Vec<Ev>) {
+    for k in 1..line.len() {
+        let (a, b) = (line[k - 1], line[k])
+        if a.at != b.at
+            && wrap(a.pitch.step, 7) == wrap(b.pitch.step, 7)
+            && a.pitch.alter != b.pitch.alter
+            && q.clock.time(b.at) - q.clock.time(a.at) < 0.35
+        {
+            s.fault(
+                .Warning, "I16 harp pedals", b,
+                "the harp has one pedal for each letter and cannot change ${s.name_of(a)} to ${s.name_of(b)} this fast",
+                "spell one of them as another letter, or leave one out"
+            )
+            return
+        }
+    }
+}
+
+/// Four timpani, and no time to retune them within a section.
+priv fn check_tuning(mut s: Song, line: Vec<Ev>) {
+    for c in 0..s.sections.len() {
+        let heads: Vec<i64> = []
+        let last: Option<Ev> = .None
+        for e in line {
+            if e.sec == c && !heads.contains(e.midi) {
+                heads.push(e.midi)
+                last = .Some(e)
+            }
+        }
+        if heads.len() <= 4 { continue }
+        if last is .Some(e) {
+            s.fault(
+                .Warning, "I17 drums to tune", e,
+                "${heads.len()} different notes in one section, and there are four drums",
+                "use the two or three notes that are the bass of most chords"
+            )
+        }
+    }
+}
+
+/// Breath for wind and brass, bow for strings.
+priv fn check_breath(mut s: Song, q: Study, p: u64, line: Vec<Ev>) {
+    let t = s.tools[s.parts[p].desks[0].tool].clone()
+    if t.family == .Keys || t.family == .Drums { return }
+    let top = [e.clone() for e in line if e.voice == e.stack - 1]
+    if t.single() {
+        check_wind(mut s, q, top, t, s.parts[p].desks[0].seats)
+    } else if s.parts[p].desks[0].seats <= 2 {
+        check_bow(mut s, q, top)
+    }
+}
+
+/// How many seconds a player can go on one breath.
+priv fn Tool.breath_lasts(t: Tool, loud: f64) -> f64 {
+    match t.name {
+        "tuba" | "flute" => if loud > 0.7 { 4.0 } else { 8.0 }
+        "oboe" => if loud > 0.7 { 8.0 } else { 14.0 }
+        _ => if loud > 0.7 { 5.0 } else { 8.0 }
+    }
+}
+
+/// The first stretch that is longer than a breath.
+priv fn check_wind(mut s: Song, q: Study, line: Vec<Ev>, t: Tool, seats: i64) {
+    let start: Option<Ev> = .None
+    let (from, last, loud): (f64, f64, f64) = (0.0, -10.0, 0.0)
+    for e in line {
+        let (a, z) = (q.clock.time(e.at), q.clock.time(e.end()))
+        // a breath mark steals about a quarter of a second from the note before it
+        if a - last >= 0.24 || start.is_none() {
+            start = .Some(e.clone())
+            from = a
+            loud = 0.0
+        }
+        loud = std.num.max(loud, e.loud)
+        // players on one line can breathe in turn
+        let room = t.breath_lasts(loud) * (if seats / e.stack >= 2 { 1.8 } else { 1.0 })
+        if z - from > room + 0.05 {
+            if start is .Some(b) {
+                let stretch = "for ${plain(z - from)} s without a breath, and has about ${plain(room)}"
+                s.fault(
+                    if z - from > room * 1.25 { .Error } else { .Warning },
+                    "P02 no breath", b,
+                    "the ${t.name} plays $stretch: the line sounds like an organ, then like a machine",
+                    "put a breath `,` where the phrase turns, or hand the line to another player with =>NAME"
+                )
+                return
+            }
+        }
+        last = if e.breath || e.hand { z - 0.26 } else { z }
+    }
+}
+
+/// The first slur that is longer than a bow, where there is nobody to change bow in turn.
+priv fn check_bow(mut s: Song, q: Study, line: Vec<Ev>) {
+    let from: f64 = 0.0
+    for e in line {
+        if !e.slur { from = q.clock.time(e.at) }
+        let limit = if e.loud > 0.7 { 3.0 } else { 7.0 }
+        let long = q.clock.time(e.end()) - from
+        if long > limit && e.style == .Long {
+            let bow = "${plain(long)} s at ${dynamic(e.loud)}"
+            s.fault(
+                if long > limit * 1.6 { .Error } else { .Warning }, "I10 bow too long", e,
+                "one bow would have to last $bow, and it runs out after about ${plain(limit)}",
+                "end the slur earlier, or ask for more players, who can change bow in turn"
+            )
+            return
+        }
+    }
+}

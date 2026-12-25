@@ -1,0 +1,289 @@
+/// Cells where they are used, and the ways to turn them.
+namespace composer
+
+/// One way to turn a cell.
+@derive(Copy)
+priv enum Turn {
+    /// `'` and `,`
+    Octaves { by: i64 }
+    /// `+2` and `-1`, in steps of the scale
+    Steps { by: i64 }
+    /// `*2`
+    Times { n: i64 }
+    /// `[1..3]`, counted in notes from 1
+    Only { from: i64, to: i64 }
+    /// `.to(1)`
+    Ending { tone: Tone }
+    /// `.inv` `.retro` `.aug` `.dim` `.fit`
+    Inverted
+    Backwards
+    Slower
+    Faster
+    Fitted
+    /// `.seq(-1,3)`
+    Sequence { by: i64, n: i64 }
+}
+
+priv const TURNS_HELP: str = ".inv .retro .aug .dim .fit .to(1) .seq(-1,3), or +2 -1 ' , [1..3] *2"
+
+/// Puts a cell in, turned as asked. `start` is where its name ends in the word.
+priv fn use_cell(mut r: Reader, which: u64, w: str, start: u64, line: i64, col: i64, grid: i64) -> Vec<Atom> {
+    if grid > 0 {
+        complain(mut r, line, col, "a cell cannot stand inside a grid", "close the grid first")
+        return []
+    }
+    if r.depth > 4 {
+        complain(mut r, line, col, "cells are nested too deep here", "a cell cannot use itself")
+        return []
+    }
+    let cell = r.cells[which].clone()
+    // a cell has its own lengths, and the line around it does not notice
+    let keep = r.long
+    r.depth += 1
+    r.long = QUARTER
+    let body = read_music(mut r, cell.text, cell.line, cell.col)
+    r.depth -= 1
+    r.long = keep
+    let (times, by, n): (i64, i64, i64) = (1, 0, 1)
+    let i = start
+    while i < w.len() {
+        let (turn, end) = read_turn(mut r, w, i, cell.name, line, col)
+        let .Some(t) = turn else { return [] }
+        match t {
+            .Times { n: count } => { times = count }
+            .Sequence { by: step, n: count } => {
+                by = step
+                n = count
+            }
+            _ => turn_cell(mut body, t)
+        }
+        i = end
+    }
+    let turn = turn_number(mut r, w[start..w.len()].clone())
+    let out: Vec<Atom> = []
+    for _ in 0..times {
+        for k in 0..n {
+            r.statements += 1
+            for a in body {
+                let b = a.clone()
+                lift_atom(mut b, by * k, false)
+                b.cell = which.to_i64()
+                b.turn = turn
+                b.statement = r.statements
+                b.line = line
+                b.col = col
+                out.push(b)
+            }
+        }
+    }
+    out
+}
+
+/// The number of a way to turn a cell, new or seen before.
+priv fn turn_number(mut r: Reader, turn: str) -> i64 {
+    for k in 0..r.turns.len() { if r.turns[k] == turn { return k.to_i64() } }
+    r.turns.push(turn.clone())
+    r.turns.len().to_i64() - 1
+}
+
+/// Where a run of digits stops.
+priv fn after_digits(w: str, start: u64) -> u64 {
+    let i = start
+    while i < w.len() && digit(w.byte(i)) >= 0 { i += 1 }
+    i
+}
+
+/// Where the next `mark` stands, or the end of the word.
+priv fn find_mark(w: str, start: u64, mark: u8) -> u64 {
+    let i = start
+    while i < w.len() && w.byte(i) != mark { i += 1 }
+    i
+}
+
+/// Reads one turn at `i`, and gives where it stops. Nothing if it cannot be read, which has then been said.
+priv fn read_turn(mut r: Reader, w: str, i: u64, name: str, line: i64, col: i64) -> (Option<Turn>, u64) {
+    match w.byte(i) {
+        '\'' => (.Some(.Octaves { by: 1 }), i + 1)
+        ',' => (.Some(.Octaves { by: -1 }), i + 1)
+        '+' | '-' => {
+            let end = after_digits(w, i + 1)
+            let by = whole(w[i + 1..end]) ?? 0
+            if by == 0 {
+                complain(
+                    mut r, line, col, "`$w` does not say how many steps to move",
+                    "write a number of scale steps: $name+2"
+                )
+                return (.None, end)
+            }
+            (.Some(.Steps { by: if w.byte(i) == '-' { -by } else { by } }), end)
+        }
+        '*' => {
+            let end = after_digits(w, i + 1)
+            (.Some(.Times { n: whole(w[i + 1..end]) ?? 1 }), end)
+        }
+        '[' => {
+            let end = find_mark(w, i, ']')
+            let ends = w[i + 1..end].clone().split("..")
+            let from = whole(ends[0].trim()) ?? 0
+            let to = if ends.len() > 1 { whole(ends[1].trim()) ?? 0 } else { from }
+            if from < 1 || to < from {
+                complain(
+                    mut r, line, col, "`$w` does not say which notes to keep",
+                    "count notes from 1: $name[1..3]"
+                )
+                return (.None, end)
+            }
+            (.Some(.Only { from, to }), end + 1)
+        }
+        '.' => read_named_turn(mut r, w, i, line, col)
+        _ => {
+            complain(
+                mut r, line, col, "I cannot read the end of `$w`",
+                "a cell can be turned with $TURNS_HELP"
+            )
+            (.None, i)
+        }
+    }
+}
+
+/// Reads `.inv` and the others that have a name.
+priv fn read_named_turn(mut r: Reader, w: str, i: u64, line: i64, col: i64) -> (Option<Turn>, u64) {
+    let end = i + 1
+    while end < w.len() && w.byte(end) >= 'a' && w.byte(end) <= 'z' { end += 1 }
+    let name = w[i + 1..end].clone()
+    let inner: Option<str> = .None
+    if end < w.len() && w.byte(end) == '(' {
+        let close = find_mark(w, end, ')')
+        inner = .Some(w[end + 1..close].clone())
+        end = close + 1
+    }
+    match name {
+        "inv" => return (.Some(.Inverted), end)
+        "retro" => return (.Some(.Backwards), end)
+        "aug" => return (.Some(.Slower), end)
+        "dim" => return (.Some(.Faster), end)
+        "fit" => return (.Some(.Fitted), end)
+        "to" => {
+            if inner is .Some(x) {
+                let (tone, _) = read_tone(r.key, x, 0)
+                if tone is .Some(t) { return (.Some(.Ending { tone: t }), end) }
+                complain(
+                    mut r, line, col, "`$w` does not say which note to end on",
+                    "write .to(1) or .to(D4)"
+                )
+                return (.None, end)
+            }
+        }
+        "seq" => {
+            if inner is .Some(x) {
+                let args = [whole(a.trim()) ?? 0 for a in x.split(",")]
+                if args.len() == 2 { return (.Some(.Sequence { by: args[0], n: args[1] }), end) }
+            }
+        }
+        _ => {}
+    }
+    complain(mut r, line, col, "`.$name` is not a way to turn a cell", "use $TURNS_HELP")
+    (.None, end)
+}
+
+/// Turns the notes of a cell one way.
+priv fn turn_cell(mut body: Vec<Atom>, t: Turn) {
+    match t {
+        .Octaves { by } => { for a in mut body { lift_atom(mut a, 7 * by, true) } }
+        .Steps { by } => { for a in mut body { lift_atom(mut a, by, false) } }
+        .Only { from, to } => { body = some_of(body, from, to) }
+        .Ending { tone } => {
+            let k = body.len()
+            while k > 0 && body[k - 1].what != .Note { k -= 1 }
+            if k > 0 { body[k - 1].tones = [tone] }
+        }
+        .Inverted => invert(mut body)
+        .Backwards => reverse(mut body)
+        .Slower => { for a in mut body { a.long = a.long * 2 } }
+        .Faster => { for a in mut body { a.long = a.long / 2 } }
+        .Fitted => { for a in mut body { a.word = "fit" } }
+        // these say how often the whole cell comes, and leave its notes alone
+        .Times { .. } | .Sequence { .. } => {}
+    }
+}
+
+/// Moves an atom by scale steps, or by whole octaves. A chord tone moves up through its chord instead.
+priv fn lift_atom(mut a: Atom, by: i64, octave: bool) {
+    for t in mut a.tones { t = moved(t, by, octave) }
+    if a.to is .Some(t) { a.to = .Some(moved(t, by, octave)) }
+}
+
+/// A tone moved by steps. For an octave, `by` is seven steps up or down.
+priv fn moved(t: Tone, by: i64, octave: bool) -> Tone {
+    match t {
+        .Degree { step, alter } => Tone.Degree { step: step + by, alter }
+        .Fixed { step, alter } => Tone.Fixed { step: step + by, alter }
+        .OfChord { which, octave: o, up } => if octave {
+            Tone.OfChord { which, octave: o + by / 7, up }
+        } else {
+            Tone.OfChord { which, octave: o, up: up + by }
+        }
+        .Voice { which, octave: o } => if octave {
+            Tone.Voice { which, octave: o + by / 7 }
+        } else {
+            Tone.Voice { which: which + by, octave: o }
+        }
+    }
+}
+
+/// Last note first. Held steps are folded into their notes, or they would hold the wrong ones.
+priv fn reverse(mut body: Vec<Atom>) {
+    let out: Vec<Atom> = []
+    for a in body {
+        if a.what == .Hold && out.len() > 0 {
+            out[out.len() - 1].long += a.long
+        } else {
+            out.push(a.clone())
+        }
+    }
+    out.reverse()
+    // a slur that opened on a note now closes there
+    for a in mut out {
+        let opens = a.opens
+        a.opens = a.closes
+        a.closes = opens
+    }
+    body = out
+}
+
+/// Upside down around its first note.
+priv fn invert(mut body: Vec<Atom>) {
+    let axis: Option<Tone> = .None
+    for a in mut body {
+        if a.what != .Note || a.tones.len() == 0 { continue }
+        let around = axis ?? a.tones[0]
+        axis = .Some(around)
+        for t in mut a.tones { t = mirrored(t, around) }
+    }
+}
+
+/// A tone on the other side of an axis, if both are written the same way. Chord tones stay where they are.
+priv fn mirrored(t: Tone, around: Tone) -> Tone {
+    match (around, t) {
+        (.Degree { step: middle, .. }, .Degree { step, alter }) => .Degree {
+            step: 2 * middle - step
+            alter: -alter
+        }
+        (.Fixed { step: middle, .. }, .Fixed { step, alter }) => .Fixed {
+            step: 2 * middle - step
+            alter: -alter
+        }
+        _ => t
+    }
+}
+
+/// Notes a to b of a cell, with whatever stands between them.
+priv fn some_of(body: Vec<Atom>, a: i64, b: i64) -> Vec<Atom> {
+    let out: Vec<Atom> = []
+    let n: i64 = 0
+    for x in body {
+        if x.what == .Note || x.what == .Hit { n += 1 }
+        if n >= a && n <= b { out.push(x.clone()) }
+    }
+    out
+}

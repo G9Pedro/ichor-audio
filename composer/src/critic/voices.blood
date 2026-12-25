@@ -1,0 +1,233 @@
+/// Voice leading: how the lines move against each other, and where the bass walks.
+namespace composer
+
+/// Two notes that arrive together in parallel octaves or fifths.
+priv struct Parallel { priv a: Ev, priv b: Ev, priv octaves: bool }
+
+priv fn parallel_name(octaves: bool) -> str { if octaves { "octaves" } else { "fifths" } }
+
+/// Whether two voices move the same way from one octave or fifth to another.
+priv fn parallel(a0: Ev, b0: Ev, a1: Ev, b1: Ev) -> bool {
+    let (i0, i1) = (wrap(a0.midi - b0.midi, 12), wrap(a1.midi - b1.midi, 12))
+    i0 == i1 && (i0 == 0 || i0 == 7) && (a1.midi > a0.midi) == (b1.midi > b0.midi)
+}
+
+/// The bass against the tune, the bass alone, the other pairs of voices, and the space between them.
+priv fn check_voices(mut s: Song, q: Study) {
+    let basses = [p for p in 0..s.parts.len() if s.parts[p].role == .Bass]
+    // the ground of the music, one note at a time
+    let bass: Vec<Ev> = []
+    for e in s.notes {
+        if e.hit == 0
+            && e.voice == 0
+            && basses.contains(e.part)
+            && (bass.len() == 0 || bass[bass.len() - 1].at < e.at)
+        {
+            bass.push(e.clone())
+        }
+    }
+    check_tune_and_bass(mut s, q, bass, [e.clone() for e in q.tune if !basses.contains(e.part)])
+    check_bass(mut s, q, bass)
+    check_pairs(mut s)
+    check_middle(mut s)
+    check_spacing(mut s, q)
+}
+
+/// The tune and the bass must not walk hand in hand.
+priv fn check_tune_and_bass(mut s: Song, q: Study, bass: Vec<Ev>, tune: Vec<Ev>) {
+    let (run, told, same_way, moves): (i64, i64, i64, i64) = (0, 0, 0, 0)
+    let was: Option<(Ev, Ev)> = .None
+    for t in tune {
+        let .Some(b) = starting_at(bass, t.at) else { continue }
+        if was is .Some((x, y)) {
+            if x.midi != t.midi && y.midi != b.midi {
+                moves += 1
+                if (t.midi > x.midi) == (b.midi > y.midi) { same_way += 1 }
+                if parallel(x, y, t, b) && t.at - x.end() <= QUARTER {
+                    run += 1
+                    if run == 1 && told < 4 {
+                        told += 1
+                        let word = parallel_name(wrap(t.midi - b.midi, 12) == 0)
+                        let tune_goes = "the tune goes ${s.name_of(x)} to ${s.name_of(t)}"
+                        let bass_goes = "${s.parts[b.part].name} goes ${s.name_of(y)} to ${s.name_of(b)}"
+                        s.fault(
+                            if q.lyrical || s.has_style("hymn") { .Error } else { .Warning },
+                            "V01 parallels", t,
+                            "$tune_goes while $bass_goes: parallel $word, and two lines become one hollow one",
+                            "move the bass the other way, or hold it; if you want them together, write it as one part with a doubling"
+                        )
+                    }
+                } else {
+                    run = 0
+                }
+            }
+        }
+        was = .Some((t, b))
+    }
+    if moves >= 12 && same_way * 100 > 62 * moves && !s.has_style("hymn") {
+        s.fault_all(
+            .Warning, "V05 same direction",
+            "bass and tune move the same way ${same_way * 100 / moves} percent of the time, like one shape drawn twice",
+            "let the bass fall where the tune climbs: contrary motion is what opens the space"
+        )
+    }
+}
+
+/// The note of a line that starts at a tick.
+priv fn starting_at(line: Vec<Ev>, tick: i64) -> Option<Ev> {
+    for e in line {
+        if e.at == tick { return .Some(e) }
+        if e.at > tick { break }
+    }
+    .None
+}
+
+/// A bass that only knows roots.
+priv fn check_bass(mut s: Song, q: Study, bass: Vec<Ev>) {
+    let (hops, steps): (i64, i64) = (0, 0)
+    for i in 1..bass.len() {
+        let d = size(bass[i].midi - bass[i - 1].midi)
+        if d == 0 || d == 12 { continue }
+        let .Some(k) = s.chord_at(bass[i].at) else { continue }
+        if (d == 5 || d == 7) && wrap(bass[i].midi - s.chords[k].chord.root, 12) == 0 {
+            hops += 1
+        } else {
+            steps += 1
+        }
+    }
+    if hops + steps >= 10 && hops * 100 > 70 * (hops + steps) && q.lyrical {
+        let share = "${hops * 100 / (hops + steps)} percent of the time"
+        s.fault_all(
+            .Warning, "V06 bass of roots",
+            "the bass jumps from root to root $share: it marks the chords and sings nothing",
+            "use inversions, D C# D F G, so the bass is a second tune"
+        )
+    }
+}
+
+/// How two voices go together from end to end.
+priv struct Pair {
+    /// How often both of them move at once.
+    priv both: u64 = 0
+    /// Parallels that come one or two in a row, which is an accident.
+    priv slips: Vec<Parallel> = []
+    /// How many come in longer rows, which is a doubling somebody chose.
+    priv chosen: u64 = 0
+}
+
+/// Ends a row of parallels and decides what it was.
+priv fn Pair.close(mut m: Pair, row: Vec<Parallel>) {
+    if row.len() > 2 { m.chosen += row.len() } else { for x in row { m.slips.push(x.clone()) } }
+}
+
+/// Reads two voices side by side. Two pads an octave apart are a colour, not a fault.
+priv fn Song.pair(s: Song, a: Vec<Ev>, b: Vec<Ev>, pads: bool) -> Pair {
+    let m = Pair {}
+    let (x, y): (u64, u64) = (0, 0)
+    let was: Option<(Ev, Ev)> = .None
+    let row: Vec<Parallel> = []
+    while x < a.len() && y < b.len() {
+        let (e, f) = (a[x], b[y])
+        if e.at < f.at {
+            x += 1
+            continue
+        }
+        if f.at < e.at {
+            y += 1
+            continue
+        }
+        if was is .Some((c, d)) {
+            if c.midi != e.midi && d.midi != f.midi {
+                m.both += 1
+                let octaves = wrap(e.midi - f.midi, 12) == 0
+                if parallel(c, d, e, f)
+                    && !(octaves && pads)
+                    && e.at - c.at <= 2 * s.sections[e.sec].metre.bar()
+                {
+                    row.push(Parallel { a: e.clone(), b: f.clone(), octaves })
+                } else {
+                    m.close(row)
+                    row = []
+                }
+            }
+        }
+        was = .Some((e, f))
+        x += 1
+        y += 1
+    }
+    m.close(row)
+    m
+}
+
+/// Whether a part with this job has a line of its own to lead.
+priv fn carries_line(r: Role) -> bool { r == .Tune || r == .Counter || r == .Inner || r == .Pad || r == .Bass }
+
+/// Every pair of voices except the tune with the bass, which has rules of its own.
+priv fn check_pairs(mut s: Song) {
+    let lines = [p for p in 0..s.parts.len() if carries_line(s.parts[p].role)]
+    let found: Vec<Parallel> = []
+    let doubled: Vec<str> = []
+    for i in 0..lines.len() {
+        for j in i + 1..lines.len() {
+            let (a, b) = (s.parts[lines[i]].role, s.parts[lines[j]].role)
+            if (a == .Tune && b == .Bass) || (b == .Tune && a == .Bass) { continue }
+            let m = s.pair(s.voice_line(lines[i], 0), s.voice_line(lines[j], 0), a == .Pad && b == .Pad)
+            // together nearly all the time: one strand on two lines of paper
+            if m.both >= 6 && (m.chosen + m.slips.len()) * 10 >= m.both * 7 {
+                doubled.push("`${s.parts[lines[i]].name}` and `${s.parts[lines[j]].name}`")
+            } else {
+                for x in m.slips { found.push(x.clone()) }
+            }
+        }
+    }
+    if doubled.len() > 0 {
+        let more = if doubled.len() > 4 { " and ${doubled.len() - 4} more pairs" } else { "" }
+        doubled.truncate(4)
+        s.fault_all(
+            .Hint, "V02 hidden doubling",
+            "${std.text.join(doubled, ", ")}$more move in step almost all the time: each pair is one strand, not two",
+            "that is good scoring if you meant it; a shorter way to write it is one part with a doubling: part tune = violin 12 + viola 8vb"
+        )
+    }
+    let bars = bar_count(s)
+    if found.len().to_i64() * 16 > bars && found.len() > 1 {
+        let when: Vec<i64> = []
+        for x in found { if !when.contains(x.a.at) { when.push(x.a.at) } }
+        let f = found[0]
+        let moments = "at ${when.len()} moment${if when.len() == 1 { "" } else { "s" }}"
+        let here = "here ${s.parts[f.a.part].name} and ${s.parts[f.b.part].name} in ${parallel_name(f.octaves)}"
+        s.fault(
+            if when.len() > 6 && when.len().to_i64() * 3 > bars { .Error } else { .Warning },
+            "V02 parallels", f.a,
+            "$moments two voices fall into parallel octaves or fifths and out again; $here: the harmony goes flat like paper",
+            "hold a common note in one of them, or move it the other way; &1 &2 &3 voices a pad without this"
+        )
+    }
+}
+
+/// Inner voices that jump.
+priv fn check_middle(mut s: Song) {
+    let (jumps, all, first): (i64, i64, Option<Ev>) = (0, 0, .None)
+    for p in 0..s.parts.len() {
+        if s.parts[p].role != .Inner && s.parts[p].role != .Pad { continue }
+        for v in 0..4i64 {
+            let l = s.voice_line(p, v)
+            for i in 1..l.len() {
+                if l[i].midi == l[i - 1].midi || l[i].run { continue }
+                all += 1
+                if size(l[i].midi - l[i - 1].midi) > 5 && l[i].at - l[i - 1].end() < QUARTER {
+                    jumps += 1
+                    if first.is_none() { first = .Some(l[i]) }
+                }
+            }
+        }
+    }
+    if all < 8 || jumps * 5 <= all { return }
+    if first is .Some(e) {
+        s.fault(
+            .Warning, "V03 jumping middle", e,
+            "the middle voices leap in ${jumps * 100 / all} percent of their moves: the ear hears patches, not people",
+            "move each voice to the nearest note of the new chord, or write &1 &2 &3 and let the desk do it"
+        )
+    }
+}

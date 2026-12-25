@@ -7,18 +7,6 @@
 /// bow and breath: Schoonderwaldt 2009, Verge 1995.
 namespace ear
 
-/// The traits, in the order of [[Touch.v]].
-pub const TRAITS: u64 = 12
-const TRAIT_NAMES: [str; 12] = ["attack", "scoop into pitch", "slow pitch drift", "vibrato depth", "vibrato rate", "flutter in level", "spectral movement", "partials on their own", "bow or breath noise", "air above 3 kHz", "brightness", "fade"]
-const TRAIT_UNITS: [str; 12] = ["ms", "cents", "cents", "cents", "a second", "dB", "dB", "of 1", "dB under the tone", "dB under the tone", "partials", "dB a second"]
-// measured on a scale of doublings, or as they are; and the smallest spread to believe in, in those units
-const TRAIT_LOG: [bool; 12] = [true, false, true, true, false, true, true, false, false, false, true, false]
-const TRAIT_FLOOR: [f32; 12] = [0.30, 4.0, 0.35, 0.35, 0.5, 0.25, 0.25, 0.06, 2.0, 2.0, 0.15, 1.5]
-const LOW_WORDS: [str; 12] = ["speaks too fast", "starts below its pitch more than they do", "holds pitch too still", "too little vibrato", "vibrato too slow", "level too even", "tone too frozen", "partials move as one, like a filter on a wave", "too clean between the partials", "too little air", "too dull", "dies away faster"]
-const HIGH_WORDS: [str; 12] = ["speaks too slowly", "starts above its pitch more than they do", "pitch wanders too far", "too much vibrato", "vibrato too fast", "level flutters too much", "tone moves too much", "partials do not hold together", "too much noise between the partials", "too much air", "too bright", "grows where they fade"]
-/// What a trait reads when it could not be measured on a note.
-const NONE: f32 = -9999.0
-
 /// One note taken apart.
 pub struct Touch {
     pub from: f32, pub to: f32, pub midi: f32
@@ -29,242 +17,36 @@ pub struct Touch {
     pub v: Vec<f32>
 }
 
-/// The strength of one frequency under a window that starts at `a`, and its phase.
-fn probe(x: [f32], a: u64, window: [f32], f: f32) -> (f32, f32) {
-    let w = 6.283185307179586 * f.to_f64() / 48000.0
-    // the phase counts from the start of the recording, so that a steady tone keeps it
-    let turn = w * a.to_f64()
-    let (cr, ci) = (std.f64.cos(turn).to_f32(), std.f64.sin(turn).to_f32())
-    let (kr, ki) = (std.f64.cos(w).to_f32(), std.f64.sin(w).to_f32())
-    let (r, i, re, im): (f32, f32, f32, f32) = (cr, ci, 0.0, 0.0)
-    for j in 0..window.len() {
-        if a + j >= x.len() { break }
-        let v = x[a + j] * window[j]
-        re += v * r; im -= v * i
-        let t = r * kr - i * ki
-        i = r * ki + i * kr; r = t
-    }
-    (re, im)
-}
-fn hann(n: u64) -> Vec<f32> { let w: Vec<f32> = []; for i in 0..n { w.push((1.0 - std.f32.cos(TAU * (i.to_f32() + 0.5) / n.to_f32())) / n.to_f32()) }; w }
-
-/// Is this the distance from a note to one of its partials, in semitones?
-fn partial_gap(d: f32) -> bool { for k in [12.0f32, 19.02, 24.0, 27.86, 31.02, 7.02] { if std.f32.abs(d - k) < 0.8 { return true } }; false }
-/// A note taken for one of its own partials has strong partials half way between the ones expected: put it right.
-fn settled(x: [f32], from: f32, to: f32, midi: f32) -> f32 {
-    let m = midi
-    for _ in 0..2u32 {
-        let f = hz(m)
-        if f < 60.0 { break }
-        let w = hann(std.num.clamp((8.0 * RATE / f).to_u64(), 1920, 12000))
-        let (at, between): (f32, f32) = (0.0, 0.0)
-        for i in 1..6u64 {
-            let a = sample(from + (to - from) * i.to_f32() / 6.0)
-            for k in 1..9u64 {
-                let (r, i1) = probe(x, a, w.view_of(), f * k.to_f32())
-                let (q, i2) = probe(x, a, w.view_of(), f * (k.to_f32() - 0.5))
-                at += r * r + i1 * i1; between += q * q + i2 * i2
-            }
-        }
-        if between < 0.05 * at { break }
-        m -= 12.0
-    }
-    m
-}
-/// Where single notes lie in a recording: start, end and pitch.
-fn notes_of(t: Tones, h: Nerve) -> Vec<(f32, f32, f32)> {
-    let out: Vec<(f32, f32, f32)> = []
-    let n = t.fine.len()
-    let top = peak(h.loud.view_of(), 0, h.glances)
-    let i: u64 = 0
-    while i < n {
-        if t.fine[i] <= 0.0 { i += 1; continue }
-        // hold on while the pitch stays. Gaps of a twentieth of a second do not end a note, nor does a third of a
-        // second in which one of its partials is taken for the note, if the note is there again afterwards
-        let (j, last, sum, w): (u64, u64, f32, f32) = (i, i, 0.0, 0.0)
-        while j < n {
-            let d = if t.fine[j] > 0.0 && w >= 1.0 { std.f32.abs(t.fine[j] - sum / w) } else { 0.0 }
-            if t.fine[j] > 0.0 && d < 0.75 { sum = sum * 0.95 + t.fine[j]; w = w * 0.95 + 1.0; last = j }
-            else if j > last + (if t.fine[j] <= 0.0 || partial_gap(d) { 16 } else { 3 }) { break }
-            j += 1
-        }
-        let (a, b) = (i, last + 1)
-        let g = std.num.min((a + b) * 2, h.glances - 1)
-        if b - a >= 7 && peak(h.loud.view_of(), a * 4, std.num.min(b * 4, h.glances)) > 0.12 * top && h.loud[g] > 0.03 * top { out.push((a.to_f32() * 0.02, b.to_f32() * 0.02, rank(t.fine[a..b], 0.5))) }
-        i = last + 1
-    }
-    out
-}
-
-const HOP: u64 = 240
-/// Cents away from `f0` every 5 ms between two samples, from how the phases of the first partials turn.
-fn bends(x: [f32], w: [f32], f0: f32, a: u64, b: u64) -> Vec<f32> {
-    let last: Vec<(f32, f32)> = Vec.filled(5, (0.0, 0.0))
-    let o: Vec<f32> = []
-    let at = a
-    while at + w.len() < b {
-        let (num, den): (f32, f32) = (0.0, 0.0)
-        for k in 1..5u64 {
-            let kf = k.to_f32()
-            if k > 1 && kf * f0 > 2000.0 { break }
-            let (re, im) = probe(x, at, w, kf * f0)
-            let (pr, pi) = last[k]
-            let (cr, ci) = (re * pr + im * pi, im * pr - re * pi)
-            if at > a { let d = std.f32.atan2(ci, cr) / TAU * RATE / HOP.to_f32(); let g = kf * kf * (re * re + im * im); num += g * d / kf; den += g }
-            last[k] = (re, im)
-        }
-        if at > a { o.push(if den > 0.0 { 1731.234 * std.f32.ln(std.num.max(1.0 + num / den / f0, 0.5)) } else { 0.0 }) }
-        at += HOP
-    }
-    o
-}
-
-/// Takes one note apart. `longest` caps how much of its body is looked at, so that long and short notes compare.
-fn touch(x: [f32], from: f32, to: f32, midi: f32, before: f32, longest: f32) -> Touch {
-    let v: Vec<f32> = Vec.filled(TRAITS, NONE)
-    let f0 = hz(midi)
-    let start = if from > 0.12 { std.num.max(from - 0.12, before) } else { 0.0 }
-    let out = Touch { from, to, midi, v: [] }
-    // ---- the envelope, every 2.5 ms over a period and a half at least
-    let span = std.num.max(sample(0.006), (1.5 * RATE / f0).to_u64())
-    let env: Vec<f32> = []
-    let a0 = sample(start)
-    let e0 = std.num.min(sample(to + 0.05), x.len())
-    let i = a0
-    while i + span < e0 { let s: f32 = 0.0; for j in i..(i + span) { s += x[j] * x[j] }; env.push(db(s / span.to_f32())); i += 120 }
-    if env.len() < 24 { out.v = move v; return out }
-    let top = peak(env.view_of(), 0, std.num.min(env.len(), 600))
-    let on: u64 = 0
-    while on < env.len() && env[on] < top - 20.0 { on += 1 }
-    let up = on
-    while up < env.len() && env[up] < top - 3.0 { up += 1 }
-    // only a note that comes out of quiet has an attack of its own
-    let fresh = on > 2 || start <= 0.0
-    if fresh { v[0] = std.num.max((up - on).to_f32() * 2.5, 2.5) }
-    let body_from = a0 + up * 120 + sample(0.03)
-    let off = env.len() - 1
-    while off > up && env[off] < top - 12.0 { off -= 1 }
-    let body_to = std.num.min(a0 + off * 120, body_from + sample(longest))
-    // ---- pitch along the note, from how the phases of the first partials turn
-    let size = std.num.clamp((5.0 * RATE / f0).to_u64(), 960, 8192)
-    let w = hann(size)
-    let head = a0 + on * 120
-    let cents = bends(x, w.view_of(), f0, body_from, body_to)
-    let length = (std.num.max(body_to, body_from) - body_from).to_f32() / RATE
-    if cents.len() >= 40 {
-        let mid = rank(cents.view_of(), 0.5)
-        if fresh { let early = bends(x, w.view_of(), f0, head, std.num.min(head + size + sample(0.05), x.len())); if early.len() > 3 { v[1] = std.num.clamp(rank(early.view_of(), 0.5) - mid, -150.0, 150.0) } }
-        // slower than about 3 a second, and what is left
-        let slow = smooth(smooth(cents.view_of(), 30).view_of(), 30)
-        let quick: Vec<f32> = []
-        for k in 0..cents.len() { quick.push(cents[k] - slow[k]) }
-        let quick = smooth(quick.view_of(), 3)
-        v[2] = std.num.max(spread(slow.view_of()), 0.05)
-        if cents.len() >= 100 {
-            // depth is half the way from the lowest to the highest point of a steady swing
-            v[3] = std.num.max(1.4142 * spread(quick.view_of()), 0.05)
-            let (best, who): (f32, u64) = (0.0, 0)
-            for lag in 22..67u64 { let c = alike(quick[0..(quick.len() - lag)], quick[lag..quick.len()]); if c > best { best = c; who = lag } }
-            if best > 0.4 && v[3] > 4.0 { v[4] = 200.0 / who.to_f32() }
-        }
-    }
-    // ---- partials along the note, following its pitch
-    let most = std.num.clamp((9000.0 / f0).to_u64(), 3, 24)
-    let w6 = hann(std.num.clamp((6.0 * RATE / f0).to_u64(), 960, 9600))
-    let level: Vec<Vec<f32>> = []
-    for _ in 0..most { level.push([]) }
-    let (tone_, gap, air): (Vec<f32>, Vec<f32>, Vec<f32>) = ([], [], [])
-    let at = if body_to > body_from + w6.len() { body_from } else { a0 + on * 120 }
-    let stop = std.num.max(body_to, std.num.min(at + w6.len() + 4 * 480, x.len()))
-    while at + w6.len() < stop {
-        let c = if cents.len() > 0 && at >= body_from { cents[std.num.min((at + w6.len() / 2 - size / 2 - std.num.min(body_from, at + w6.len() / 2 - size / 2)) / HOP, cents.len() - 1)] } else { 0.0f32 }
-        let f = f0 * std.f32.exp(c * 0.00057762265)
-        let (all, between, high): (f32, f32, f32) = (0.0, 0.0, 0.0)
-        for k in 0..most {
-            let kf = (k + 1).to_f32()
-            let (re, im) = probe(x, at, w6.view_of(), f * kf)
-            let g = re * re + im * im
-            all += g; level[k].push(db(g))
-            let (re, im) = probe(x, at, w6.view_of(), f * (kf + 0.5))
-            let e = re * re + im * im
-            if f * (kf + 0.5) > 3000.0 { high += e } else { between += e }
-        }
-        tone_.push(db(all)); gap.push(db(between) - db(all)); air.push(db(high) - db(all))
-        at += 480
-    }
-    if tone_.len() >= 3 {
-        v[8] = std.num.max(rank(gap.view_of(), 0.5), -90.0)
-        if f0 * most.to_f32() > 3500.0 { v[9] = std.num.max(rank(air.view_of(), 0.5), -90.0) }
-        let (num, den): (f32, f32) = (0.0, 0.0)
-        for k in 0..most { let g = undb(0.5 * mean(level[k].view_of())); num += g * (k + 1).to_f32(); den += g }
-        v[10] = num / std.num.max(den, 0.0000000000001)
-    }
-    if tone_.len() >= 24 {
-        let slow = smooth(smooth(tone_.view_of(), 12).view_of(), 12)
-        let quick: Vec<f32> = []
-        for k in 0..tone_.len() { quick.push(tone_[k] - slow[k]) }
-        v[5] = std.num.max(spread(quick.view_of()), 0.01)
-        // partials within 35 dB of the strongest count
-        let tops: Vec<f32> = []
-        for k in 0..most { tops.push(rank(level[k].view_of(), 0.5)) }
-        let best = peak(tops.view_of(), 0, most)
-        let (move_, weight, joint, pairs): (f32, f32, f32, f32) = (0.0, 0.0, 0.0, 0.0)
-        for k in 0..most {
-            if tops[k] < best - 35.0 { continue }
-            let own: Vec<f32> = []
-            for j in 0..tone_.len() { own.push(level[k][j] - tone_[j]) }
-            move_ += spread(own.view_of()); weight += 1.0
-            for q in (k + 1)..most { if tops[q] >= best - 35.0 { joint += alike(level[k].view_of(), level[q].view_of()); pairs += 1.0 } }
-        }
-        if weight >= 2.0 { v[6] = std.num.max(move_ / weight, 0.01); v[7] = std.num.clamp(1.0 - joint / std.num.max(pairs, 1.0), 0.0, 2.0) }
-    }
-    if length >= 0.3 && tone_.len() >= 24 {
-        // the straight line through the level
-        let (sx, sy, sxx, sxy, n): (f32, f32, f32, f32, f32) = (0.0, 0.0, 0.0, 0.0, tone_.len().to_f32())
-        for k in 0..tone_.len() { let t = k.to_f32() * 0.01; sx += t; sy += tone_[k]; sxx += t * t; sxy += t * tone_[k] }
-        v[11] = std.num.clamp((n * sxy - sx * sy) / std.num.max(n * sxx - sx * sx, 0.000001), -60.0, 60.0)
-    }
-    out.v = move v
-    out
-}
-
 /// Takes a recording of single notes apart. `longest` caps how many seconds of each note's body are looked at.
 pub fn touches(s: Sound, longest: f32) -> Vec<Touch> needs { std.tasks.Tasks } {
     let h = Nerve.hear(s)
     let t = Tones.hear(s, h.steps)
-    let where_ = notes_of(t, h)
+    let found = notes_of(t, h)
     let x = s.middle()
-    let who: Vec<u64> = []
-    for i in 0..where_.len() { who.push(i) }
-    std.tasks.par_map_dynamic(who.view_of(), 1, |i| { let (a, b, m) = where_[i]; touch(x.view_of(), a, b, settled(x.view_of(), a, b, m), if i > 0 { where_[i - 1].1 } else { 0.0 }, longest) })
-}
-
-fn scale_of(k: u64, v: f32) -> f32 { if TRAIT_LOG[k] { ln2(std.num.max(v, 0.0001)) } else { v } }
-fn unscale(k: u64, v: f32) -> f32 { if TRAIT_LOG[k] { std.f32.exp(v * 0.6931472) } else { v } }
-
-/// The spread of real players around one pitch: the middle and a typical way from it, trait by trait.
-fn field(real: Vec<Touch>, midi: f32, skip: u64) -> Vec<(f32, f32, u64)> {
-    let near: Vec<(f32, u64)> = []
-    for i in 0..real.len() { if i != skip { near.push((std.f32.abs(real[i].midi - midi), i)) } }
-    near.sort_by(|a, b| order(a.0, b.0))
-    let out: Vec<(f32, f32, u64)> = []
-    for k in 0..TRAITS {
-        let l: Vec<f32> = []
-        // everybody within a third, and further out until there are twelve
-        for (d, i) in near { if l.len() >= 12 && d > 4.0 { break }; if real[i].v[k] > NONE + 1.0 { l.push(scale_of(k, real[i].v[k])) } }
-        if l.len() < 5 { out.push((0.0, 0.0, l.len())); continue }
-        let m = rank(l.view_of(), 0.5)
-        let off: Vec<f32> = []
-        for v in l { off.push(std.f32.abs(v - m)) }
-        // a lopsided or wide-tailed field counts by its outer part too
-        let s = std.num.max(1.4826 * rank(off.view_of(), 0.5), rank(off.view_of(), 0.9) / 1.645)
-        out.push((m, std.num.max(s, TRAIT_FLOOR[k]), l.len()))
-    }
-    out
+    let who = [i for i in 0..found.len()]
+    std.tasks.par_map_dynamic(who.view_of(), 1, |i| {
+        let (a, b, m) = found[i]
+        touch(
+            x.view_of(), a, b, settled(x.view_of(), a, b, m),
+            if i > 0 { found[i - 1].1 } else { 0.0 }, longest
+        )
+    })
 }
 
 /// How far a trait lies from the players.
-pub struct Gap { pub name: str, pub spreads: f32, pub here: f32, pub low: f32, pub high: f32, pub unit: str, pub words: str }
+pub struct Gap {
+    pub name: str
+    /// How many spreads from their middle, below it when negative.
+    pub spreads: f32
+    /// What was measured, and the range of the players, in `unit`.
+    pub here: f32
+    pub low: f32
+    pub high: f32
+    pub unit: str
+    /// What to say about it.
+    pub words: str
+}
+
 /// The verdict on a performance.
 pub struct Closeness {
     /// Notes found in the performance and among the players.
@@ -281,111 +63,110 @@ pub struct Closeness {
     pub reach: f32
 }
 
-fn apart_from(t: Touch, f: Vec<(f32, f32, u64)>) -> Vec<f32> {
-    let out: Vec<f32> = []
-    for k in 0..TRAITS { out.push(if t.v[k] <= NONE + 1.0 || f[k].2 < 5 { NONE } else { (scale_of(k, t.v[k]) - f[k].0) / f[k].1 }) }
-    out
-}
-fn length_of(z: Vec<f32>) -> f32 { let (s, n): (f32, f32) = (0.0, 0.0); for v in z { if v > NONE + 1.0 { let c = std.num.min(std.f32.abs(v), 8.0); s += c * c; n += 1.0 } }; if n > 0.0 { std.f32.sqrt(s / n) } else { 0.0 } }
-
 /// Measures a performance against real players. Both lists come from [[touches]] with the same cap.
 pub fn against(mine: Vec<Touch>, real: Vec<Touch>) -> Closeness {
-    let out = Closeness { notes: mine.len(), players: real.len(), distance: 0.0, outside: 0.0, gaps: [], variety: -1.0, reach: 0.0 }
-    if mine.len() == 0 || real.len() < 6 { return out }
+    let out = Closeness {
+        notes: mine.len()
+        players: real.len()
+        distance: 0.0
+        outside: 0.0
+        gaps: []
+        variety: -1.0
+        reach: 0.0
+    }
+    if mine.is_empty() || real.len() < 6 { return out }
     // how far real notes lie from each other, each left out in turn
-    let own: Vec<f32> = []
-    for i in 0..real.len() { own.push(length_of(apart_from(real[i], field(real, real[i].midi, i)))) }
-    let usual = std.num.max(rank(own.view_of(), 0.5), 0.2)
-    let far_: Vec<f32> = []
-    let zs: Vec<Vec<f32>> = []
+    let own = [length_of(apart_from(real[i], field(real, real[i].midi, .Some(i)))) for i in 0..real.len()]
+    let fields = [field(real, m.midi, .None) for m in mine]
+    let ways = [apart_from(mine[i], fields[i]) for i in 0..mine.len()]
     for m in mine {
-        let z = apart_from(m, field(real, m.midi, 999999))
-        far_.push(length_of(z)); zs.push(move z)
         let near: f32 = 99.0
         for r in real { near = std.num.min(near, std.f32.abs(r.midi - m.midi)) }
         out.reach += near / mine.len().to_f32()
     }
-    let d = rank(far_.view_of(), 0.5)
-    out.distance = d / usual
-    let inside: f32 = 0.0
-    for v in own { if v < d { inside += 1.0 } }
-    out.outside = inside / own.len().to_f32()
-    for k in 0..TRAITS {
-        let (l, here, lo, hi): (Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>) = ([], [], [], [])
-        for i in 0..mine.len() {
-            if zs[i][k] <= NONE + 1.0 { continue }
-            let f = field(real, mine[i].midi, 999999)
-            l.push(zs[i][k]); here.push(mine[i].v[k])
-            lo.push(unscale(k, f[k].0 - f[k].1)); hi.push(unscale(k, f[k].0 + f[k].1))
-        }
-        if l.len() == 0 { continue }
-        let z = rank(l.view_of(), 0.5)
-        out.gaps.push(Gap { name: "${TRAIT_NAMES[k]}", spreads: z, here: rank(here.view_of(), 0.5), low: rank(lo.view_of(), 0.5), high: rank(hi.view_of(), 0.5), unit: "${TRAIT_UNITS[k]}", words: "${if z < 0.0 { LOW_WORDS[k] } else { HIGH_WORDS[k] }}" })
-    }
+    let d = rank([length_of(z) for z in ways].view_of(), 0.5)
+    out.distance = d / std.num.max(rank(own.view_of(), 0.5), 0.2)
+    out.outside = [true for v in own if v < d].len().to_f32() / own.len().to_f32()
+    for k in 0..TRAITS.len() { if gap_in(k, mine, fields, ways) is .Some(g) { out.gaps.push(g) } }
     out.gaps.sort_by(|a, b| order(std.f32.abs(b.spreads), std.f32.abs(a.spreads)))
-    if mine.len() >= 4 {
-        // the notes against their own middle, in spreads of the players
-        let ratios: Vec<f32> = []
-        for k in 0..TRAITS {
-            let l: Vec<f32> = []
-            for z in zs { if z[k] > NONE + 1.0 { l.push(z[k]) } }
-            if l.len() < 4 { continue }
-            let m = rank(l.view_of(), 0.5)
-            let off: Vec<f32> = []
-            for v in l { off.push(std.f32.abs(v - m)) }
-            ratios.push(1.4826 * rank(off.view_of(), 0.5))
-        }
-        out.variety = rank(ratios.view_of(), 0.5)
-    }
+    if mine.len() >= 4 { out.variety = variety(ways) }
     out
+}
+
+/// How far one trait lies from the players, over all notes on which it could be measured.
+priv fn gap_in(k: u64, mine: Vec<Touch>, fields: Vec<Vec<Spread>>, ways: Vec<Vec<f32>>) -> Option<Gap> {
+    let (l, here, low, high): (Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>) = ([], [], [], [])
+    for i in 0..mine.len() {
+        if ways[i][k] <= NONE + 1.0 { continue }
+        let f = fields[i][k]
+        l.push(ways[i][k])
+        here.push(mine[i].v[k])
+        low.push(unscale(k, f.middle - f.wide))
+        high.push(unscale(k, f.middle + f.wide))
+    }
+    if l.is_empty() { return .None }
+    let z = rank(l.view_of(), 0.5)
+    .Some(Gap {
+        name: TRAITS[k].name.clone()
+        spreads: z
+        here: rank(here.view_of(), 0.5)
+        low: rank(low.view_of(), 0.5)
+        high: rank(high.view_of(), 0.5)
+        unit: TRAITS[k].unit.clone()
+        words: if z < 0.0 { TRAITS[k].low.clone() } else { TRAITS[k].high.clone() }
+    })
+}
+
+/// How far notes lie from their own middle, in spreads of the players: the typical trait.
+priv fn variety(ways: Vec<Vec<f32>>) -> f32 {
+    let ratios: Vec<f32> = []
+    for k in 0..TRAITS.len() {
+        let l = [z[k] for z in ways if z[k] > NONE + 1.0]
+        if l.len() < 4 { continue }
+        let middle = rank(l.view_of(), 0.5)
+        ratios.push(1.4826 * rank([std.f32.abs(v - middle) for v in l].view_of(), 0.5))
+    }
+    rank(ratios.view_of(), 0.5)
 }
 
 /// The verdict as text.
 pub fn Closeness.say(c: Closeness) -> str {
-    if c.notes == 0 { return "No single note was found in the performance. Give it one player at a time, without a room louder than the player.\n" }
-    if c.players < 6 { return "Only ${c.players} real notes were found; it takes at least six to know how people spread.\n" }
-    let o = "${c.notes} note${if c.notes == 1 { "" } else { "s" }} against ${c.players} by real players${if c.reach > 5.0 { " (the nearest real pitch is ${f0(c.reach)} semitones away, so trust this less)" } else { "" }}\n\n"
-    o.push("DISTANCE ${f1(c.distance)}   1 is where a typical real note lies from the rest; ${percent(c.outside)} of the real ones lie nearer the middle\n")
-    o.push("  ${if c.outside < 0.80 { "Inside the crowd: these measures cannot tell it from a player." } else if c.outside < 0.97 { "At the edge of the crowd: possible, but unusual for a player." } else { "Outside the crowd: no real note here is like it, or almost none." }}\n")
-    if c.variety >= 0.0 { o.push("  From note to note it varies ${f1(c.variety)} times as much as the players do from each other${if c.variety < 0.25 { ": the same note over and over" } else { "" }}.\n") }
-    o.push("\nTRAIT BY TRAIT, in spreads of the real players (past 2 is worth fixing, past 3 is plain to hear)\n")
+    if c.notes == 0 {
+        let advice = "Give it one player at a time, without a room louder than the player."
+        return "No single note was found in the performance. $advice\n"
+    }
+    if c.players < 6 {
+        return "Only ${c.players} real notes were found; it takes at least six to know how people spread.\n"
+    }
+    let o = "${c.notes} note${if c.notes == 1 { "" } else { "s" }} against ${c.players} by real players"
+    if c.reach > 5.0 {
+        o.push(" (the nearest real pitch is ${ones(c.reach)} semitones away, so trust this less)")
+    }
+    let nearer = "${percent(c.outside)} of the real ones lie nearer the middle"
+    o.push(
+        "\n\nDISTANCE ${tenths(c.distance)}   1 is where a typical real note lies from the rest; $nearer\n"
+    )
+    let place = if c.outside < 0.80 {
+        "Inside the crowd: these measures cannot tell it from a player."
+    } else if c.outside < 0.97 {
+        "At the edge of the crowd: possible, but unusual for a player."
+    } else {
+        "Outside the crowd: no real note here is like it, or almost none."
+    }
+    o.push("  $place\n")
+    if c.variety >= 0.0 {
+        let same = if c.variety < 0.25 { ": the same note over and over" } else { "" }
+        let times = "${tenths(c.variety)} times as much as the players do from each other"
+        o.push("  From note to note it varies $times$same.\n")
+    }
+    o.push(
+        "\nTRAIT BY TRAIT, in spreads of the real players (past 2 is worth fixing, past 3 is plain to hear)\n"
+    )
     for g in c.gaps {
-        o.push("  ${pad("${if g.spreads >= 0.0 { "+" } else { "" }}${f1(g.spreads)}", 6)} ${pad(g.name, 22)} ${f1(g.here)} ${g.unit}; players ${f1(g.low)} to ${f1(g.high)}${if std.f32.abs(g.spreads) > 2.0 { ". ${g.words}" } else { "" }}\n")
+        let far = pad("${if g.spreads >= 0.0 { "+" } else { "" }}${tenths(g.spreads)}", 6)
+        let words = if std.f32.abs(g.spreads) > 2.0 { ". ${g.words}" } else { "" }
+        let range = "players ${tenths(g.low)} to ${tenths(g.high)}"
+        o.push("  $far ${pad(g.name, 22)} ${tenths(g.here)} ${g.unit}; $range$words\n")
     }
     o
-}
-
-/// The recordings a directory or a path prefix stands for, in order of name.
-pub fn recordings(like: str) -> Vec<str> needs { std.sys.Fs } {
-    let cut: u64 = 0
-    for i in 0..like.len() { if like.byte(i) == 47u8 { cut = i + 1 } }
-    let whole = std.sys.Fs.list(like) catch { _ => { [] } }
-    let out: Vec<str> = []
-    if whole.len() > 0 {
-        let gap = if cut == like.len() { "" } else { "/" }
-        for e in whole { if e.name.ends_with(".wav") || e.name.ends_with(".WAV") { out.push("${like}${gap}${e.name}") } }
-        return out
-    }
-    let dir = if cut == 0 { "." } else { "${like[0..cut]}" }
-    let start = "${like[cut..like.len()]}"
-    for e in (std.sys.Fs.list(dir) catch { _ => { [] } }) { if e.name.starts_with(start) && (e.name.ends_with(".wav") || e.name.ends_with(".WAV")) { out.push("${like[0..cut]}${e.name}") } }
-    out
-}
-
-/// How long a body of these notes is worth comparing: the typical one here, between a third of a second and three.
-pub fn body_length(mine: Vec<Touch>) -> f32 { let l: Vec<f32> = []; for t in mine { l.push(t.to - t.from) }; std.num.clamp(rank(l.view_of(), 0.5), 0.35, 3.0) }
-
-/// Reads recordings of real players and takes their notes apart. Of each file the notes at least four tenths as long
-/// as its longest count, which leaves out fragments. At most `most` files are read, spread evenly over the list.
-pub fn players(files: Vec<str>, longest: f32, most: u64) -> Vec<Touch> needs { std.sys.Fs, std.tasks.Tasks } {
-    let out: Vec<Touch> = []
-    let n = std.num.min(files.len(), most)
-    for i in 0..n {
-        let s = Sound.read(files[i * files.len() / n]) catch { _ => { continue } }
-        let all = touches(s, longest)
-        let long: f32 = 0.0
-        for t in all { long = std.num.max(long, t.to - t.from) }
-        for t in all { if t.to - t.from >= 0.4 * long { out.push(t.clone()) } }
-    }
-    out
 }

@@ -1,0 +1,246 @@
+/// The account moment by moment: what a listener would notice in each bar, and what changed since the last.
+namespace ear
+
+/// Where lines of the account begin: bars when there is a clear pulse, else every two seconds or as asked.
+pub fn Heard.lines(d: Heard, every: f32) -> (Vec<f32>, bool) {
+    let p: view Pulse = d.pulse
+    let out: Vec<f32> = []
+    if every <= 0.0 && mean(p.clear.view_of()) > 0.55 && p.beats.len() > 8 {
+        let long = p.bar
+        // bars shorter than a second and a half are read two at a time
+        while 60.0 / p.main * long.to_f32() < 1.5 { long *= 2 }
+        let i = p.first % long
+        if p.beats[i] > 0.6 { out.push(0.0) }
+        while i < p.beats.len() {
+            out.push(if out.len() == 0 && p.beats[i] < 0.6 { 0.0 } else { p.beats[i] })
+            i += long
+        }
+        return (move out, true)
+    }
+    let t: f32 = 0.0
+    let step = if every > 0.0 { every } else { 2.0 }
+    while t < d.seconds - 0.3 {
+        out.push(t)
+        t += step
+    }
+    (move out, false)
+}
+
+/// The stretch one line of the account covers.
+@derive(Copy)
+priv struct Stretch {
+    /// Which line it is, from 0.
+    priv number: u64
+    priv last: bool
+    /// In seconds.
+    priv from: f32
+    priv to: f32
+    /// The same in steps, and the step half way.
+    priv a: u64
+    priv b: u64
+    priv half: u64
+    /// Its average loudness in sones.
+    priv loud: f32
+}
+
+/// What the line before said, so that this one only has to say what is new.
+priv struct Before {
+    priv loud: f32 = 0.0
+    priv lead: Option<Lead> = .None
+    priv key: Option<u8> = .None
+    priv chord: str = ""
+    priv sharp: f32 = 1.2
+    priv rough: f32 = 0.3
+    priv wide: f32 = 0.3
+}
+
+/// The account, one line to each stretch between `starts`.
+priv fn moments_of(d: Heard, starts: Vec<f32>, cues: Vec<Cue>) -> str {
+    let (h, m): (view Nerve, view Mind) = (d.nerve, d.mind)
+    let o = ""
+    let was = Before {}
+    for i in 0..starts.len() {
+        let last = i + 1 == starts.len()
+        let (from, to) = (starts[i], if last { d.seconds } else { starts[i + 1] })
+        let a = std.num.min((from * PACE).to_u64(), h.steps - 1)
+        let b = std.num.clamp((to * PACE).to_u64(), a + 1, h.steps)
+        let s = Stretch {
+            number: i, last, from, to, a, b, half: (a + b) / 2, loud: over(h.sone.view_of(), a, b)
+        }
+        let say: Vec<str> = []
+        say_loudness(d, s, mut was, mut say)
+        say_lead(d, s, mut was, mut say)
+        say_harmony(d, s, mut was, mut say)
+        say_colour(d, s, mut was, mut say)
+        say_trouble(d, s, mut say)
+        say_events(d, s, cues, mut say)
+        let tension = hundredths(over(m.tension.view_of(), a, b))
+        let chill = hundredths(peak(m.chill.view_of(), a, b))
+        let all = std.text.join(say, "; ")
+        o.push("  ${pad(clock(from), 7)} S ${pad(ones(s.loud), 3)} T $tension C $chill  $all.\n")
+    }
+    o
+}
+
+/// How loud it is against the stretch before, and how that moves.
+priv fn say_loudness(d: Heard, s: Stretch, mut was: Before, mut say: Vec<str>) {
+    let sone = d.nerve.sone.view_of()
+    let within = phon_step(over(sone, s.a, s.half), over(sone, s.half, s.b))
+    let step = if s.number > 0 { phon_step(was.loud, s.loud) } else { 0.0 }
+    if s.loud < 1.0 {
+        say.push("Near silence")
+    } else if step > 9.0 {
+        say.push("Suddenly much louder")
+    } else if step < -9.0 {
+        say.push("Drops right back")
+    } else if within > 7.0 {
+        say.push("Grows all through")
+    } else if within < -7.0 {
+        say.push("Dies away")
+    }
+    was.loud = s.loud
+}
+
+/// What leads for most of a stretch.
+priv fn main_lead(m: Mind, s: Stretch) -> Lead {
+    let (lead, most): (Lead, u64) = (.Nothing, 0)
+    for kind in [Lead.Nothing, Lead.Line, Lead.Beat, Lead.Texture] {
+        let n = [true for l in m.leads[s.a..s.b] if l == kind].len()
+        if n > most {
+            most = n
+            lead = kind
+        }
+    }
+    lead
+}
+
+/// What leads, and where it goes.
+priv fn say_lead(d: Heard, s: Stretch, mut was: Before, mut say: Vec<str>) {
+    let m: view Mind = d.mind
+    let lead = main_lead(m, s)
+    let how = hundredths(over(m.front.view_of(), s.a, s.b))
+    if s.loud >= 1.0 {
+        say.push(
+            match lead {
+                .Line => "A line leads ($how)${where_line_goes(d.tones, s)}"
+                .Beat if was.lead == .Some(.Beat) => "The beat still leads ($how)"
+                .Beat => "The beat takes the lead ($how), ${ones(d.pulse.tempo[s.half])} a minute"
+                .Texture => "A held texture is in front ($how), mostly ${REGISTER_NAMES[m.focus[s.half].to_u64()]}"
+                .Nothing => "Nothing leads ($how)"
+            }
+        )
+    }
+    was.lead = .Some(lead)
+}
+
+/// Whether the leading line rises, falls or stays: its first third against its last.
+priv fn where_line_goes(t: Tones, s: Stretch) -> str {
+    let line = [v for v in t.line[s.a..s.b] if v > 0.0]
+    if line.len() <= 2 { return "" }
+    let x = rank(line[0..(line.len() / 3 + 1)], 0.5)
+    let y = rank(line[(line.len() * 2 / 3)..line.len()], 0.5)
+    if std.f32.abs(y - x) < 0.8 {
+        ", around ${note_name(x)}"
+    } else {
+        ", ${if y > x { "rising" } else { "falling" }} ${note_name(x)} to ${note_name(y)}"
+    }
+}
+
+/// The chords of both halves, if they are new, and a new key.
+priv fn say_harmony(d: Heard, s: Stretch, mut was: Before, mut say: Vec<str>) {
+    let chord = chords_in(d.tones, s)
+    if s.loud >= 1.0 {
+        if chord.is_empty() {
+            if over(d.tones.pitched.view_of(), s.a, s.b) > 0.4 { say.push("no plain chord") }
+        } else if chord != was.chord {
+            let away = over(d.mind.away.view_of(), s.a, s.b)
+            let far = if away > 0.55 {
+                ", far from home"
+            } else if away > 0.40 {
+                ", leaning away from home"
+            } else {
+                ""
+            }
+            say.push("$chord$far")
+        }
+        let key = d.mind.key[s.half]
+        if was.key != .None && was.key != .Some(key) {
+            let mode = if key < 12u8 { "major" } else { "minor" }
+            say.push("the key turns to ${NAMES[key.to_u64() % 12]} $mode")
+        }
+        was.key = .Some(key)
+    }
+    if !chord.is_empty() { was.chord = chord }
+}
+
+/// The chord of a stretch, or of its two halves when they differ; empty when there is no plain one.
+priv fn chords_in(t: Tones, s: Stretch) -> str {
+    let first = chord_over(t, s.a, s.half) ?? ""
+    let second = chord_over(t, s.half, s.b) ?? ""
+    if first.is_empty() { return second }
+    if second.is_empty() || second == first { return first }
+    "$first to $second"
+}
+
+/// Colour, only when it changes.
+priv fn say_colour(d: Heard, s: Stretch, mut was: Before, mut say: Vec<str>) {
+    if s.loud < 2.0 { return }
+    let h: view Nerve = d.nerve
+    let sharp = over(h.sharp.view_of(), s.a, s.b)
+    let rough = over(h.rough.view_of(), s.a, s.b)
+    let wide = over(h.wide.view_of(), s.a, s.b)
+    if s.number > 0 {
+        if sharp > was.sharp * 1.35 {
+            say.push("brighter (${tenths(sharp)} acum)")
+        } else if sharp < was.sharp * 0.70 {
+            say.push("darker (${tenths(sharp)} acum)")
+        }
+        if rough > was.rough + 0.6 {
+            say.push("rougher (${tenths(rough)} asper)")
+        } else if rough < was.rough - 0.6 {
+            say.push("smoother (${tenths(rough)} asper)")
+        }
+        if wide > was.wide + 0.22 {
+            say.push("wider")
+        } else if wide < was.wide - 0.22 {
+            say.push("narrower")
+        }
+    }
+    was.sharp = sharp
+    was.rough = rough
+    was.wide = wide
+}
+
+/// What makes it hard to follow, and what was not expected.
+priv fn say_trouble(d: Heard, s: Stretch, mut say: Vec<str>) {
+    let (p, m): (view Pulse, view Mind) = (d.pulse, d.mind)
+    let clash = over(m.bite.view_of(), s.a, s.b)
+    if clash > 0.6 { say.push("it grates (${hundredths(clash)})") }
+    if over(m.crowd.view_of(), s.a, s.b) > 0.45 {
+        let strands = tenths(over(m.strands.view_of(), s.a, s.b))
+        say.push(
+            "too much to follow: $strands strands, ${ones(over(p.busy.view_of(), s.a, s.b))} starts a second"
+        )
+    }
+    if p.clear[s.half] < 0.15 && s.loud > 3.0 && mean(p.clear.view_of()) > 0.3 {
+        say.push("the pulse is lost")
+    }
+    let surprise = peak(m.surprise.view_of(), s.a, s.b)
+    if over(m.known.view_of(), s.a, s.b) > 0.65 {
+        say.push("heard this before")
+    } else if surprise > 0.80 && s.number > 0 {
+        say.push("not what one expected (${hundredths(surprise)})")
+    }
+}
+
+/// Holes, reasons for a shiver, and cues that fall in a stretch.
+priv fn say_events(d: Heard, s: Stretch, cues: Vec<Cue>, mut say: Vec<str>) {
+    let low = trough(d.nerve.sone.view_of(), s.a, s.b)
+    if low < 0.25 * s.loud && s.loud > 4.0 && !s.last { say.push("a hole in it") }
+    for g in d.mind.triggers {
+        if g.at >= s.from && g.at < s.to && weight_of(g.why) * g.strength > 0.06 {
+            say.push("at ${clock(g.at)} ${g.say()}")
+        }
+    }
+    for c in cues { if c.at >= s.from && c.at < s.to { say.push("CUE ${clock(c.at)} ${c.name}") } }
+}

@@ -1,0 +1,204 @@
+/// Where a shiver might come: the moments studies of shivers keep naming.
+namespace ear
+
+/// What may set off a shiver.
+@derive(Copy, Eq)
+pub enum Why {
+    /// Twice as loud within a breath.
+    Burst
+    /// A new voice, in a register that was empty.
+    Entry
+    /// The sound suddenly fills more of the ear.
+    Opening
+    /// Dissonance leans, then gives way.
+    Release
+    /// It nearly stops, then arrives.
+    Hush
+    /// Harmony nobody expected that still makes a chord.
+    Harmony
+    /// A long growth that gets there.
+    Climb
+    /// The leading line goes higher than it has been, and holds.
+    Soar
+}
+
+/// A reason a listener might shiver: when, how strongly it is there (0 to 1), and a size whose meaning depends on the reason.
+@derive(Copy)
+pub struct Trigger { pub at: f32, pub why: Why, pub strength: f32, pub size: f32 }
+
+/// How often studies found each trigger behind a reported shiver, turned into a ceiling. Rough by nature.
+priv fn weight_of(w: Why) -> f32 {
+    match w {
+        .Burst => 0.28
+        .Entry => 0.22
+        .Opening => 0.14
+        .Release => 0.20
+        .Hush => 0.26
+        .Harmony => 0.20
+        .Climb => 0.30
+        .Soar => 0.20
+    }
+}
+
+/// One step, and how loud it is around it.
+@derive(Copy)
+priv struct Spot {
+    priv i: u64
+    /// In sones: the second before, the half second after, and the three seconds before.
+    priv before: f32
+    priv after: f32
+    priv long_before: f32
+}
+
+/// A trigger at this step.
+priv fn Spot.gives(s: Spot, why: Why, strength: f32, size: f32) -> Option<Trigger> {
+    .Some(Trigger { at: s.i.to_f32() / PACE, why, strength, size })
+}
+
+/// Looks for a burst: twice as loud within a breath.
+priv fn find_burst(s: [f32], here: Spot) -> Option<Trigger> {
+    let i = here.i
+    let grow = (here.after + 0.5) / (over(s, i - 10, i) + 0.5)
+    if grow <= 1.45 || here.after <= 4.0 { return .None }
+    // a swell is felt where it arrives, a blow where it starts
+    let when = i
+    if (s[i + 2] + 0.5) / (s[i - 2] + 0.5) < 1.35 {
+        for j in i..(i + 30) { if s[j] > s[when] { when = j } }
+    }
+    .Some(Trigger { at: when.to_f32() / PACE, why: .Burst, strength: ramp(grow, 1.4, 2.6), size: grow })
+}
+
+/// Looks for a hush, then an arrival.
+priv fn find_hush(s: [f32], here: Spot) -> Option<Trigger> {
+    let (after, long_before) = (here.after, here.long_before)
+    let low = trough(s, here.i - 16, here.i)
+    let falls = low < 0.45 * long_before && long_before > 3.0
+    let arrives = after > 1.8 * low + 1.0 && after > 0.6 * long_before && s[here.i - 1] < 0.65 * after
+    if !falls || !arrives { return .None }
+    let strength = ramp(after / (low + 0.5), 1.8, 5.0) * ramp(low / long_before, 0.55, 0.15)
+    here.gives(.Hush, strength, low / long_before)
+}
+
+/// Looks for a new voice: register `r` was empty, fills and stays.
+priv fn find_entry(s: [f32], m: Mind, here: Spot, r: u64) -> Option<Trigger> {
+    let i = here.i
+    let (was, now, kept): (f32, f32, f32) = (0.0, 0.0, 0.0)
+    for j in i.saturating_sub(60)..(i - 2) { was = std.num.max(was, m.share[j][r] * s[j]) }
+    for j in (i + 2)..(i + 14) { now += m.share[j][r] * s[j] / 12.0 }
+    for j in (i + 16)..(i + 28) { kept += m.share[j][r] * s[j] / 12.0 }
+    if now <= 1.6 * was + 0.8 || kept <= 0.6 * now || now <= 0.10 * here.after { return .None }
+    here.gives(.Entry, ramp(now / (was + 0.8), 1.5, 4.0), r.to_f32())
+}
+
+/// Looks for the space to open.
+priv fn find_opening(m: Mind, here: Spot) -> Option<Trigger> {
+    let i = here.i
+    let narrow = over(m.span.view_of(), i.saturating_sub(50), i - 4)
+    let open = over(m.span.view_of(), i + 2, i + 22)
+    if open - narrow <= 3.5 || here.after <= 0.9 * here.before { return .None }
+    here.gives(.Opening, ramp(open - narrow, 3.0, 9.0), open - narrow)
+}
+
+/// Looks for dissonance that leans, then gives way.
+priv fn find_release(t: Tones, m: Mind, here: Spot) -> Option<Trigger> {
+    let (i, after) = (here.i, here.after)
+    let (bite, away) = (m.bite.view_of(), m.away.view_of())
+    let leans = over(bite, i - 10, i - 1) + 0.6 * over(away, i - 10, i - 1)
+    let rests = over(bite, i + 2, i + 14) + 0.6 * over(away, i + 2, i + 14)
+    let sounds = over(t.pitched.view_of(), i - 10, i + 14) > 0.5
+        && after > 0.45 * here.before
+        && after > 2.0
+    if leans - rests <= 0.24 || !sounds { return .None }
+    here.gives(.Release, ramp(leans - rests, 0.2, 0.55), leans - rests)
+}
+
+/// Looks for harmony that was not expected, but makes a chord.
+priv fn find_harmony(t: Tones, m: Mind, here: Spot) -> Option<Trigger> {
+    let i = here.i
+    let odd = over(m.turn.view_of(), i, i + 5)
+    let chord = over(t.pitched.view_of(), i, i + 10) > 0.5 && over(m.bite.view_of(), i + 3, i + 12) < 0.5
+    if odd <= 0.85 || m.turning[i] <= 0.35 || !chord || here.after <= 2.0 { return .None }
+    here.gives(.Harmony, ramp(odd, 0.75, 1.3) * ramp(m.turning[i], 0.25, 0.7), odd)
+}
+
+/// Looks for a long climb that gets there. `mild` is the loudness, smoothed.
+priv fn find_climb(s: [f32], mild: [f32], here: Spot) -> Option<Trigger> {
+    let (i, after) = (here.i, here.after)
+    if i <= 80 || after <= 8.0 || after < 0.98 * peak(mild, i - 80, i + 14) { return .None }
+    let (a, b, c) = (over(s, i - 80, i - 55), over(s, i - 50, i - 25), over(s, i - 22, i))
+    if b <= 1.05 * a || c <= 1.05 * b || after <= 1.6 * a { return .None }
+    here.gives(.Climb, ramp(after / (a + 1.0), 1.5, 4.0), after / (a + 1.0))
+}
+
+/// Looks for the leading line to reach higher than it ever has, and hold. `top` is the highest it has held so far.
+priv fn find_soar(t: Tones, here: Spot, mut top: f32) -> Option<Trigger> {
+    let (i, now) = (here.i, t.line[here.i])
+    let hold: f32 = 0.0
+    for j in i..(i + 12) { if t.line[j] > 0.0 && std.f32.abs(t.line[j] - now) < 1.0 { hold += t.lead[j] } }
+    if now <= 60.0 || hold <= 4.0 { return .None }
+    let was = top
+    top = std.num.max(top, now)
+    if now <= was + 1.5 || was <= 0.0 || i <= 100 { return .None }
+    here.gives(.Soar, ramp(hold / 12.0, 0.3, 0.7) * ramp(now - was, 1.0, 5.0), now)
+}
+
+/// Looks for every reason at every step, and keeps the strongest of each kind.
+priv fn find_triggers(h: Nerve, t: Tones, p: Pulse, m: Mind) -> Vec<Trigger> {
+    let s = h.sone.view_of()
+    let mild = smooth(s, 6)
+    let found: Vec<Trigger> = []
+    let top: f32 = 0.0
+    for i in 20..h.steps.saturating_sub(30) {
+        let here = Spot {
+            i
+            before: over(s, i - 20, i)
+            after: over(s, i + 2, i + 14)
+            long_before: over(s, i.saturating_sub(60), i - 2)
+        }
+        let seen = [find_burst(s, here), find_hush(s, here)]
+        for g in seen { if g is .Some(x) { found.push(x) } }
+        for r in 1..REGISTERS { if find_entry(s, m, here, r) is .Some(x) { found.push(x) } }
+        let rest = [
+            find_opening(m, here), find_release(t, m, here), find_harmony(t, m, here),
+            find_climb(s, mild.view_of(), here), find_soar(t, here, mut top)
+        ]
+        for g in rest { if g is .Some(x) { found.push(x) } }
+    }
+    [snap(g, p) for g in found if g.strength >= 0.12 && !found.any({ o => o.beats(g) })]
+}
+
+/// Whether it stands for the same thing seen from a neighbouring step, only more clearly: one of a kind counts within a
+/// second and a half.
+priv fn Trigger.beats(o: Trigger, g: Trigger) -> bool {
+    o.why == g.why
+        && std.f32.abs(o.at - g.at) < 1.5
+        && (o.strength > g.strength || (o.strength == g.strength && o.at < g.at))
+}
+
+/// Moves a trigger onto the strongest start near it.
+priv fn snap(g: Trigger, p: Pulse) -> Trigger {
+    let out = g
+    let best: f32 = 0.0
+    for o in p.onsets {
+        if std.f32.abs(o.at - g.at) < 0.35 && o.salience > best {
+            best = o.salience
+            out.at = o.at
+        }
+    }
+    out
+}
+
+/// One curve out of all the triggers: the chance of a shiver, step by step.
+priv fn chill_of(m: Mind, steps: u64) -> Vec<f32> {
+    let calm: Vec<f32> = Vec.filled(steps, 1.0)
+    for g in m.triggers {
+        let a = (g.at * PACE).to_u64()
+        for i in a.saturating_sub(6)..std.num.min(a + 60, steps) {
+            // a shiver comes up within a second and is gone in three
+            let d = (i.to_f32() - a.to_f32()) / PACE
+            let shape = if d < 0.0 { 1.0 + d / 0.3 } else { std.f32.exp(-d / 1.2) }
+            calm[i] *= 1.0 - std.num.clamp(weight_of(g.why) * g.strength * shape, 0.0, 0.95)
+        }
+    }
+    [(1.0 - calm[i]) * (1.0 - 0.45 * m.crowd[i]) for i in 0..steps]
+}
