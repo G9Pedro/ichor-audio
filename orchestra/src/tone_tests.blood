@@ -147,6 +147,26 @@ test "a tone nobody can have is refused with what there is" {
         assert all.contains(piece)
     }
 }
+test "everybody needs air around them, whether or not a line moved them" {
+    let all: Vec<Part> = []
+    for (who, seats) in [
+        ("violin", 14u32), ("violin2", 12), ("viola", 10), ("cello", 8), ("bass", 6), ("flute", 2), ("oboe", 2), ("clarinet", 2), ("bassoon", 2)
+        ("horn", 4), ("trumpet", 3), ("trombone", 3), ("tuba", 1), ("piano", 1), ("harp", 1), ("marimba", 1), ("timpani", 1), ("bassdrum", 1)
+        ("snare", 1), ("cymbals", 1), ("tambourine", 1), ("woodblock", 1)
+    ] {
+        all.push(someone("tutti.$who", who, seats))
+    }
+    provide { std.sys.Host } {
+        for hall in ["SMALL", "ROOM", "HALL", "CATHEDRAL", "BOX-SMALL", "BOX-ROOM", "BOX-HALL", "BOX-CATHEDRAL"] {
+            let (place, wrong) = find_place(hall)
+            assert wrong.len() == 0 && Setting.usual().untrue(place.building, all).len() == 0
+        }
+    }
+    // a violin is held 1.25 metres up, and this room ends at one
+    let low = Building.read("name Low\nair 20 50\nwalls -9 9 -12 12 0 1 plaster\nmicrophone left omni -0.2 -3 0.5 0 1 0 1 0\n")
+    let wrong = std.text.join(Setting.usual().untrue(low, [someone("tune.violin", "violin", 1)]), " ")
+    assert wrong.contains("tune.violin would stand in a wall or over the ceiling")
+}
 test "a section that does not divide evenly still gives every player a chair of their own" {
     let b = Building.read(hall_page("HALL") ?? "")
     let cast = b.cast([

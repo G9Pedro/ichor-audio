@@ -140,7 +140,7 @@ pub fn Cast.fader(c: Cast) -> f32 { if c.near <= 0.0 { 1.0 } else { std.f32.exp(
 /// The player with the bow moved, and leaning on it as much heavier as a bow near the bridge asks (Schelleng 1973).
 pub fn Player.bowed(me: Player, bow: f32) -> Player { let p = me.clone(); p.fiddle.reach *= bow; p.fiddle.press /= bow * bow; p }
 
-/// What the `tone` and `equaliser` lines ask that this piece or this building cannot do.
+/// What the `tone` and `equaliser` lines ask that this piece or this building cannot do, and who has no air around them.
 pub fn Setting.untrue(s: Setting, b: Building, parts: Vec<Part>) -> Vec<str> {
     let out: Vec<str> = []
     let asked: Vec<(str, str)> = [("tone", t.0.clone()) for t in s.tones]
@@ -160,15 +160,15 @@ pub fn Setting.untrue(s: Setting, b: Building, parts: Vec<Part>) -> Vec<str> {
             for p in parts { if means(who, p) && !is_fiddle(p.who) { out.push("tone ${who} bow: ${p.id} has no bow"); break } }
         }
     }
-    if s.tones.len() == 0 { return out }
+    // a low ceiling or a seat too far out leaves somebody outside the room, whether or not a line moved them
     let all = s.cast(b, parts)
     for i in 0..parts.len() {
         for c in all[i].chairs {
             if !b.is_air(c.at) {
-                out.push("tone: ${parts[i].id} would stand in a wall at ${tenth(c.at.x)} ${tenth(c.at.y)}; ask for less"); break
+                out.push("${parts[i].id} would stand in a wall or over the ceiling at ${tenth(c.at.x)} ${tenth(c.at.y)}, ${tenth(c.at.z)} high; move it or the wall"); break
             }
         }
-        if !b.is_air(all[i].close) { out.push("tone: the close microphone of ${parts[i].id} would hang in a wall; put it nearer") }
+        if !b.is_air(all[i].close) { out.push("the close microphone of ${parts[i].id} would hang in a wall or over the ceiling; put it nearer") }
     }
     out
 }
