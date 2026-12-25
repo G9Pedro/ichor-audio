@@ -33,26 +33,31 @@ test "a moving player bends no pitch, and changes the colour of what is held" {
         r.at_once(j.desk)
         let sways = r.loosened([j.clone()], 1.0)
         assert sways.len() == 1
-        for f in [440.0f32, 2637.0] {
+        // one pitch at one microphone can stand still by luck, so ask six of them in both ears
+        let widths: Vec<f32> = []
+        for f in [440.0f32, 660.0, 880.0, 1320.0, 2637.0, 3520.0] {
             let row = Row.new(9.0)
             for i in 0..row.a.len() { row.a[i] = std.f32.sin(TAU * ((i.to_f64() * f.to_f64() / 48000.0) % 1.0).to_f32()) }
             let still = r.plays(row, j.desk, 1.0)
             let moving = Row { a: still.a.clone(), b: still.b.clone() }
             r.sways(sways[0], j, row, mut moving)
-            let (most, before, low, high): (f32, f32, f32, f32) = (0.0, 0.0, 999.0, -999.0)
-            for k in 0..60u64 {
-                let (size, turn) = tone_at(moving.a, f, 2.0 + k.to_f32() * 0.1)
-                let (usual, home) = tone_at(still.a, f, 2.0 + k.to_f32() * 0.1)
-                low = std.num.min(low, 2.0 * tens(size / usual)); high = std.num.max(high, 2.0 * tens(size / usual))
-                let now = turn - home
-                let step = now - before - TAU * std.f32.floor((now - before) / TAU + 0.5)
-                if k > 0 { most = std.num.max(most, std.f32.abs(step) / (TAU * 0.1 * f) * 1731.2) }
-                before = now
+            for (there, here) in [(moving.a, still.a), (moving.b, still.b)] {
+                let (most, before, low, high): (f32, f32, f32, f32) = (0.0, 0.0, 999.0, -999.0)
+                for k in 0..60u64 {
+                    let (size, turn) = tone_at(there, f, 2.0 + k.to_f32() * 0.1)
+                    let (usual, home) = tone_at(here, f, 2.0 + k.to_f32() * 0.1)
+                    low = std.num.min(low, 2.0 * tens(size / usual)); high = std.num.max(high, 2.0 * tens(size / usual))
+                    let now = turn - home
+                    let step = now - before - TAU * std.f32.floor((now - before) / TAU + 0.5)
+                    if k > 0 { most = std.num.max(most, std.f32.abs(step) / (TAU * 0.1 * f) * 1731.2) }
+                    before = now
+                }
+                // vibrato is ten to thirty cents wide, five or six times a second; this is slower than one, and far narrower
+                assert most < 3.0
+                widths.push(high - low)
             }
-            // vibrato is ten to thirty cents wide, five or six times a second; this is slower than one, and far narrower
-            assert most < 3.0
-            assert high - low > 0.5 && high - low < 24.0
         }
+        assert middle_of(widths) > 0.5 && middle_of(widths) < 12.0
     }
 }
 test "half way between two steps is what the place there would answer" {
