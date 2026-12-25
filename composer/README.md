@@ -70,7 +70,8 @@ The critic is a guard against dull and broken work. It cannot find beauty, and a
 title "Lantern"          key D minor            metre 3/4 (or 6/8, 4/4, 5/4 ...)
 tempo 84                 beats a minute; in 6/8 a beat is a dotted quarter
 hall HALL                SMALL ROOM HALL CATHEDRAL, and changes like: hall HALL ring 1.8 audience half
-feel tender              how freely they play: strict natural tender driving noble restless
+feel tender              how freely they play: strict natural tender driving noble restless pocket
+swing 56                 where the second of two sixteenths falls: 50 is even, 67 is three in the time of two
 seed 11                  same seed, same performance
 style lyrical            lyrical dance hymn minimal groove: decides which rules apply
 target tears             tears rage love joy awe: asks for the means that feeling needs
@@ -131,7 +132,7 @@ section again like dusk          a copy; write only the lines that change
 
 `at 17.2` places the section on that second exactly; the music before it is stretched a little, and the critic says no if it would be heard. A part in chord tones or drum strokes that a new section does not mention **keeps going** with its last bar over the new chords. Stop one with `NAME: rest`, or all with `others rest`.
 
-**Players:** violin viola cello bass, horn trumpet trombone tuba, flute oboe clarinet bassoon, piano harp marimba, timpani bassdrum snare cymbals tambourine woodblock. That is everybody; ranges and weights are in `src/players.blood`. **Jobs:** tune counter inner bass engine pad colour drum. The job decides which rules a part is held to.
+**Players:** violin viola cello bass, horn trumpet trombone tuba, flute oboe clarinet bassoon, piano harp marimba glock, timpani bassdrum snare cymbals tambourine woodblock sleigh. **A band:** kick backbeat crossstick hat halfhat openhat foothat ride ridebell crash lowtom hightom claps snaps shaker, ebass guitar epiano, synthbass synthpluck synthpad synthbrass synthlead; see [orchestra/BAND.md](../orchestra/BAND.md). That is everybody; ranges and weights are in `src/players.blood`. **Jobs:** tune counter inner bass engine pad colour drum. The job decides which rules a part is held to.
 
 ## What the critic says
 

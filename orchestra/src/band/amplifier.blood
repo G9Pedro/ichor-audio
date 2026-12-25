@@ -1,0 +1,107 @@
+/// A valve amplifier and its loudspeaker, for the electric guitar and the bass.
+///
+/// The valves bend the wave, more on one side than on the other. That is worked out at four times the rate, because a bent wave
+/// has overtones far above what we keep. The paper cone then takes away the top and adds a hill of its own.
+namespace orchestra
+
+@derive(Copy)
+pub struct Amplifier {
+    /// How hard the first valve is pushed, how lopsided it is, and how much of the clean wave stays beside it.
+    pub push: f32, pub lean: f32, pub clean: f32
+    /// Bass before the valves, and the three knobs after them, in decibels.
+    pub tight: f32, pub bass: f32, pub middle: f32, pub treble: f32
+    /// The cone: where it stops, where its hill stands, how high, where the box thumps.
+    pub top: f32, pub hill: f32, pub lift: f32, pub thump: f32
+    /// The output valves give way under a long loud note and come back: how much.
+    pub sag: f32
+    pub level: f32
+}
+/// Clean with a little warmth, for quick chords.
+pub const CHIME: Amplifier = Amplifier { push: 1.6, lean: 0.15, clean: 0.35, tight: 110.0, bass: 0.0, middle: -2.0, treble: 3.0, top: 5600.0, hill: 2900.0, lift: 5.0, thump: 105.0, sag: 0.25, level: 0.9 }
+/// On the edge: soft notes stay clean, hard ones bark.
+pub const BARK: Amplifier = Amplifier { push: 6.0, lean: 0.25, clean: 0.08, tight: 140.0, bass: -1.0, middle: 1.0, treble: 1.5, top: 4900.0, hill: 2500.0, lift: 5.0, thump: 100.0, sag: 0.35, level: 0.55 }
+/// A wall.
+pub const ROAR: Amplifier = Amplifier { push: 26.0, lean: 0.2, clean: 0.0, tight: 190.0, bass: 2.0, middle: -1.0, treble: 1.0, top: 4500.0, hill: 2300.0, lift: 5.0, thump: 110.0, sag: 0.3, level: 0.40 }
+/// A big bass box beside the clean wire.
+pub const FLOOR: Amplifier = Amplifier { push: 2.4, lean: 0.2, clean: 0.55, tight: 30.0, bass: 1.0, middle: 0.5, treble: -1.0, top: 4200.0, hill: 1600.0, lift: 2.0, thump: 70.0, sag: 0.4, level: 0.8 }
+fn amplifier(name: str) -> Amplifier { if name == "bark" { BARK } else if name == "roar" { ROAR } else if name == "floor" { FLOOR } else { CHIME } }
+
+/// A valve: straight for small waves, round for large ones, flatter below than above.
+fn valve(x: f32, lean: f32) -> f32 { let y = x + lean; let s = y / std.f32.sqrt(1.0 + y * y); s - lean / std.f32.sqrt(1.0 + lean * lean) }
+
+/// A hill or a dip around one pitch, or a shelf: the usual second-order filter.
+struct Shaper { b0: f32, b1: f32, b2: f32, a1: f32, a2: f32, x1: f32 = 0.0, x2: f32 = 0.0, y1: f32 = 0.0, y2: f32 = 0.0 }
+fn shaper(kind: str, f: f32, q: f32, gain: f32) -> Shaper {
+    let a = std.f32.exp(gain * 0.057564627)
+    let w = TAU * std.num.min(f, 21000.0) / RATE
+    let (c, s) = (std.f32.cos(w), std.f32.sin(w))
+    let al = s / (2.0 * q)
+    if kind == "hill" { let n = 1.0 + al / a; return Shaper { b0: (1.0 + al * a) / n, b1: -2.0 * c / n, b2: (1.0 - al * a) / n, a1: -2.0 * c / n, a2: (1.0 - al / a) / n } }
+    if kind == "low" { let n = 1.0 + al; return Shaper { b0: (1.0 - c) * 0.5 / n, b1: (1.0 - c) / n, b2: (1.0 - c) * 0.5 / n, a1: -2.0 * c / n, a2: (1.0 - al) / n } }
+    if kind == "high" { let n = 1.0 + al; return Shaper { b0: (1.0 + c) * 0.5 / n, b1: -(1.0 + c) / n, b2: (1.0 + c) * 0.5 / n, a1: -2.0 * c / n, a2: (1.0 - al) / n } }
+    let r = 2.0 * std.f32.sqrt(a) * al
+    let d: f32 = if kind == "floor" { 1.0 } else { -1.0 }
+    let n = (a + 1.0) + d * (a - 1.0) * c + r
+    Shaper { b0: a * ((a + 1.0) - d * (a - 1.0) * c + r) / n, b1: d * 2.0 * a * ((a - 1.0) - d * (a + 1.0) * c) / n, b2: a * ((a + 1.0) - d * (a - 1.0) * c - r) / n, a1: -d * 2.0 * ((a - 1.0) + d * (a + 1.0) * c) / n, a2: ((a + 1.0) + d * (a - 1.0) * c - r) / n }
+}
+fn Shaper.feed(mut s: Shaper, x: f32) -> f32 {
+    let y = s.b0 * x + s.b1 * s.x1 + s.b2 * s.x2 - s.a1 * s.y1 - s.a2 * s.y2 + 0.00000000000000000001
+    s.x2 = s.x1; s.x1 = x; s.y2 = s.y1; s.y1 = y
+    y
+}
+
+/// Four times as many samples and back, without the folding that a bent wave would bring.
+struct Finer { up: [f32; 24], down: [f32; 96], i: u64, j: u64 }
+const TAPS: u64 = 96
+fn sieve() -> Vec<f32> {
+    let out: Vec<f32> = []
+    let sum: f32 = 0.0
+    for i in 0..TAPS {
+        let x = i.to_f32() - 47.5
+        let u = PI * x * 0.23
+        let h = std.f32.sin(u) / u * (0.42 + 0.5 * std.f32.cos(PI * x / 48.0) + 0.08 * std.f32.cos(TAU * x / 48.0))
+        out.push(h); sum += h
+    }
+    [h / sum for h in out]
+}
+/// Bends a wave with `how` at four times the rate.
+fn bent(x: Vec<f32>, how: Amplifier) -> Vec<f32> {
+    let h = sieve()
+    let n = x.len()
+    let fine: Vec<f32> = Vec.filled(n * 4, 0.0)
+    for i in 0..n { for p in 0..4u64 {
+        let s: f32 = 0.0
+        for k in 0..24u64 { if i >= k { s += x[i - k] * h[k * 4 + p] } }
+        fine[i * 4 + p] = s * 4.0
+    } }
+    let bias: f32 = 0.0
+    let slow = 1.0 - std.f32.exp(-1.0 / (RATE * 4.0 * 0.030))
+    for v in mut fine {
+        // the harder it works the further the valve drifts off its middle
+        let y = valve(v * how.push, how.lean + bias)
+        bias += (0.5 * std.f32.abs(y) * how.sag - bias) * slow
+        v = valve(y * 1.3, how.lean * 0.4)
+    }
+    let out: Vec<f32> = Vec.filled(n, 0.0)
+    for i in 0..n { let s: f32 = 0.0; let at = i * 4; for k in 0..TAPS { if at >= k { s += fine[at - k] * h[k] } }; out[i] = s }
+    out
+}
+
+/// The whole chain, from the cable to the air in front of the cone.
+fn Amplifier.play(m: Amplifier, x: Vec<f32>) -> Vec<f32> {
+    let tight = shaper("high", m.tight, 0.7, 0.0)
+    let before = [tight.feed(v) for v in x]
+    let hot = bent(before, m)
+    // the cone breaks up above its hill and lets go fast above its top
+    let chain = [shaper("floor", 160.0, 0.7, m.bass), shaper("hill", 650.0, 0.6, m.middle), shaper("roof", 2200.0, 0.7, m.treble), shaper("high", m.thump * 0.75, 0.9, 0.0), shaper("hill", m.thump * 1.15, 1.4, 3.5), shaper("hill", 420.0, 0.9, -3.0), shaper("hill", m.hill, 1.3, m.lift), shaper("hill", m.hill * 1.55, 3.5, -4.0), shaper("low", m.top, 0.9, 0.0), shaper("low", m.top * 1.12, 0.7, 0.0)]
+    let hold: f32 = 0.0
+    let out: Vec<f32> = []
+    for i in 0..x.len() {
+        let y = hot[i]
+        for c in mut chain { y = c.feed(y) }
+        // the supply gives way a little and recovers
+        hold = std.num.max(hold * 0.99992, std.f32.abs(y))
+        out.push((y * (1.0 - 0.25 * m.sag * std.num.min(hold, 1.0)) + m.clean * x[i]) * m.level)
+    }
+    out
+}

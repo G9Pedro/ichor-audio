@@ -1,0 +1,54 @@
+/// An electric piano: a hammer strikes a thin steel tine beside a magnet, and a heavy bar keeps it ringing.
+///
+/// The tine swings almost like a pure tone. The magnet makes the sound: it hears the tine only while it passes, so a soft note is
+/// round and a hard one barks. Which way it barks depends on how far off the middle the magnet sits.
+namespace orchestra
+
+@derive(Copy)
+pub struct Tines {
+    /// How far a hard stroke swings the tine, against the width of the magnet; how far off its middle the tine rests.
+    pub swing: f32, pub off: f32
+    /// How long the low notes ring, the bell in the first moment and how long it lasts, the knock of the hammer.
+    pub ring: f32, pub bell: f32, pub chime: f32, pub knock: f32
+    /// The slow tremble from side to side: how fast, how deep.
+    pub rate: f32, pub deep: f32
+}
+pub const STAGE_PIANO: Tines = Tines { swing: 2.1, off: 0.55, ring: 9.0, bell: 0.30, chime: 0.35, knock: 0.05, rate: 4.6, deep: 0.35 }
+
+fn Row.tine(mut t: Row, at: f32, midi: f32, v: f32, long: f32, e: Tines) {
+    let k = luck(at, midi, 65)
+    // every tine is cut and tuned by hand
+    let own = luck(2.0, midi, 72)
+    let f = hz(midi + 0.025 * own.next())
+    let start = frame(at)
+    let off = frame(std.num.max(long, 0.08))
+    let n = off + frame(0.35)
+    let up = (midi - 60.0) / 24.0
+    let life = e.ring * std.f32.exp(-0.75 * up) * 0.6
+    let swing = e.swing * std.f32.exp(1.15 * std.f32.ln(std.num.max(v, 0.03))) * std.f32.exp(-0.30 * up) * (1.0 + 0.06 * k.next())
+    let rest = e.off * (1.0 + 0.25 * own.next())
+    let (c, cb, cs) = (TAU * f / RATE, TAU * f * 1.0025 / RATE, TAU * std.num.min(f * (6.27 + 0.1 * own.next()), 14000.0) / RATE)
+    let (fade, stop) = (std.f32.exp(-6.9 / (RATE * life)), std.f32.exp(-6.9 / (RATE * 0.16)))
+    let quick = std.f32.exp(-6.9 / (RATE * 0.9))
+    let shine = std.f32.exp(-6.9 / (RATE * e.chime * std.f32.exp(-0.35 * up)))
+    let (a, b, g) = (swing, swing * 0.18, e.bell * v * v * 0.55 * std.f32.exp(-0.4 * up))
+    let knock = filter(190.0 + 500.0 * v, 0.9)
+    let last: f32 = 1.0 / (1.0 + rest * rest)
+    let touch = RATE * (0.0020 - 0.0010 * v)
+    let wash = filter(7800.0, 0.6)
+    for i in 0..n {
+        let u = i.to_f32()
+        let rise = 1.0 - std.f32.exp(-u / touch)
+        let x = a * std.f32.sin(c * u) * rise + b * std.f32.sin(cb * u + 0.6) * rise + g * std.f32.sin(cs * u)
+        // the field across the magnet, and what the coil makes of its change
+        let d = x + rest
+        let field = 1.0 / (1.0 + d * d)
+        let y = (field - last) * RATE / (TAU * f)
+        last = field
+        if i > off { a *= stop; b *= stop; g *= stop } else { a *= fade; b *= quick; g *= shine }
+        let thud = if i < 2400 { knock.feed(k.next()); knock.band * e.knock * (0.3 + v) * std.f32.exp(-u / 420.0) } else { 0.0 }
+        wash.feed(y * 0.55 + thud)
+        let pan = 0.5 + 0.5 * e.deep * std.f32.sin(TAU * e.rate * (at + u / RATE))
+        t.add(start + i, wash.low, pan)
+    }
+}

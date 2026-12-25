@@ -46,7 +46,7 @@ A clear issue is the best help. If something sounds wrong, say so in your own wo
 These are the weak spots we know of:
 
 - A solo violin or cello is good, but not yet a great soloist. Brass at its very softest is too even.
-- Tuba and oboe were set by hand, with no recordings to compare them with. There are no voices and no guitar.
+- Tuba and oboe were set by hand, with no recordings to compare them with. There are no voices and no acoustic guitar.
 - The critic knows tonal harmony only, and a dull tune can pass every rule.
 - The ear counts too few lines when parts sound alike, can miss a bell inside a full chord, and once missed distortion that anybody could hear.
 - The orchestra's code is harder to read than the rest, and the linter still has things to say about it.

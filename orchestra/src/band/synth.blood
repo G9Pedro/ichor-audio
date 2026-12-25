@@ -1,0 +1,116 @@
+/// Synthesisers as they were soldered: oscillators that never quite hold their pitch, a ladder of transistors that filters and
+/// bends, capacitors that charge and let go, and a line of buckets that carries the sound a little late for the chorus.
+namespace orchestra
+
+@derive(Copy)
+pub struct Patch {
+    /// The waves: how much sawtooth, how much square, how wide its high half is, how much sine an octave below.
+    pub saw: f32, pub square: f32, pub width: f32, pub under: f32, pub air: f32
+    /// How many oscillators play each note and how far apart they stand, in hundredths of a halftone; how far across the picture.
+    pub voices: u32, pub spread: f32, pub wide: f32
+    /// The ladder: where it opens, how much it whistles, how far the envelope and the stroke push it, in octaves; follows the key.
+    pub cut: f32, pub ring: f32, pub sweep: f32, pub touch: f32, pub follow: f32, pub heat: f32
+    /// The capacitors: rise, fall, how much stays, let go. First of the ladder, then of the loudness.
+    pub rise: f32, pub fall: f32, pub stay: f32, pub gone: f32
+    pub up: f32, pub down: f32, pub hold: f32, pub leave: f32
+    /// The bucket line after it, 0 to 1.
+    pub chorus: f32
+    pub level: f32
+}
+/// A low line: one square and a sine under it, a short bite.
+pub const LOW_LINE: Patch = Patch { saw: 0.55, square: 0.45, width: 0.5, under: 0.22, air: 0.0, voices: 1, spread: 0.0, wide: 0.0, cut: 240.0, ring: 0.28, sweep: 2.6, touch: 1.2, follow: 0.5, heat: 1.5, rise: 0.002, fall: 0.22, stay: 0.18, gone: 0.08, up: 0.002, down: 0.6, hold: 0.7, leave: 0.06, chorus: 0.0, level: 0.62 }
+/// Short notes that open and close: for patterns.
+pub const PLUCKED: Patch = Patch { saw: 0.8, square: 0.3, width: 0.38, under: 0.0, air: 0.0, voices: 2, spread: 7.0, wide: 0.5, cut: 420.0, ring: 0.22, sweep: 3.4, touch: 1.4, follow: 0.6, heat: 1.1, rise: 0.001, fall: 0.16, stay: 0.05, gone: 0.14, up: 0.001, down: 0.30, hold: 0.12, leave: 0.18, chorus: 0.35, level: 0.5 }
+/// A slow warm bed.
+pub const WARM_BED: Patch = Patch { saw: 0.8, square: 0.25, width: 0.42, under: 0.15, air: 0.02, voices: 4, spread: 11.0, wide: 0.9, cut: 700.0, ring: 0.10, sweep: 1.2, touch: 0.8, follow: 0.4, heat: 0.9, rise: 0.45, fall: 1.6, stay: 0.55, gone: 0.9, up: 0.25, down: 1.0, hold: 0.85, leave: 0.8, chorus: 0.7, level: 0.30 }
+/// Brass that was never brass: opens like a trumpet does.
+pub const SOLDERED_BRASS: Patch = Patch { saw: 1.0, square: 0.0, width: 0.5, under: 0.0, air: 0.0, voices: 3, spread: 9.0, wide: 0.6, cut: 380.0, ring: 0.12, sweep: 3.0, touch: 1.6, follow: 0.5, heat: 1.4, rise: 0.045, fall: 0.35, stay: 0.55, gone: 0.16, up: 0.012, down: 0.5, hold: 0.8, leave: 0.14, chorus: 0.4, level: 0.40 }
+/// One voice that sings.
+pub const LEAD_VOICE: Patch = Patch { saw: 0.7, square: 0.35, width: 0.3, under: 0.1, air: 0.01, voices: 2, spread: 6.0, wide: 0.25, cut: 1100.0, ring: 0.20, sweep: 1.6, touch: 1.2, follow: 0.7, heat: 1.3, rise: 0.02, fall: 0.4, stay: 0.6, gone: 0.2, up: 0.012, down: 0.4, hold: 0.85, leave: 0.16, chorus: 0.25, level: 0.42 }
+
+/// The corner of a saw or a square, rounded over one sample on each side so that it does not fold.
+fn corner(t: f32, d: f32) -> f32 { if t < d { let x = t / d; x + x - x * x - 1.0 } else if t > 1.0 - d { let x = (t - 1.0) / d; x * x + x + x + 1.0 } else { 0.0 } }
+/// tanh, near enough and quick.
+fn soft_(x: f32) -> f32 { let y = std.num.clamp(x, -3.0, 3.0); y * (27.0 + y * y) / (27.0 + 9.0 * y * y) }
+
+/// One note. `open` moves the ladder for the whole song, in octaves; `from` slides in from another note.
+fn Row.solder(mut t: Row, at: f32, midi: f32, v: f32, long: f32, p: Patch, open: f32, from: f32) {
+    let start = frame(at)
+    let n = frame(long + p.leave * 1.6 + 0.02)
+    let off = frame(long)
+    // no octave below where the note is already the lowest thing a loudspeaker can say
+    let under = p.under * std.num.clamp((hz(midi) * 0.5 - 42.0) / 16.0, 0.0, 1.0)
+    for w in 0..p.voices {
+        let k = luck(at, midi, 66u32 + w)
+        let place = if p.voices > 1 { w.to_f32() / (p.voices - 1).to_f32() * 2.0 - 1.0 } else { 0.0 }
+        let detune = place * p.spread * 0.01 + 0.015 * k.next()
+        let ph = 0.5 + 0.5 * k.next()
+        let ph2 = 0.5 + 0.5 * k.next()
+        let low = 0.25 + 0.25 * k.next()
+        // every note finds the oscillator a little warmer or colder than the last one left it
+        let drift = 0.06 * k.next()
+        let (s1, s2, s3, s4): (f32, f32, f32, f32) = (0.0, 0.0, 0.0, 0.0)
+        let (env, amp): (f32, f32) = (0.0, 0.0)
+        let (rising, growing) = (true, true)
+        let (er, ef, eg) = (1.0 - std.f32.exp(-1.0 / (RATE * 2.0 * p.rise * 0.6)), 1.0 - std.f32.exp(-1.0 / (RATE * 2.0 * p.fall * 0.4)), 1.0 - std.f32.exp(-1.0 / (RATE * 2.0 * p.gone * 0.4)))
+        let (ar, af, ag) = (1.0 - std.f32.exp(-1.0 / (RATE * p.up * 0.6)), 1.0 - std.f32.exp(-1.0 / (RATE * p.down * 0.4)), 1.0 - std.f32.exp(-1.0 / (RATE * p.leave * 0.33)))
+        let g: f32 = 0.1
+        let d: f32 = 0.01
+        let side = std.num.clamp(0.5 + 0.5 * p.wide * place, 0.0, 1.0)
+        let gain = p.level * (0.25 + 0.75 * v) / std.f32.sqrt(p.voices.to_f32())
+        let res = 4.0 * std.num.min(p.ring, 0.97)
+        let last: f32 = 0.0
+        for i in 0..n {
+            if i % 16 == 0 {
+                drift += 0.003 * k.next() - drift * 0.0008
+                let slide = if from > 0.0 { (from - midi) * std.f32.exp(-i.to_f32() / (RATE * 0.028)) } else { 0.0 }
+                d = hz(midi + detune + drift * 0.6 + slide) / RATE
+                let oct = p.sweep * env + p.touch * (v - 0.6) + open + p.follow * (midi - 60.0) / 12.0 + drift
+                let f = std.num.min(p.cut * std.f32.exp(oct * 0.6931472), 17000.0)
+                g = std.f32.tan(PI * f / (RATE * 2.0))
+            }
+            ph += d; if ph >= 1.0 { ph -= 1.0 }
+            ph2 += d; if ph2 >= 1.0 { ph2 -= 1.0 }
+            low += d * 0.5; if low >= 1.0 { low -= 1.0 }
+            let saw = 2.0 * ph - 1.0 - corner(ph, d)
+            let other = ph2 + 1.0 - p.width
+            let square = (if ph2 < p.width { 1.0 } else { -1.0 }) + corner(ph2, d) - corner(if other >= 1.0 { other - 1.0 } else { other }, d)
+            let x = p.saw * saw + p.square * square + under * std.f32.sin(TAU * low) + p.air * k.next()
+            let y: f32 = 0.0
+            // the ladder, twice for every sample
+            for h in 0..2u64 {
+                let xin = if h == 0 { 0.5 * (x + last) } else { x }
+                if i < off { if rising { env += (1.25 - env) * er; if env >= 1.0 { env = 1.0; rising = false } } else { env += (p.stay - env) * ef } } else { env += (0.0 - env) * eg }
+                let g1 = g / (1.0 + g)
+                let all = g1 * g1 * g1 * g1
+                let sum = (g1 * g1 * g1 * s1 + g1 * g1 * s2 + g1 * s3 + s4) / (1.0 + g)
+                let u = soft_((xin * p.heat * (1.0 + 0.5 * res) - res * sum) / (1.0 + res * all))
+                let v1 = (u - s1) * g1; let y1 = v1 + s1; s1 = y1 + v1
+                let v2 = (y1 - s2) * g1; let y2 = v2 + s2; s2 = y2 + v2
+                let v3 = (y2 - s3) * g1; let y3 = v3 + s3; s3 = y3 + v3
+                let v4 = (y3 - s4) * g1; let y4 = v4 + s4; s4 = y4 + v4
+                y += 0.5 * y4
+            }
+            last = x
+            if i < off { if growing { amp += (1.25 - amp) * ar; if amp >= 1.0 { amp = 1.0; growing = false } } else { amp += (p.hold - amp) * af } } else { amp += (0.0 - amp) * ag }
+            t.add(start + i, y * amp * gain, side)
+        }
+    }
+}
+
+/// The bucket line: two of them, moved slowly against each other, one for each side, each a little dull.
+fn Row.buckets(mut t: Row, deep: f32) {
+    if deep <= 0.0 { return }
+    let (la, lb): (Vec<f32>, Vec<f32>) = (Vec.filled(HOLD, 0.0), Vec.filled(HOLD, 0.0))
+    let (fa, fb) = (filter(7200.0, 0.6), filter(7200.0, 0.6))
+    for i in 0..t.a.len() {
+        let u = i.to_f32() / RATE
+        let mid = 0.5 * (t.a[i] + t.b[i])
+        la[i % HOLD] = 0.5 * t.a[i] + 0.5 * mid; lb[i % HOLD] = 0.5 * t.b[i] + 0.5 * mid
+        if i < 1000 { continue }
+        let m = std.f32.abs(2.0 * (u * 0.51 - std.f32.floor(u * 0.51)) - 1.0)
+        let (x, y) = (tap(la, i % HOLD, (0.0021 + 0.0030 * m) * RATE), tap(lb, i % HOLD, (0.0021 + 0.0030 * (1.0 - m)) * RATE))
+        fa.feed(x); fb.feed(y)
+        t.a[i] += deep * 0.8 * fa.low; t.b[i] += deep * 0.8 * fb.low
+    }
+}

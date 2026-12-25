@@ -55,6 +55,7 @@ pub fn read_song(text: str) -> Song {
         title: ""
         hall: "HALL"
         feel: "natural"
+        swing: 50.0
         style: []
         target: ""
         allow: []

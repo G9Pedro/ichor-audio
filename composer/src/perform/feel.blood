@@ -80,6 +80,16 @@ priv fn feel_of(word: str) -> Option<Feel> {
             uneven: 0.007
             shake: 1.1
         })
+        // a band that has played together for years: the clock does not bend, and nobody is anywhere near a machine
+        "pocket" => .Some(Feel {
+            arch: 0.0
+            loose: 0.0046
+            lead: 0.0
+            swell: 0.6
+            lean: 0.0
+            uneven: 0.005
+            shake: 0.7
+        })
         _ => .None
     }
 }
