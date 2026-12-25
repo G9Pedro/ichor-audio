@@ -280,10 +280,11 @@ pub fn Room.heard(r: Room, c: Chair, desk: u64) -> (Vec<f32>, Vec<f32>) {
 priv fn Room.whole(r: Room, c: Chair) -> (Vec<f32>, Vec<f32>) {
     let (left, right): (Vec<f32>, Vec<f32>) = (Vec.filled(r.frames(), 0.0), Vec.filled(r.frames(), 0.0))
     let key = c.key()
+    let first = furthest(straight(c.source(), r.building.microphones)) / r.tracer.speed
     for a in r.answers {
         if a.key != key { continue }
         for i in 0..std.num.min(a.left.len(), left.len()) { left[i] += a.left[i]; right[i] += a.right[i] }
-        if a.low_left.len() > 0 { below(a.low_left, mut left); below(a.low_right, mut right) }
+        if a.low_left.len() > 0 { below(tailed(a.low_left, first, r.tail), mut left); below(tailed(a.low_right, first, r.tail), mut right) }
     }
     let shared = tail_chair(r.building, c).key()
     for t in r.tails {

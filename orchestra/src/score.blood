@@ -116,13 +116,14 @@ fn Score.seated(s: Score) -> (Room, Vec<Player>, Vec<Job>) needs { std.sys.Fs, s
         let voices: Vec<Vec<Note>> = if is_struck(p.who) || (is_fiddle(p.who) && p.how == "pluck") { [by_start(p.notes)] } else { lines_of(p.notes) }
         let seats = if voices.len() > 1 { std.num.max(p.seats / voices.len().to_u32(), 1) } else { p.seats }
         let g = strength(p.who, p.how) * std.f32.exp(p.gain * 0.11512925) * cast[i].keeps()
-        for v in voices { for line in breaths_of(v, if is_struck(p.who) { 6.0 } else { 1.6 }) {
+        for h in 0..voices.len() { for line in breaths_of(voices[h], if is_struck(p.who) { 6.0 } else { 1.6 }) {
             let off = std.num.max(line[0].at - 0.12, 0.0)
-            // two players at a desk, and everybody in their own chair
+            // two players at a desk, and everybody in their own chair: the second voice sits behind the first
             let chairs = cast[i].chairs
+            let ahead = h.to_u32() * seats
             for d in 0..(if is_struck(p.who) { 1 } else { (seats + 1) / 2 }) {
                 let (from, to) = (d * 2, if is_struck(p.who) { seats } else { std.num.min(d * 2 + 2, seats) })
-                let (one, two) = (chairs[from.to_u64() % chairs.len()].clone(), chairs[(if chairs.len() > 1 { from + 1 } else { from }).to_u64() % chairs.len()].clone())
+                let (one, two) = (chairs[(ahead + from).to_u64() % chairs.len()].clone(), chairs[(ahead + (if chairs.len() > 1 { from + 1 } else { from })).to_u64() % chairs.len()].clone())
                 let desk = place.desk(one, two, spot, cast[i].close, cast[i].presence, cast[i].bells)
                 jobs.push(Job { who: p.who.clone(), how: p.how.clone(), seats, from, to, off, line: line.clone(), desk, gain: g, part: i })
             }

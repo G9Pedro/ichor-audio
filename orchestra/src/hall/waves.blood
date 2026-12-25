@@ -133,6 +133,18 @@ priv fn step(a: Vec<f32>, mut old: Vec<f32>, now: Vec<f32>, near: Vec<f32>, befo
 /// How many steps `seconds` take.
 pub fn wave_frames(seconds: f32) -> u64 { (seconds * RATE).to_u64() / STRIDE + 1 }
 
+/// What `waves` heard with its tail turned down or up, and the first tenth of a second after the straight sound left alone. That one
+/// arrives `first` seconds in. The two parts meet the way the rays' do, so a tail of 1 changes nothing.
+pub fn tailed(x: Vec<f32>, first: f32, tail: f32) -> Vec<f32> {
+    if tail == 1.0 { return x.clone() }
+    let out: Vec<f32> = Vec.with_capacity(x.len())
+    for i in 0..x.len() {
+        let at = (i * STRIDE).to_f32() / RATE - first
+        let (early, late) = (early_share(at), tail * late_share(at))
+        out.push(x[i] * std.f32.sqrt(early * early + late * late))
+    }
+    out
+}
 /// Brings what `waves` heard back to every sample, everything above the handover taken off, and adds it to a line.
 /// The other half of the handover is `above`, and the two together change nothing but the phase.
 pub fn below(x: Vec<f32>, mut line: Vec<f32>) {
