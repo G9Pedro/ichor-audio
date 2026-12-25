@@ -3,7 +3,7 @@
 ///     hall HALL
 ///     length 34
 ///     part tune violin long 12
-///     mix cello 4 -6                          louder by 4 dB, its own microphone at -6 dB
+///     mix cello 4 -6                          louder by 4 dB, its own microphone at -6 dB; the last line about `cello` counts
 ///     early 0.03                              everything this much sooner, for a picture
 ///     steady 0.3                              how much of the difference between soft and loud pages the engineer takes back
 ///     n 0.500 69 1.200 0.40 0.55 0 1.0        start, note, how long, loudness at its start and its end, slurred, vibrato
@@ -37,7 +37,13 @@ pub fn read_score(text: str) -> Score {
             s.room_tone.push((w[0].clone(), num(w[1]), num(w[2]), num(w[3])))
         } else if w[0] == "hall" && w.len() > 1 { s.hall = std.text.join([w[k].clone() for k in 1..w.len()], " ") } else if w[0] == "length" && w.len() > 1 { s.length = num(w[1]) } else if w[0] == "tail" && w.len() > 1 { s.tail = num(w[1]) } else if w[0] == "loudness" && w.len() > 1 { s.loud = num(w[1]) } else if w[0] == "shine" && w.len() > 1 { s.shine = num(w[1]) } else if w[0] == "steady" && w.len() > 1 { s.steady = num(w[1]) } else if w[0] == "early" && w.len() > 1 { s.early = num(w[1]) } else if w[0] == "mix" && w.len() > 2 { s.mix.push((w[1].clone(), num(w[2]), if w.len() > 3 { num(w[3]) } else { -99.0 })) } else if w[0] == "ride" && w.len() > 2 { s.ride.push((num(w[1]), num(w[2]))) } else if w[0] == "gain" && w.len() > 1 && s.parts.len() > 0 { s.parts[s.parts.len() - 1].gain = num(w[1]) } else if w[0] == "spot" && w.len() > 1 && s.parts.len() > 0 { s.parts[s.parts.len() - 1].spot = num(w[1]) } else if w[0] == "seat" && w.len() > 2 && s.parts.len() > 0 { s.parts[s.parts.len() - 1].at = [num(w[1]), num(w[2])] } else if w[0] == "cue" || w[0] == "lift" || s.setting.reads(w) { continue } else { s.wrong.push("line ${i}: cannot read \"${l}\"") }
     }
-    for i in 0..s.parts.len() { for (id, g, spot) in s.mix { if s.parts[i].id.starts_with(id) { s.parts[i].gain += g; if spot > -90.0 { s.parts[i].spot = spot } } } }
+    // the last line about a name counts; lines about a part and about all its sisters add up
+    for i in 0..s.parts.len() { for k in 0..s.mix.len() {
+        let (id, g, spot) = s.mix[k]
+        if !s.parts[i].id.starts_with(id) { continue }
+        if !(for j in k + 1..s.mix.len() { if s.mix[j].0 == id { break true } } else { false }) { s.parts[i].gain += g }
+        if spot > -90.0 { s.parts[i].spot = spot }
+    } }
     for p in s.parts { for n in p.notes { s.length = std.num.max(s.length, n.at + n.long) } }
     s
 }

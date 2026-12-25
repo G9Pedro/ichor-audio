@@ -29,7 +29,7 @@ moving 0                      players sway a little as they play; 0 if not writt
 ringing 1                     free strings and drums ring along; 1 if not written, 0 not at all
 tone ID warm                  warm, usual, bright, or a number from -6 to 6: see HALL.md
 steady 0.24                   how much of the difference between loud and quiet pages to take back, 0 to 1
-mix ID 3 -6                   a part's level, and its close microphone, in decibels
+mix ID 3 -6                   a part's level, and its close microphone, in decibels; the last line about ID counts
 ride 12.5 -4                  the whole room at a moment, in decibels
 key 18.25 1.3 900             a key pressed on a keyboard: second, how loud, pitch of the click in hertz
 breath 19.99 0.24 0.3         a breath drawn in: the second it ends, how long, how loud
