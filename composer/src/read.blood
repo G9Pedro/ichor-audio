@@ -129,8 +129,9 @@ priv fn read_metre(w: str) -> Option<Metre> {
     .Some(Metre { top, under })
 }
 
-/// Where the text of a line starts after its `=` or `:`.
+/// Where the text of a line starts after its `=` or `:`. A mark inside a comment does not count.
 priv fn after(row: str, mark: u8) -> Option<u64> {
-    for i in 0..row.len() { if row.byte(i) == mark { return .Some(i + 1) } }
+    let said = without_comment(row)
+    for i in 0..said.len() { if said.byte(i) == mark { return .Some(i + 1) } }
     .None
 }

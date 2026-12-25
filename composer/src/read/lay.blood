@@ -178,6 +178,7 @@ priv fn play_stroke(mut b: Builder, l: Line, a: Atom, e: Ev) -> bool {
             "x is a drum stroke, and `${part.name}` plays notes",
             "write a degree or a note name"
         )
+        return false
     }
     let hit = e
     hit.hit = match a.word { "X" => 2, "o" => 3, _ => 1 }

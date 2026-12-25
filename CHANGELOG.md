@@ -18,6 +18,17 @@ What changed in Ichor, newest first.
 - Songs, desks and cue files that are not plain text are named as such.
 - `ichor ear real` lists the recordings it had to leave out, and says when a folder cannot be looked into.
 
+### Composer
+
+#### Fixes
+
+- A comment in front of the `=` of a cell no longer stops the reader, and a cell without a name is refused in words.
+- `tune: rest // why` is a rest.
+- A drum stroke in a part that plays notes is refused and left out. It used to be refused and played.
+- D03 can be heard: six or more crescendos that all arrive are now named. The rule could never fire before.
+- U04 compares a section with the last one heard, also when a silent section stands between them.
+- H08 counts 21st, 22nd and 23rd.
+
 ### Code
 
 #### Improvements

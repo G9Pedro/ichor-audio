@@ -182,7 +182,7 @@ priv fn Builder.part(mut b: Builder, r: Rough, p: u64, n: u64) {
         let raw = r.raws[i].clone()
         i += 1
         if raw.name != name { continue }
-        if raw.text.trim() == "rest" {
+        if without_comment(raw.text).trim() == "rest" {
             written = true
             b.memory[p].tail = []
             continue

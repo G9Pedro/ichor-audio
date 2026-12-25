@@ -139,7 +139,7 @@ priv fn check_swells(mut s: Song) {
             if s.level_at(h.2, h.2 + QUARTER) >= h.4 - 0.05 { to_top += 1 }
         }
     }
-    if up >= 6 && to_top * 3 > up * 2 + up {
+    if up >= 6 && to_top == up {
         s.fault_all(
             .Hint, "D03 every swell arrives",
             "all $up crescendos end where they point: the listener is always right",
