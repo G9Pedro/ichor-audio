@@ -1,0 +1,153 @@
+/// Strings and skins that ring because somebody else is playing.
+///
+/// A string left free answers a sound of its own pitch. How strongly follows from how well it sends sound out: the way in is the way
+/// out. A thing that gives a share `e` of what it loses to the air takes up, at its own pitch, the sound that falls on
+/// 4 e (1 - e) times the square of the wavelength over 4 pi, and sends 4 e e of it out again (Kuttruff, Room Acoustics; the same
+/// law as for a small aerial). For one harp string that is about fifty decibels under what woke it, and for a whole orchestra's free
+/// strings together about thirty: nobody hears them while the others play, and they are there when they stop.
+///
+/// Only what nobody holds can ring: the harp, the four strings of every fiddle when its player rests or plays on another one, the
+/// top of a piano where there are no dampers, and drums under a loose cloth. It is all one answer to the whole orchestra, so it is worked
+/// out as one.
+namespace orchestra
+
+/// One shape of one string or skin: its pitch, how loud it answers a steady tone of that pitch, and how long it rings.
+@derive(Copy)
+priv struct Free { f: f32, gain: f32, long: f32 }
+
+/// The share of what a thing loses that goes into the air. Estimated from how fast it dies and how large its box is.
+priv const SENDS: [(str, f32); 8] = [
+    ("harp", 0.10), ("violin", 0.16), ("violin2", 0.16), ("viola", 0.14), ("cello", 0.13), ("bass", 0.10), ("piano", 0.08),
+    ("timpani", 0.30)
+]
+/// The open strings of a family.
+priv const OPEN: [(str, [f32; 4], f32); 5] = [
+    ("violin", [55.0, 62.0, 69.0, 76.0], 1.5), ("violin2", [55.0, 62.0, 69.0, 76.0], 1.5), ("viola", [48.0, 55.0, 62.0, 69.0], 1.8)
+    ("cello", [36.0, 43.0, 50.0, 57.0], 2.6), ("bass", [28.0, 33.0, 38.0, 43.0], 3.6)
+]
+/// The seven steps the harp's strings are tuned to.
+priv const SCALE: [u32; 7] = [0, 2, 4, 5, 7, 9, 11]
+
+/// How loud a steady tone of its own pitch comes back from something that sends out a share `e`: heard at the distance where a source
+/// is as loud as its row, for a tone of 1 all around it.
+priv fn answer(f: f32, e: f32) -> f32 { 2.0 * e * (343.0 / f) / (4.0 * PI * NEAR) }
+
+/// Everything free to ring on the instrument in one chair. `seats` of them do it together, never quite in step.
+priv fn free(who: str, seats: u32, heads: Vec<f32>) -> Vec<Free> {
+    let out: Vec<Free> = []
+    let sends: f32 = 0.0
+    for (w, e) in SENDS { if w == who { sends = e } }
+    if sends == 0.0 { return out }
+    let many = std.f32.sqrt(seats.to_f32())
+    if who == "harp" {
+        for m in 24..104u32 {
+            if !(for s in SCALE { if s == m % 12 { break true } } else { false }) { continue }
+            let long = 1.6 + 4.0 * std.num.clamp((84.0 - m.to_f32()) / 48.0, 0.0, 1.0)
+            for n in 1..7u32 {
+                let f = hz(m.to_f32()) * n.to_f32() * (1.0 + 0.00003 * (n * n).to_f32())
+                if f < 6000.0 {
+                    out.push(Free { f, gain: answer(f, sends) / (1.0 + 0.15 * n.to_f32()), long: long / (1.0 + 0.12 * n.to_f32()) })
+                }
+            }
+        }
+    }
+    for (w, strings, long) in OPEN {
+        if w != who { continue }
+        for m in strings { for n in 1..6u32 {
+            // half of them have a hand on it
+            let f = hz(m) * n.to_f32() * (1.0 + 0.00005 * (n * n).to_f32())
+            out.push(Free { f, gain: 0.7 * many * answer(f, sends) / (1.0 + 0.2 * n.to_f32()), long: long / (1.0 + 0.2 * n.to_f32()) })
+        } }
+    }
+    if who == "piano" {
+        for m in 91..106u32 {
+            for n in 1..3u32 {
+                let f = hz(m.to_f32()) * n.to_f32() * (1.0 + 0.002 * (n * n).to_f32())
+                out.push(Free { f, gain: answer(f, sends) / n.to_f32(), long: 1.4 / n.to_f32() })
+            }
+        }
+    }
+    // a cloth lies on each drum that is not being played
+    if who == "timpani" {
+        for m in heads {
+            for (r, g) in [(1.0f32, 1.0f32), (1.504, 0.8), (2.0, 0.6), (2.494, 0.4)] {
+                let f = hz(m) * r; out.push(Free { f, gain: g * answer(f, sends), long: 0.55 / std.f32.sqrt(r) })
+            }
+        }
+    }
+    out
+}
+
+/// What a sudden push in the air makes them all say afterwards.
+priv fn chime(all: Vec<Free>, seed: u32) -> Vec<f32> {
+    let longest: f32 = 0.0
+    for q in all { longest = std.num.max(longest, q.long) }
+    let out: Vec<f32> = Vec.filled(frame(longest * 1.05) + 1, 0.0)
+    let k = Luck { s: seed }
+    let _ = k.next(); let _ = k.next()
+    for q in all {
+        // tuned by hand: nobody's strings are the same
+        let turn = TAU * q.f * (1.0 + 0.0008 * k.next()) / RATE
+        let slow = 6.9078 / (q.long * RATE)
+        let (c, s, fade) = (std.f32.cos(turn), std.f32.sin(turn), std.f32.exp(0.0 - slow))
+        let start = PI * k.next()
+        let size = 2.0 * q.gain * slow
+        let (x, z) = (size * std.f32.sin(start), size * std.f32.cos(start))
+        for i in 0..std.num.min(frame(q.long * 1.05), out.len()) {
+            let nx = (x * c + z * s) * fade
+            z = (z * c - x * s) * fade
+            x = nx
+            out[i] += x
+        }
+    }
+    let n = out.len()
+    for i in 0..std.num.min(n, 2400) { out[n - 1 - i] *= i.to_f32() / 2400.0 }
+    out
+}
+
+/// How many players of an instrument there are. Lines of one section share their players; the voices of a divided one do not.
+pub fn players_of(who: str, parts: Vec<Part>, cast: Vec<Cast>) -> u32 {
+    let seen: Vec<(str, u32)> = []
+    for i in 0..parts.len() {
+        if parts[i].who != who { continue }
+        for c in cast[i].chairs {
+            if !(for (w, n) in seen { if w == c.who && n == c.number { break true } } else { false }) { seen.push((c.who.clone(), c.number)) }
+        }
+    }
+    seen.len().to_u32()
+}
+/// Which chairs have something free to ring, and what they answer: asked before the room gets ready, one desk for each family.
+pub fn Room.resting(mut r: Room, parts: Vec<Part>, cast: Vec<Cast>) -> Vec<u64> {
+    let (seen, out): (Vec<str>, Vec<u64>) = ([], [])
+    for i in 0..parts.len() {
+        let who = parts[i].who.clone()
+        if (for w in seen { if w == who { break true } } else { false }) || cast[i].chairs.len() == 0 { continue }
+        seen.push(who.clone())
+        let heads: Vec<f32> = []
+        for p in parts {
+            if p.who != who || who != "timpani" { continue }
+            for n in p.notes {
+                if heads.len() < 5 && !(for h in heads { if h == n.midi { break true } } else { false }) { heads.push(n.midi) }
+            }
+        }
+        let all = free(who, players_of(who, parts, cast), heads)
+        if all.len() == 0 { continue }
+        let chairs = cast[i].chairs
+        let (one, two) = (chairs[0].clone(), chairs[chairs.len() / 2].clone())
+        let d = r.desk_for(one, two, chime(all, 31u32 + i.to_u32()), chime(all, 9001u32 + i.to_u32()))
+        out.push(d)
+    }
+    out
+}
+
+/// Lets them hear the whole orchestra and answer it. `much` is 1 for what the law says.
+pub fn Hall.ring(h: Hall, place: Room, desks: Vec<u64>, much: f32) -> Row needs { std.tasks.Tasks } {
+    let all = Row.new(h.out.a.len().to_f32() / RATE)
+    if desks.len() == 0 { return all }
+    // what the microphones hear is about what the chairs hear; the tree adds up to half as much again
+    let air = Row { a: [], b: [] }
+    for i in 0..h.out.a.len() { let x = 0.55 * (h.out.a[i] + h.out.b[i]); air.a.push(x); air.b.push(x) }
+    let answers = std.tasks.par_map_dynamic(desks.view_of(), 1, |d| place.plays(air, d, 0.7 * much))
+    for one in answers { for i in 0..std.num.min(all.a.len(), one.a.len()) { all.a[i] += one.a[i]; all.b[i] += one.b[i] } }
+    all
+}

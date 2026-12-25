@@ -360,9 +360,13 @@ pub fn Row.pluck(mut t: Row, at: f32, midi: f32, v: f32, ringing: f32, spot: f32
     for i in 0..700u64 { tick.feed(k.next()); t.add(start + i, (tick.band + tick.high * 0.5) * 0.055 * v * std.f32.exp(-i.to_f32() / 160.0), side) }
 }
 /// A whole section with fingers. Nobody is quite together.
-pub fn Row.pizz(mut t: Row, at: f32, midi: f32, v: f32, seats: u32) {
+pub fn Row.pizz(mut t: Row, at: f32, midi: f32, v: f32, from: u32, to: u32, seats: u32) {
     let k = luck(at, midi, 6)
-    for i in 0..seats { t.pluck(at + 0.008 + 0.011 * (k.next() + k.next()), midi + 0.05 * k.next(), v * (0.85 + 0.15 * k.next()) * 1.4 / std.f32.sqrt(seats.to_f32()), 0.22 + 190.0 / hz(midi), 0.23, chair(i, seats)) }
+    for i in 0..seats {
+        let (late, sour, weight) = (k.next() + k.next(), k.next(), k.next())
+        if i < from || i >= to { continue }
+        t.pluck(at + 0.008 + 0.011 * late, midi + 0.05 * sour, v * (0.85 + 0.15 * weight) * 1.4 / std.f32.sqrt(seats.to_f32()), 0.22 + 190.0 / hz(midi), 0.23, chair(i, seats))
+    }
 }
 
 // ------------------------------------------------------------------------------------------------- skins

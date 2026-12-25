@@ -1,0 +1,226 @@
+/// How warm or bright, far or near, one part sounds.
+///
+///     tone vsolo warm                 or usual, or bright, or a number from -6 (warm, a step back) to 6 (bright, close)
+///     tone strings -2                 a part, an instrument, or strings, winds, brass, drums, all; the last line about a part counts
+///
+/// Nothing here is a filter. The word moves four things an engineer or a player would move, and each can be set by itself:
+///
+///     tone vsolo face 40              the instrument points 40 degrees further away from the microphones; -40 towards them
+///     tone vsolo back 0.8             the chair stands 0.8 metres further from the conductor; -0.8 nearer
+///     tone vsolo microphone 0.9       the close microphone hangs 0.9 metres from the instrument
+///     tone vsolo bow 1.2              the bow plays 1.2 times as far from the bridge as usual
+///
+/// How loud the close microphone is belongs to `mix`. A plain equaliser is there too, under its own name:
+///
+///     equaliser vsolo 3000 -2         2 decibels less in the two octaves around 3000 Hz
+namespace orchestra
+
+/// What `tone` can move, for one part. `microphone` 0 is where it usually hangs; `near` is how far
+/// its fader goes up: 1 is as loud as the main ones, 2 is louder.
+@derive(Copy)
+priv struct Causes { face: f32, back: f32, microphone: f32, near: f32, presence: f32, bow: f32 }
+
+/// The five causes by name, with what is possible for each.
+priv const CAUSES: [(str, f32, f32, str); 5] = [
+    ("face", -90.0, 180.0, "degrees further away from the microphones"), ("back", -2.0, 4.0, "metres further from the conductor")
+    ("microphone", 0.3, 4.0, "metres from the instrument"), (
+        "presence", 0.0, 8.0, "decibels a brighter close microphone adds around 5000 Hz"
+    ), ("bow", 0.7, 1.6, "times as far from the bridge")
+]
+priv const GROUPS: [(str, [str; 9]); 4] = [
+    (
+        "strings", ["violin", "violin2", "viola", "cello", "bass", "", "", "", ""]
+    ), ("winds", ["flute", "oboe", "clarinet", "bassoon", "", "", "", "", ""])
+    ("brass", ["horn", "trumpet", "trombone", "tuba", "", "", "", "", ""])
+    ("drums", ["timpani", "bassdrum", "snare", "cymbals", "tambourine", "woodblock", "", "", ""])
+]
+
+/// Whether a word on a `tone` line means this part.
+priv fn means(word: str, p: Part) -> bool {
+    if word == "all" || p.who == word || p.id.starts_with(word) || (word == "violin" && p.who == "violin2") { return true }
+    for (g, all) in GROUPS { if g == word { for w in all { if w == p.who { return true } } } }
+    false
+}
+
+/// Reads a `tone` or `equaliser` line and says what is wrong with it, if anything.
+pub fn Setting.tone(mut s: Setting, w: Vec<str>) {
+    let line = std.text.join([x.clone() for x in w], " ")
+    if w[0] == "equaliser" {
+        let (f, g) = if w.len() == 4 { (number_of(w[2]) ?? 0.0, number_of(w[3]) ?? 99.0) } else { (0.0f32, 99.0f32) }
+        if f < 30.0 || f > 16000.0 || std.f32.abs(g) > 12.0 {
+            s.wrong.push("${line}: write equaliser WHO HERTZ DECIBELS, from 30 to 16000 Hz and up to 12 dB"); return
+        }
+        s.bells.push((w[1].clone(), f, g)); return
+    }
+    if w.len() == 3 {
+        let n = if w[2] == "warm" { -3.0 } else if w[2] == "usual" { 0.0 } else if w[2] == "bright" { 3.0 } else { number_of(w[2]) ?? 99.0 }
+        if std.f32.abs(n) > 6.0 { s.wrong.push("${line}: write tone WHO and then warm, usual, bright or a number from -6 to 6"); return }
+        s.tones.push((w[1].clone(), "", n)); return
+    }
+    if w.len() == 4 {
+        for (name, low, high, what) in CAUSES {
+            if name != w[2] { continue }
+            let n = number_of(w[3]) ?? 999.0
+            if n < low || n > high { s.wrong.push("${line}: ${name} is ${what}, from ${tenth(low)} to ${tenth(high)}") }
+            else { s.tones.push((w[1].clone(), name.clone(), n)) }
+            return
+        }
+    }
+    s.wrong.push("${line}: write tone WHO warm, usual, bright or a number; or tone WHO face, back, microphone or bow and a number")
+}
+/// A number, if it is one.
+pub fn number_of(w: str) -> Option<f32> { try { .Some(std.num.parse_f64(w)?.to_f32()) } catch { std.Malformed { .. } => .None } }
+
+/// What the friendly number moves: `n` from -6 to 6.
+priv fn moved_by(n: f32, who: str) -> Causes {
+    let (warm, bright) = (std.num.max(0.0 - n, 0.0) / 3.0, std.num.max(n, 0.0) / 3.0)
+    // a horn already looks at the wall behind it: turned aside it is brighter, not softer
+    let face = if who == "horn" { 60.0 * bright - 20.0 * warm } else { 50.0 * warm - 20.0 * bright }
+    Causes {
+        face, back: 0.0, microphone: if bright > 0.0 { 1.6 - 0.35 * bright } else { 0.0 }, near: bright,
+        presence: std.num.min(6.0 * bright, 8.0), bow: if is_fiddle(who) { 1.0 + 0.12 * warm - 0.08 * bright } else { 1.0 }
+    }
+}
+/// How loud the close microphone is, in decibels, when it would usually be at `usual`.
+pub fn Cast.spot(c: Cast, usual: f32) -> f32 {
+    if c.near <= 0.0 { usual }
+    else { std.num.max(usual, usual + (4.0 - usual) * std.num.min(c.near, 1.0) + 5.0 * std.num.max(c.near - 1.0, 0.0)) }
+}
+
+/// Everything that is moved for one part: the last friendly word, and over it the last of each cause.
+priv fn Setting.causes(s: Setting, p: Part) -> Causes {
+    let c = moved_by(0.0, p.who)
+    for (who, cause, n) in s.tones { if cause == "" && means(who, p) { c = moved_by(n, p.who) } }
+    for (who, cause, n) in s.tones {
+        if !means(who, p) { continue }
+        if cause == "face" { c.face = n }
+        else if cause == "back" { c.back = n }
+        else if cause == "microphone" { c.microphone = n }
+        else if cause == "presence" { c.presence = n }
+        else if cause == "bow" { c.bow = n }
+    }
+    c
+}
+
+/// Gives everybody a chair, then moves what the page asks to move. With no such line it is `Building.cast`, untouched.
+pub fn Setting.cast(s: Setting, b: Building, parts: Vec<Part>) -> Vec<Cast> {
+    let all = b.cast(parts)
+    if s.tones.len() + s.bells.len() == 0 { return all }
+    for i in 0..parts.len() {
+        for (who, f, g) in s.bells { if means(who, parts[i]) { all[i].bells.push((f, g)) } }
+        let c = s.causes(parts[i])
+        for x in mut all[i].chairs {
+            if c.back != 0.0 {
+                let far = std.num.max(std.f32.sqrt(x.at.x * x.at.x + x.at.y * x.at.y), 0.1)
+                let k = std.num.max(far + c.back, 0.9) / far
+                let y = b.chair_at(x.who, x.number, x.at.x * k, x.at.y * k)
+                // a chair in a wall is said out loud by `astray`, so it stays where it was sent
+                y.number = x.number
+                x = y
+            }
+            x.away = c.face
+        }
+        if c.back != 0.0 { all[i].close = b.close_to(all[i].chairs) }
+        if c.microphone > 0.0 {
+            let sum = Place { x: 0.0, y: 0.0, z: 0.0 }
+            for x in all[i].chairs { sum = sum.plus(x.at) }
+            let middle = sum.times(1.0 / all[i].chairs.len().to_f32())
+            all[i].close = middle.plus(all[i].close.minus(middle).unit().times(c.microphone))
+        }
+        all[i].near = c.near; all[i].presence = c.presence; all[i].bow = c.bow
+    }
+    all
+}
+
+/// What keeps a part as loud as it was: a bow further from the bridge moves the string less, so the player draws it faster.
+pub fn Cast.keeps(c: Cast) -> f32 { if c.bow == 1.0 { c.fader() } else { c.fader() * std.f32.exp(0.8 * std.f32.ln(c.bow)) } }
+/// A close microphone that is turned up adds to the main ones, so the fader of the part goes down: 1.6 dB for `bright`, 5.3 for `6`.
+/// Measured on seven parts in two halls, `bright` leaves each within 1.5 dB of where it was and `6` within 3.5.
+pub fn Cast.fader(c: Cast) -> f32 { if c.near <= 0.0 { 1.0 } else { std.f32.exp(0.0 - c.near * (0.063 + 0.121 * c.near)) } }
+/// The player with the bow moved, and leaning on it as much heavier as a bow near the bridge asks (Schelleng 1973).
+pub fn Player.bowed(me: Player, bow: f32) -> Player { let p = me.clone(); p.fiddle.reach *= bow; p.fiddle.press /= bow * bow; p }
+
+/// What the `tone` and `equaliser` lines ask that this piece or this building cannot do, and who has no air around them. `hears` is the
+/// part of the sound that is kept.
+pub fn Setting.untrue(s: Setting, b: Building, hears: Listen, parts: Vec<Part>) -> Vec<str> {
+    let out: Vec<str> = []
+    let asked: Vec<(str, str)> = [("tone", t.0.clone()) for t in s.tones]
+    for q in s.bells { asked.push(("equaliser", q.0.clone())) }
+    for (what, who) in asked {
+        if !(for p in parts { if means(who, p) { break true } } else { false }) {
+            let names: Vec<str> = []
+            for p in parts {
+                let k = p.id.split(".")[0].clone(); if !(for n in names { if n == k { break true } } else { false }) { names.push(k) }
+            }
+            let here = std.text.join(names, ", ")
+            out.push("$what $who: nobody here is called $who; there are $here, their instruments, and strings, winds, brass, drums, all")
+        }
+    }
+    for (who, cause, _) in s.tones {
+        if cause == "bow" {
+            for p in parts { if means(who, p) && !is_fiddle(p.who) { out.push("tone ${who} bow: ${p.id} has no bow"); break } }
+        }
+    }
+    // a low ceiling or a seat too far out leaves somebody outside the room, whether or not a line moved them
+    let all = s.cast(b, parts)
+    for i in 0..parts.len() {
+        for c in all[i].chairs {
+            if !b.is_air(c.at) {
+                out.push("${parts[i].id} would stand in a wall or over the ceiling at ${tenth(c.at.x)} ${tenth(c.at.y)}, ${tenth(c.at.z)} high; move it or the wall"); break
+            }
+        }
+        // the walls alone are heard without a close microphone, see `Room.close`
+        if hears != .Reflections && hears != .Tail && !b.is_air(all[i].close) { out.push("the close microphone of ${parts[i].id} would hang in a wall or over the ceiling; put it nearer") }
+    }
+    out
+}
+
+/// `ichor tone`: what the `tone` and `equaliser` lines of a page do.
+pub fn tone_text(text: str) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
+    let s = read_score(text)
+    if !s.fits() { return 1 }
+    if s.setting.tones.len() + s.setting.bells.len() == 0 {
+        std.sys.Stdio.eprintln("no part has a tone yet; add a line to the desk, or --tone \"violin warm\""); return 1
+    }
+    say(s.tones())
+}
+/// Plays a little of every part that has a `tone` or an `equaliser`, as usual and as asked, and says what changed at the microphones.
+pub fn Score.tones(s: Score) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
+    let out = "part                      level   125   250   500    1k    2k    4k    8k     dB louder or softer than usual\n"
+    for p in s.parts {
+        if p.notes.len() == 0 || !(
+            for t in s.setting.tones { if means(t.0, p) { break true } }
+            else { for t in s.setting.bells { if means(t.0, p) { break true } } else { false } }
+        ) {
+            continue
+        }
+        let some = p.clone()
+        let start = by_start(p.notes)[0].at
+        some.notes = [n for n in p.notes if n.at < start + 12.0]
+        for n in mut some.notes { n.at -= start - 0.2 }
+        // everybody else keeps their chair and is silent
+        let one = s.clone()
+        one.length = 14.0; one.ride = []; one.steady = 0.0; one.early = 0.0; one.room_tone = []; one.setting.ringing = 0.0
+        for q in mut one.parts { q.notes = if q.id == p.id { some.notes.clone() } else { [] } }
+        let plain = one.clone()
+        plain.setting.tones = []; plain.setting.bells = []
+        let (x, y) = (plain.play().out, one.play().out)
+        let name = p.id.clone()
+        while name.len() < 24 { name = "$name " }
+        out = "${out}$name ${signed(tens(energy(y.a) + energy(y.b)) - tens(energy(x.a) + energy(x.b)))}"
+        let all: [f32; 7] = [0.0; 7]
+        for o in 0..7u64 {
+            all[o] = tens(
+                energy(octave_of(y.a, OCTAVES[o])) + energy(octave_of(y.b, OCTAVES[o]))
+            ) - tens(energy(octave_of(x.a, OCTAVES[o])) + energy(octave_of(x.b, OCTAVES[o])))
+            out = "${out}${signed(all[o])}"
+        }
+        let tilt = (all[4] + all[5] + all[6] - all[1] - all[2] - all[3]) / 3.0
+        let word = if tilt > 0.0 { "brighter by ${tenth(tilt)}" } else { "darker by ${tenth(0.0 - tilt)}" }
+        out = "$out   ${if std.f32.abs(tilt) < 0.5 { "as bright as before" } else { word }}\n"
+    }
+    out
+}
+priv fn energy(x: Vec<f32>) -> f32 { let s: f32 = 0.0; for v in x { s += v * v }; s }
+/// A change, six letters wide.
+pub fn signed(x: f32) -> str { let t = if x >= 0.05 { "+${tenth(x)}" } else { tenth(x) }; while t.len() < 6 { t = " $t" }; t }

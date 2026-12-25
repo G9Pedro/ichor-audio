@@ -1,0 +1,70 @@
+/// What a push on a string, a reed or a skin becomes on its way out of the instrument, before the hall has it.
+namespace orchestra
+
+/// The lowest pitch `who` can send across a room. A body or a bell much smaller than the wave only shuffles air from its
+/// front to its back, so bow thumps and stick thumps under this never reach a chair.
+priv fn reach_of(who: str) -> f32 {
+    if who == "violin" || who == "violin2" || who == "flute" || who == "oboe" { 165.0 }
+    else if who == "trumpet" || who == "snare" || who == "clarinet" { 118.0 }
+    else if who == "viola" { 108.0 }
+    else if who == "trombone" || who == "timpani" || who == "harp" { 58.0 }
+    else if who == "cello" || who == "horn" || who == "bassoon" { 52.0 }
+    else if who == "bassdrum" { 48.0 } else if who == "piano" { 44.0 } else if who == "bass" || who == "tuba" { 39.0 } else { 90.0 }
+}
+/// What a single push on the string or the skin becomes on its way out of the instrument and the floor under it.
+pub fn voice_of(b: Building, c: Chair, side: u64) -> Vec<f32> {
+    let r = Row.new(0.5)
+    r.a[0] = 1.0; r.b[0] = 1.0
+    r.box(c.who)
+    let x = if side == 0 { r.a.clone() } else { r.b.clone() }
+    let low = reach_of(c.who)
+    // and nothing rumbles
+    let (f, g, h) = (filter(low, 0.54), filter(low, 1.31), filter(32.0, 0.6))
+    for v in mut x { f.feed(v); g.feed(f.high); h.feed(g.high); v = h.high }
+    if (c.who == "cello" || c.who == "bass") && b.sprung(c.at) { floor_under(mut x, seed_of(c.near())) }
+    // as short as can be without cutting anything off that is still heard
+    let (all, rest): (f32, f32) = (0.0, 0.0)
+    for v in x { all += v * v }
+    let n = x.len()
+    while n > 256 { rest += x[n - 1] * x[n - 1]; if rest > all * 0.000000003 { break }; n -= 1 }
+    n = std.num.min(n + 200, x.len())
+    x.truncate(n)
+    for i in 0..200u64 { x[n - 1 - i] *= i.to_f32() / 200.0 }
+    let g = gain_of(0.0 - held_back(c.who))
+    for v in mut x { v *= g }
+    x
+}
+/// Whoever plays drums in front of a wall gets a few decibels back from it, hears that, and holds back as much.
+priv fn held_back(who: str) -> f32 {
+    if who == "snare" { 3.0 }
+    else if who == "tambourine" || who == "cymbals" { 2.0 }
+    else if who == "timpani" { 1.5 }
+    else if who == "bassdrum" { 0.8 }
+    else { 0.0 }
+}
+/// Whether a chair stands on boards with air under them.
+priv fn Building.sprung(b: Building, p: Place) -> bool {
+    for s in b.surfaces { if s.name == "stage.front" || s.name == "steps.front" { return s.material == "wood" && p.z > 0.0 } }
+    false
+}
+/// A spike standing on boards shakes them, and boards are large enough to send out what a wooden box is too small for. About two
+/// decibels in a few narrow places between fifty and two hundred hertz (Askenfelt 1986).
+priv fn floor_under(mut x: Vec<f32>, seed: u32) {
+    let k = Luck { s: seed }
+    let _ = k.next()
+    let y: Vec<f32> = Vec.filled(x.len(), 0.0)
+    for (f, g) in [(58.0f32, 0.04f32), (79.0, 0.05), (104.0, 0.05), (137.0, 0.045), (181.0, 0.035)] {
+        let board = filter(f * (1.0 + 0.07 * k.next()), 5.0)
+        for i in 0..x.len() { board.feed(x[i]); y[i] += board.band * g }
+    }
+    for i in 0..x.len() { x[i] += y[i] }
+}
+/// Lifts or lowers what lies about two octaves around `f`, by at most `decibels`.
+pub fn bell(mut x: Vec<f32>, f: f32, decibels: f32) {
+    let g = std.f32.exp(decibels * 0.05756463)
+    let turn = TAU * f / RATE
+    let (c, wide) = (std.f32.cos(turn), std.f32.sin(turn) / 1.4)
+    let (b0, b1, b2, a0, a2) = (1.0 + wide * g, -2.0 * c, 1.0 - wide * g, 1.0 + wide / g, 1.0 - wide / g)
+    let (x1, x2, y1, y2): (f32, f32, f32, f32) = (0.0, 0.0, 0.0, 0.0)
+    for v in mut x { let y = (b0 * v + b1 * x1 + b2 * x2 - b1 * y1 - a2 * y2) / a0; x2 = x1; x1 = v; y2 = y1; y1 = y; v = y }
+}

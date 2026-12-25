@@ -1,0 +1,130 @@
+/// Players who move while they play.
+///
+///     moving 1                     as much as people were seen to move; 0 is not at all, and is what holds with nothing written
+///
+/// Nobody holds an instrument still. Filmed while they performed, violinists turned theirs over about twenty degrees and lifted it over
+/// thirty, flutes and clarinets as much, cellos hardly at all; and listeners who compared a still player with a moving one could tell
+/// them apart, in a hall too (Ackermann, Boehm, Brinkmann and Weinzierl 2019).
+///
+/// An instrument is held some way from the spine, so it travels a few centimetres when its player turns. That bends the pitch by less
+/// than a cent, which nobody hears. But every echo comes a little earlier or later against the others, so the colour of a held
+/// note is never quite still. The way is walked in steps much shorter than a wave, so that two steps mixed are
+/// the place between them and not two players. The tail stays as it is, because it comes from everywhere anyway.
+namespace orchestra
+
+/// How far, in degrees to each side, an instrument turns and lifts: half of what lies between the 5th and the 95th of a hundred moments,
+/// for players who sit (Ackermann and others 2019, table III).
+priv const LOOSE: [(str, f32, f32); 12] = [
+    ("violin", 11.0, 16.0), ("violin2", 11.0, 16.0), ("viola", 12.0, 9.0), ("cello", 1.5, 1.0), ("bass", 1.5, 3.0), ("flute", 12.0, 17.0)
+    ("oboe", 8.0, 11.0), ("clarinet", 8.0, 16.0), ("bassoon", 5.5, 9.0), ("trumpet", 8.0, 8.5), ("horn", 6.5, 5.0), ("trombone", 1.5, 10.0)
+]
+/// How far from the spine an instrument is held, in metres.
+priv const ARM: f32 = 0.3
+/// The longest step between two answers, in metres: a sixth of a wave at 10000 Hz.
+priv const STEP: f32 = 0.006
+/// One movement: slow waves on top of each other, seconds and share. Together they move about as fast as those players did.
+priv const WAVES: [(f32, f32); 3] = [(13.0, 0.55), (6.1, 0.35), (2.9, 0.15)]
+/// More players than this on one line hide each other's movements.
+priv const FEW: u32 = 3
+/// Samples between two looks at where the player is now.
+priv const LOOK: u64 = 480
+
+/// The steps along which the two players of a desk move: for each, what changes against sitting still.
+@derive(Copy)
+pub struct Sway { pub desk: u64, priv first: u64, priv steps: u64 }
+
+/// Works out what moving changes for every desk of a few players, once the room is ready.
+pub fn Room.loosened(mut r: Room, jobs: Vec<Job>, much: f32) -> Vec<Sway> needs { std.tasks.Tasks } {
+    let out: Vec<Sway> = []
+    if much <= 0.0 || r.part == .Tail { return out }
+    let some: Vec<(u64, u64, u64)> = []
+    for j in jobs {
+        let (turn, lift) = range_of(j.who)
+        if j.seats > FEW || lift == 0.0 || (for w in out { if w.desk == j.desk { break true } } else { false }) { continue }
+        // as many steps to each side as the way is long
+        let far = ARM * std.f32.sqrt(turn * turn + lift * lift) * much * PI / 180.0
+        let half = std.num.max(std.f32.ceil(far / STEP).to_u64(), 1)
+        out.push(Sway { desk: j.desk, first: r.desks.len() + some.len(), steps: 2 * half + 1 })
+        for k in 0..2 * half + 1 { some.push((j.desk, k, half)) }
+    }
+    let changes = std.tasks.par_map_dynamic(some.view_of(), 1, |s| r.change(r.desks[s.0], much * (s.1.to_f32() / s.2.to_f32() - 1.0)))
+    for i in 0..some.len() {
+        let d = r.desks[some[i].0].clone()
+        d.bends = changes[i].0.clone(); d.mirrors = changes[i].1.clone(); d.blocks = changes[i].2
+        r.desks.push(d)
+    }
+    out
+}
+/// How far somebody turns and lifts.
+priv fn range_of(who: str) -> (f32, f32) { for (w, turn, lift) in LOOSE { if w == who { return (turn, lift) } }; (0.0, 0.0) }
+
+/// What the answer to a desk has more, or less, when both players have moved `far` of the way.
+priv fn Room.change(r: Room, d: Desk, far: f32) -> (Vec<f32>, Vec<f32>, u64) {
+    let sides: Vec<(Vec<f32>, Vec<f32>)> = []
+    for side in 0..2u64 {
+        let still = if side == 0 { d.one.source() } else { d.two.source() }
+        let (turn, lift) = range_of(d.one.who)
+        let ((left, right), (a, b)) = (r.nearly(still.swayed(turn * far, lift * far), d), r.nearly(still, d))
+        for i in 0..std.num.min(left.len(), a.len()) { left[i] -= a[i]; right[i] -= b[i] }
+        sides.push(folded(r.voice(d, side), left, right))
+    }
+    spectra_of(sides)
+}
+/// The first tenth of a second from one source, mirrors only, and the close microphone.
+pub fn Room.nearly(r: Room, s: Source, d: Desk) -> (Vec<f32>, Vec<f32>) {
+    let into = r.sketch(s)
+    r.tracer.early(s, r.building.microphones, r.part, 2, 0.0, true, mut into)
+    let (left, right) = into.sound()
+    if r.part == .All { above(mut left); above(mut right) }
+    r.close(s, d, mut left, mut right)
+    // both have the same length, so that one can be taken from the other
+    let n = frame(0.5)
+    while left.len() < n { left.push(0.0); right.push(0.0) }
+    left.truncate(n); right.truncate(n)
+    (left, right)
+}
+/// The same source with its player swayed, in degrees: it looks another way, and it has moved.
+pub fn Source.swayed(s: Source, turned: f32, lifted: f32) -> Source {
+    let flat = std.num.max(std.f32.sqrt(s.at.x * s.at.x + s.at.y * s.at.y), 0.01)
+    let across = ARM * std.f32.sin(turned * PI / 180.0)
+    let up = ARM * std.f32.sin(lifted * PI / 180.0)
+    let at = Place { x: s.at.x + s.at.y / flat * across, y: s.at.y - s.at.x / flat * across, z: s.at.z + up }
+    Source { at, turned, lifted, ..s }
+}
+
+/// Where a player is at a second: 0 is upright, 1 and -1 are the ends of the way. The same chair always moves the same way.
+pub fn Chair.sways(c: Chair, at: f32) -> f32 {
+    let k = Luck { s: 4049u32 + c.number * 7919u32 + c.who.byte(0).to_u32() * 104729u32 + c.who.byte(1).to_u32() * 611953u32 }
+    for _ in 0..3 { let _ = k.next() }
+    let out: f32 = 0.0
+    for (long, share) in WAVES { out += share * std.f32.sin(TAU * at / (long * (1.0 + 0.12 * k.next())) + PI * k.next()) }
+    std.num.clamp(out, -1.0, 1.0)
+}
+
+/// Adds what the movement of the two players of a desk changes while they play `row`.
+pub fn Room.sways(r: Room, w: Sway, j: Job, row: Row, mut heard: Row) {
+    let d = r.desks[w.desk]
+    let looks = row.a.len() / LOOK + 2
+    let half = (w.steps / 2).to_f32()
+    let places: Vec<(f32, f32)> = []
+    for i in 0..looks {
+        let at = j.off + (i * LOOK).to_f32() / RATE
+        places.push((half * (1.0 + d.one.sways(at)), half * (1.0 + d.two.sways(at))))
+    }
+    for k in 0..w.steps {
+        let part = Row { a: Vec.filled(row.a.len(), 0.0), b: Vec.filled(row.a.len(), 0.0) }
+        let any = false
+        for i in 0..row.a.len() {
+            let (at, x) = (i / LOOK, (i % LOOK).to_f32() / LOOK.to_f32())
+            let (a, b) = (
+                1.0 - std.f32.abs(mix(places[at].0, places[at + 1].0, x) - k.to_f32()),
+                1.0 - std.f32.abs(mix(places[at].1, places[at + 1].1, x) - k.to_f32())
+            )
+            if a > 0.0 { part.a[i] = row.a[i] * a; any = true }
+            if b > 0.0 { part.b[i] = row.b[i] * b; any = true }
+        }
+        if !any { continue }
+        let more = r.plays(part, w.first + k, j.gain)
+        for i in 0..std.num.min(heard.a.len(), more.a.len()) { heard.a[i] += more.a[i]; heard.b[i] += more.b[i] }
+    }
+}

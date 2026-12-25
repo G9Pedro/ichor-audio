@@ -1,0 +1,189 @@
+/// What an acoustician would measure in a building, the way ISO 3382-1 says: a clap from several places on the stage, heard at the
+/// seats the page names, by an open microphone, a figure of eight looking sideways, and two ears.
+namespace orchestra
+
+/// The averages over all claps and seats, for six octaves from 125 Hz to 4 kHz.
+pub struct Measure {
+    /// Seconds for a fall of sixty decibels, read between 5 and 35 below the start; and as the first ten decibels promise it.
+    pub long: [f32; 6], pub early: [f32; 6]
+    /// The first 80 ms against all that follows, in decibels.
+    pub clear: [f32; 6]
+    /// How much louder than ten metres away in the open, in decibels.
+    pub strong: [f32; 6]
+    /// The share of the first 80 ms that comes from the side.
+    pub side: [f32; 6]
+    /// How different the two ears are in the first 80 ms, from 0 to 1, for the octaves from 500 Hz to 2 kHz together.
+    pub apart: f32
+    /// Milliseconds from the straight sound to the first echo worth the name.
+    pub gap: f32
+}
+
+/// Places on the stage a clap is measured from.
+priv const CLAPS: [(f32, f32); 3] = [(-4.0, 3.0), (0.5, 5.5), (4.0, 3.5)]
+
+/// Measures a building; `None` if it has no seats to sit in.
+pub fn Building.measure(b: Building) -> Option<Measure> needs { std.tasks.Tasks } {
+    if b.seats.len() == 0 { return .None }
+    let each = std.tasks.par_map_dynamic(b.seats.view_of(), 1, |seat| b.measure_at(seat))
+    let sum = nothing()
+    let n = 1.0 / each.len().to_f32()
+    for m in each {
+        for o in 0..6u64 {
+            sum.long[o] += m.long[o] * n; sum.early[o] += m.early[o] * n; sum.clear[o] += m.clear[o] * n
+            sum.strong[o] += m.strong[o] * n; sum.side[o] += m.side[o] * n
+        }
+        sum.apart += m.apart * n; sum.gap += m.gap * n
+    }
+    .Some(sum)
+}
+priv fn nothing() -> Measure {
+    Measure { long: [0.0; 6], early: [0.0; 6], clear: [0.0; 6], strong: [0.0; 6], side: [0.0; 6], apart: 0.0, gap: 0.0 }
+}
+
+/// Measures one seat.
+pub fn Building.measure_at(b: Building, seat: Place) -> Measure {
+    let ears = listener(seat)
+    let open = Room.open(b)
+    open.building.microphones = [
+        Microphone { name: "open", kind: .Omni, at: seat, aim: Place { x: 0.0, y: 1.0, z: 0.0 }, left: 1.0, right: 0.0 }
+        Microphone { name: "side", kind: .Eight, at: seat, aim: ears[1].aim, left: 0.0, right: 1.0 }
+    ]
+    let head = Room.open(b)
+    head.building.microphones = ears
+    let frames = open.frames()
+    let claps: Vec<Place> = [Place { x, y, z: b.ground(x, y) + 1.2 } for (x, y) in CLAPS]
+    let steps = wave_frames(frames.to_f32() / RATE)
+    let lows = b.waves(seat, claps, steps)
+    let sum = nothing()
+    let n = 1.0 / claps.len().to_f32()
+    for i in 0..claps.len() {
+        let s = Source.open(claps[i])
+        let seed = 5 + i.to_u32() * 911
+        let ((p, q), (x, y)) = (open.early(s, seed, false), open.late(s, seed, false))
+        let (all, side) = (joined(p, x, frames), joined(q, y, frames))
+        // rays above, waves below
+        let full = all.clone()
+        above(mut full)
+        below(lows[i * steps..(i + 1) * steps].to_vec(), mut full)
+        let start = (seat.minus(claps[i]).length() / b.speed() * RATE + LEAD).to_u64()
+        let unit: Vec<f32> = Vec.filled(9600, 0.0)
+        // ten metres away in the open
+        unit[100] = NEAR / 10.0
+        for o in 0..6u64 {
+            let h = octave_of(full, OCTAVES[o])
+            let (total, first) = (power_of(h, 0, h.len()), power_of(h, 0, start + 3840))
+            let (long, early) = dying(h)
+            sum.long[o] += long * n; sum.early[o] += early * n
+            sum.clear[o] += tens(first / (total - first)) * n
+            sum.strong[o] += tens(total / power_of(octave_of(unit, OCTAVES[o]), 0, 9600)) * n
+            sum.side[o] += power_of(
+                octave_of(side, OCTAVES[o]), start + 240, start + 3840
+            ) / power_of(octave_of(all, OCTAVES[o]), start - 40, start + 3840) * n
+        }
+        let (l, r) = head.early(s, seed, false)
+        for o in 2..5u64 {
+            sum.apart += (1.0 - likeness(octave_of(l, OCTAVES[o]), octave_of(r, OCTAVES[o]), start - 40, start + 3840)) * n / 3.0
+        }
+        sum.gap += first_echo(open, s, seat) * n
+    }
+    sum
+}
+
+/// How much stronger the straight sound is than everything else where the main microphones hang, in decibels from 500 Hz to 2 kHz.
+pub fn Room.nearness(r: Room) -> f32 needs { std.tasks.Tasks } {
+    let claps: Vec<Place> = [Place { x, y, z: r.building.ground(x, y) + 1.2 } for (x, y) in CLAPS]
+    let each = std.tasks.par_map_dynamic(claps.view_of(), 1, |at| {
+        let (s, only, all) = (Source.open(at), r.clone(), r.clone())
+        only.part = .Direct; all.part = .All
+        let ((a, b), (c, d), (e, f)) = (only.early(s, 5u32, false), all.early(s, 5u32, false), all.late(s, 5u32, false))
+        let (near, whole): (f32, f32) = (0.0, 0.0)
+        for o in 2..5u64 {
+            near += power_of(octave_of(a, OCTAVES[o]), 0, a.len()) + power_of(octave_of(b, OCTAVES[o]), 0, b.len())
+            for x in [joined(c, e, e.len()), joined(d, f, f.len())] { whole += power_of(octave_of(x, OCTAVES[o]), 0, x.len()) }
+        }
+        tens(near / std.num.max(whole - near, near * 0.001))
+    })
+    (each[0] + each[1] + each[2]) / 3.0
+}
+
+/// Milliseconds between the straight sound and the first mirrored one within 20 decibels of it; the floor right in front does not count.
+priv fn first_echo(r: Room, s: Source, seat: Place) -> f32 {
+    let ways = r.ways(s, seat, 3, FADE_TO)
+    let (straight, best): (f32, f32) = (s.at.minus(seat).length(), 1000.0)
+    let direct = NEAR / straight
+    for p in ways {
+        if p.walls.len() == 0 || p.gains[3] < direct * 0.1 { continue }
+        let late = (p.metres - straight) / r.building.speed() * 1000.0
+        if late > 3.0 && late < best { best = late }
+    }
+    if best > 999.0 { 0.0 } else { best }
+}
+
+/// Early sound and tail in one line.
+priv fn joined(early: Vec<f32>, tail: Vec<f32>, frames: u64) -> Vec<f32> {
+    let out: Vec<f32> = Vec.filled(frames, 0.0)
+    for i in 0..std.num.min(frames, early.len()) { out[i] = early[i] }
+    for i in 0..std.num.min(frames, tail.len()) { out[i] += tail[i] }
+    out
+}
+/// One octave of a sound: two resonances a little apart, twice.
+pub fn octave_of(x: Vec<f32>, f: f32) -> Vec<f32> {
+    let (a, b) = (filter(f * 0.84, 2.0), filter(f * 1.19, 2.0))
+    let (c, d) = (filter(f * 0.84, 2.0), filter(f * 1.19, 2.0))
+    [{ a.feed(v); b.feed(a.band); c.feed(b.band); d.feed(c.band); d.band } for v in x]
+}
+priv fn power_of(x: Vec<f32>, from: u64, to: u64) -> f32 {
+    let s: f32 = 0.0; for i in from..std.num.min(to, x.len()) { s += x[i] * x[i] }; s + 0.00000000000000000001
+}
+/// A share of energy in decibels.
+pub fn tens(x: f32) -> f32 { 4.3429448 * std.f32.ln(std.num.max(x, 0.00000000000000000001)) }
+
+/// The time for sixty decibels, from the fall between 5 and 35 and from the first ten.
+pub fn dying(h: Vec<f32>) -> (f32, f32) {
+    // what is still to come at every hundredth of a second
+    let n = h.len() / 480
+    let left: Vec<f32> = Vec.filled(n + 1, 0.0)
+    for i in 0..n { let k = n - 1 - i; left[k] = left[k + 1] + power_of(h, k * 480, k * 480 + 480) }
+    let line: Vec<f32> = [tens(x / left[0]) for x in left]
+    (slope(line, 0.01, -5.0, -35.0), slope(line, 0.01, -0.1, -10.0))
+}
+/// A straight line through the part of a curve between two levels, as seconds for sixty decibels; `step` is how far apart its points are.
+pub fn slope(line: Vec<f32>, step: f32, from: f32, to: f32) -> f32 {
+    let (n, sx, sy, sxx, sxy): (f32, f32, f32, f32, f32) = (0.0, 0.0, 0.0, 0.0, 0.0)
+    for i in 0..line.len() {
+        if line[i] > from { continue }
+        if line[i] < to { break }
+        let x = i.to_f32() * step
+        n += 1.0; sx += x; sy += line[i]; sxx += x * x; sxy += x * line[i]
+    }
+    let k = (n * sxy - sx * sy) / std.num.max(n * sxx - sx * sx, 0.000001)
+    if k < -0.001 { -60.0 / k } else { 0.0 }
+}
+/// How alike two lines are at best, moved against each other by up to a millisecond.
+priv fn likeness(a: Vec<f32>, b: Vec<f32>, from: u64, to: u64) -> f32 {
+    let size = std.f32.sqrt(power_of(a, from, to) * power_of(b, from, to))
+    let best: f32 = 0.0
+    for lag in 0..97u64 {
+        let s: f32 = 0.0
+        for i in from + 48..to - 48 { s += a[i] * b[i + lag - 48] }
+        best = std.num.max(best, std.f32.abs(s) / size)
+    }
+    best
+}
+
+/// The measures as a table.
+pub fn Measure.table(m: Measure) -> str {
+    let out = "octave            125    250    500     1k     2k     4k\n"
+    for (name, row, places) in [
+        ("fall by 60 dB, s", m.long, 2u32), ("early decay, s  ", m.early, 2), ("clarity C80, dB ", m.clear, 1),
+        ("strength G, dB  ", m.strong, 1), ("from the side   ", m.side, 2)
+    ] {
+        out = "${out}${name}"
+        for x in row { let t = fixed_to(x, places); while t.len() < 7 { t = " ${t}" }; out = "${out}${t}" }
+        out = "${out}\n"
+    }
+    let mid = 0.5 * (m.long[2] + m.long[3])
+    let bass = fixed_to(0.5 * (m.long[0] + m.long[1]) / mid, 2)
+    out = "${out}middle ${fixed_to(mid, 2)} s, bass ratio $bass, ears apart ${fixed_to(m.apart, 2)}, "
+    "${out}first echo after ${fixed_to(m.gap, 0)} ms\n"
+}

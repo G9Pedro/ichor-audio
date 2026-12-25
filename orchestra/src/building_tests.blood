@@ -1,0 +1,193 @@
+/// The building against what can be worked out on paper.
+namespace orchestra
+
+/// A room of one material, with the first microphone the tests listen through.
+priv fn plain(size: str, material: str) -> Room {
+    let b = Building.read("name Test\nair 20 50\nwalls ${size} ${material}\n")
+    b.microphones = [
+        Microphone {
+            name: "open", kind: .Omni, at: Place { x: 0.0, y: 0.0, z: 5.0 }, aim: Place { x: 0.0, y: 1.0, z: 0.0 }, left: 1.0, right: 0.0
+        }
+    ]
+    Room.open(b)
+}
+/// The energy of one octave of a line, in decibels against a clap of size `one`.
+priv fn against(x: Vec<f32>, one: f32, octave: f32) -> f32 {
+    let unit: Vec<f32> = Vec.filled(14400, 0.0)
+    unit[2400] = one
+    let (sum, whole): (f32, f32) = (0.0, 0.0)
+    for v in octave_of(x, octave) { sum += v * v }
+    for v in octave_of(unit, octave) { whole += v * v }
+    tens(sum / whole)
+}
+
+test "in the open a sound arrives when it should, as loud as it should" {
+    let r = plain("-30 30 -30 30 0 40", "open")
+    for far in [3.0f32, 6.0, 12.0] {
+        let (x, _) = r.early(Source.open(Place { x: 0.0, y: far, z: 5.0 }), 1u32, false)
+        let (top, at): (f32, u64) = (0.0, 0)
+        for i in 0..x.len() { if std.f32.abs(x[i]) > top { top = std.f32.abs(x[i]); at = i } }
+        assert std.f32.abs(at.to_f32() - LEAD - far / 343.2 * RATE) < 1.5
+        for o in [125.0f32, 500.0, 2000.0] { assert std.f32.abs(against(x, NEAR / far, o)) < 0.4 }
+    }
+}
+test "waves in the open are as loud and as late as rays" {
+    let r = plain("-9 9 -9 9 -4 14", "open")
+    let from = Place { x: 0.0, y: 4.0, z: 5.0 }
+    let steps = wave_frames(0.3)
+    let low = r.building.waves(r.building.microphones[0].at, [from], steps)
+    let (rays, _) = r.early(Source.open(from), 1u32, false)
+    // both halves of the handover, each on its own and together
+    let (all, only) = (rays.clone(), Vec.filled(rays.len(), 0.0f32))
+    above(mut all); below(low, mut all); below(low, mut only)
+    assert std.f32.abs(against(only, NEAR / 4.0, 63.0)) < 1.6
+    assert std.f32.abs(against(all, NEAR / 4.0, 125.0)) < 1.2
+    assert std.f32.abs(against(all, NEAR / 4.0, 250.0)) < 0.5
+}
+test "a box hums where its walls say" {
+    // a hard box of 8 by 5.5 by 3.5 metres: half a wave between two walls
+    let b = Building.read(
+        "name Test
+air 20 50
+material hard 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0 0 0 0 0 0 0
+walls 0 8 0 5.5 0 3.5 hard\n"
+    )
+    let steps = wave_frames(4.0)
+    let x = b.waves(Place { x: 0.4, y: 0.4, z: 0.4 }, [Place { x: 7.5, y: 5.0, z: 3.0 }], steps)
+    let c = b.speed()
+    for want in [c / 16.0, c / 11.0, c / 7.0, 0.5 * c * std.f32.sqrt(1.0 / 64.0 + 1.0 / 30.25)] {
+        let (best, at): (f32, f32) = (0.0, 0.0)
+        for k in 0..81u64 {
+            let f = want * (0.96 + 0.001 * k.to_f32())
+            let (re, im): (f32, f32) = (0.0, 0.0)
+            for i in 0..steps {
+                let turn = TAU * f * i.to_f32() * 28.0 / RATE
+                let w = 0.5 - 0.5 * std.f32.cos(TAU * i.to_f32() / steps.to_f32())
+                re += w * x[i] * std.f32.cos(turn)
+                im += w * x[i] * std.f32.sin(turn)
+            }
+            if re * re + im * im > best { best = re * re + im * im; at = f }
+        }
+        assert std.f32.abs(at / want - 1.0) < 0.015
+    }
+}
+test "a tail dies as fast as its walls take the sound" {
+    // ten by fourteen by seven metres, a fifth of the energy gone at every wall, everything thrown about (Eyring 1930)
+    let page = "name Test
+air 20 50
+material grey 0.2 0.2 0.2 0.2 0.2 0.2 0.2 1 1 1 1 1 1 1
+walls -5 5 -7 7 0 7 grey\n"
+    let r = Room.open(Building.read(page))
+    r.building.microphones = [
+        Microphone {
+            name: "open", kind: .Omni, at: Place { x: 2.0, y: -3.0, z: 2.5 }, aim: Place { x: 0.0, y: 1.0, z: 0.0 }, left: 1.0, right: 0.0
+        }
+    ]
+    let (x, _) = r.late(Source.open(Place { x: -2.0, y: 4.0, z: 1.5 }), 3u32, false)
+    let (volume, skin): (f32, f32) = (980.0, 616.0)
+    for o in [500.0f32, 1000.0] {
+        let want = 55.26 * volume / (343.2 * (0.0 - skin * std.f32.ln(0.8) + 4.0 * volume * r.building.air_loss(o) * 0.2302585))
+        let (long, _) = dying(octave_of(x, o))
+        assert std.f32.abs(long / want - 1.0) < 0.08
+        // and it is as loud as the room is small: in the steady state four times the power over what the walls take
+        let still = 4.0 * 4.0 * PI * NEAR * NEAR / (skin * 0.2 / 0.8)
+        let share = std.f32.exp(-13.8155 * ((FADE_FROM + FADE_TO) * 0.5 + 0.0235) / long)
+        assert std.f32.abs(against(x, std.f32.sqrt(still * share), o)) < 1.5
+    }
+}
+test "the air takes what the tables say" {
+    // ISO 9613-1, table 1, 20 degrees and 70 percent, in decibels a kilometre
+    let b = Building.read("name Test\nair 20 70\nwalls 0 1 0 1 0 1 wood\n")
+    for (f, want) in [(1000.0f32, 4.98f32), (2000.0, 9.02), (4000.0, 22.9), (8000.0, 76.6)] {
+        assert std.f32.abs(b.air_loss(f) * 1000.0 / want - 1.0) < 0.03
+    }
+}
+test "two microphones in one place hear the same echoes" {
+    let r = plain("-9 9 -9 9 -4 14", "plaster")
+    let one = r.building.microphones[0].clone()
+    r.building.microphones = [one.clone(), Microphone { name: "other", kind: .Omni, at: one.at, aim: one.aim, left: 0.0, right: 1.0 }]
+    let (a, b) = r.late(Source.open(Place { x: 3.0, y: 8.0, z: 1.5 }), 1u32, false)
+    let (sum, apart): (f32, f32) = (0.0, 0.0)
+    for i in 0..a.len() { sum += a[i] * a[i]; apart += (a[i] - b[i]) * (a[i] - b[i]) }
+    assert sum > 0.0 && apart < sum * 0.000001
+}
+test "a microphone far from the others still hears the straight sound" {
+    let r = plain("-90 90 -30 30 -4 14", "open")
+    let one = r.building.microphones[0].clone()
+    let far = Place { x: 70.0, y: 0.0, z: 5.0 }
+    r.building.microphones = [one.clone(), Microphone { name: "far", kind: .Omni, at: far, aim: one.aim, left: 0.0, right: 1.0 }]
+    let (a, b) = r.early(Source.open(Place { x: -5.0, y: 0.0, z: 5.0 }), 1u32, false)
+    let (near, away): (f32, f32) = (0.0, 0.0)
+    for v in octave_of(a, 500.0) { near += v * v }; for v in octave_of(b, 500.0) { away += v * v }
+    // fifteen times as far is 23.5 decibels less; the air takes next to nothing here
+    assert near > 0.0 && std.f32.abs(tens(near / away) - 23.5) < 1.0
+}
+test "nothing is heard outside the walls" {
+    let b = Building.read("name Low\nair 20 50\nwalls -5 5 -7 7 0 1 plaster\n")
+    let heard = b.waves(Place { x: 0.0, y: 3.0, z: 0.5 }, [Place { x: 1.0, y: 0.0, z: 0.5 }, Place { x: 1.0, y: 0.0, z: 1.25 }], 400)
+    let (inside, outside): (f32, f32) = (0.0, 0.0)
+    for i in 0..400u64 { inside += heard[i] * heard[i]; outside += heard[400 + i] * heard[400 + i] }
+    assert inside > 0.0 && outside == 0.0
+}
+test "the edge of a screen leaves half of the wave" {
+    // half the space between the two is closed by a tall wall whose edge just touches the line between them
+    let b = Building.read("name Test\nair 20 50\nwalls -40 40 -40 40 0 80 open\npanel screen 15 0 40 30 80 0 open\n")
+    assert b.wrong.len() == 0
+    b.microphones = [
+        Microphone {
+            name: "open", kind: .Omni, at: Place { x: 0.0, y: -8.0, z: 40.0 }, aim: Place { x: 0.0, y: 1.0, z: 0.0 }, left: 1.0, right: 0.0
+        }
+    ]
+    let (x, _) = Room.open(b).early(Source.open(Place { x: 0.0, y: 8.0, z: 40.0 }), 1u32, false)
+    for o in [250.0f32, 1000.0, 4000.0] { assert std.f32.abs(against(x, NEAR / 16.0, o) + 6.0) < 1.0 }
+}
+test "a building page says what is wrong and where" {
+    let b = Building.read(
+        "walls -8 8 -20 10 0 9 plaster
+block box 1 2 3 wood
+paint nowhere wood
+chair kazoo 1 0 0
+seat 1 0 -30 1
+floor cheese
+roof 3
+block a 2 1 0 1 0 1 wood
+riser b 0 1 0 1 0 1
+riser b 0 1 2 3 0 1\n"
+    )
+    for (i, piece) in [
+        (0u64, "line 2: write block NAME LEFT RIGHT FRONT BACK BOTTOM TOP MATERIAL")
+        (1, "line 3: there is no surface called nowhere")
+        (2, "line 4: there is no chair kazoo 1")
+        (3, "line 6: there is no material called cheese")
+        (4, "line 7: \"roof\"")
+        (5, "line 8: right 1 must be more than left 2")
+        (6, "line 10: there are two things called b")
+        (7, "seat 1 at 0.0 -30.0 1.0 is outside")
+    ] { assert b.wrong[i].contains(piece) }
+    for name in HALLS { assert Building.read(hall_page(name) ?? "").wrong.len() == 0 }
+}
+test "every chair of every hall stands in the air" {
+    for name in HALLS { let b = Building.read(hall_page(name) ?? ""); for c in b.chairs() { assert b.is_air(c.at) } }
+}
+test "playing through the room is the room's own answer, for both chairs of a desk" {
+    let place = room("ROOM")
+    let (one, two) = (place.building.chair("cymbals", 0), place.building.chair("cymbals", 1))
+    let desk = place.desk(one, two, -12.0, place.building.close_to([one.clone(), two.clone()]), 0.0, [])
+    place.at_once(desk)
+    for side in 0..2u64 {
+        let r = Row.new(0.5)
+        if side == 0 { r.a[5000] = 1.0 } else { r.b[5000] = 1.0 }
+        let out = place.plays(r, desk, 1.0)
+        let (left, right) = place.heard(if side == 0 { one } else { two }, desk)
+        let v = voice_of(place.building, if side == 0 { one } else { two }, side)
+        for (played, answer) in [(out.a.clone(), left.clone()), (out.b.clone(), right.clone())] {
+            let (worst, top): (f32, f32) = (0.0, 0.0)
+            for i in 0..12000u64 {
+                let want: f32 = 0.0
+                for j in 0..std.num.min(v.len(), i + 1) { want += v[j] * answer[i - j] }
+                worst = std.num.max(worst, std.f32.abs(want - played[5000 + i])); top = std.num.max(top, std.f32.abs(want))
+            }
+            assert worst < top * 0.0005
+        }
+    }
+}

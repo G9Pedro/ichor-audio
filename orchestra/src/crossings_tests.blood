@@ -1,0 +1,41 @@
+/// The ways a drawing of the hall is made from: every point on its surface, every angle a mirror's, every length the time it takes.
+namespace orchestra
+
+test "every way touches the surfaces it names, like a billiard ball, at the speed of sound" {
+    for (hall, who) in [("HALL", "violin"), ("ROOM", "horn"), ("CATHEDRAL", "clarinet")] {
+        let r = room(hall)
+        let c = r.building.chair(who, 1)
+        let all = r.crossings(c)
+        assert all.len() > 8
+        let straight = all[0].stops.clone()
+        assert straight.len() == 2 && straight[0].name == "player" && straight[1].name == "listener"
+        for w in all {
+            let s = w.stops
+            assert w.decibels < 14.0 && w.decibels > -36.1 && s[0].seconds == 0.0
+            assert s[s.len() - 1].seconds >= straight[1].seconds && s[s.len() - 1].seconds < straight[1].seconds + 0.121
+            for i in 1..s.len() {
+                let leg = s[i].at.minus(s[i - 1].at)
+                assert std.f32.abs(leg.length() / r.building.speed() - (s[i].seconds - s[i - 1].seconds)) < 0.00002
+                if i == s.len() - 1 { continue }
+                let next = s[i + 1].at.minus(s[i].at).unit()
+                let met = false
+                for f in r.building.surfaces {
+                    if f.name != s[i].name || std.f32.abs(s[i].at.minus(f.corner).dot(f.normal)) > 0.01 { continue }
+                    met = true
+                    // what comes in at an angle goes out at the same one
+                    assert std.f32.abs(leg.unit().dot(f.normal) + next.dot(f.normal)) < 0.002
+                    assert next.minus(leg.unit()).cross(f.normal).length() < 0.005
+                }
+                assert met
+            }
+        }
+    }
+}
+test "the text of the ways says what the function says" {
+    let r = room("ROOM")
+    let c = r.building.chair("flute", 0)
+    let (lines, all) = (r.crossings_text(c).lines(), r.crossings(c))
+    let ways = [l.clone() for l in lines if l.starts_with("way ")]
+    assert ways.len() == all.len()
+    for i in 0..all.len() { assert words(ways[i]).len() == 2 + 5 * all[i].stops.len() }
+}

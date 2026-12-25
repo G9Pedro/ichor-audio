@@ -1,0 +1,197 @@
+/// Who sits where, and how each instrument sends its sound out.
+///
+/// The plan is the usual one: the strings in arcs around the conductor, first violins on the left and cellos on the right, basses
+/// behind them, then woodwinds, brass and drums on steps. Every player has a chair of their own, and it is the same chair in
+/// every piece, so a room only has to be worked out once.
+namespace orchestra
+
+/// Somebody's chair: who sits in it, which one it is, and where the instrument is. `away` is how many degrees further from the
+/// microphones over the conductor the instrument points than usual.
+pub struct Chair { pub who: str, pub number: u32, pub at: Place, pub away: f32 }
+
+/// Arcs of strings: metres from the conductor, the angles between which they sit (straight ahead is 0, left is negative), how many.
+priv const ARCS: [(str, f32, f32, f32, u32); 22] = [
+    ("violin", 2.7, -84.0, -60.0, 2)
+    ("violin", 3.9, -88.0, -56.0, 4)
+    ("violin", 5.2, -88.0, -57.0, 4)
+    ("violin", 6.5, -86.0, -60.0, 4)
+    ("violin", 7.8, -82.0, -64.0, 4)
+    ("violin2", 2.7, -42.0, -16.0, 2)
+    ("violin2", 3.9, -46.0, -10.0, 4)
+    ("violin2", 5.2, -48.0, -8.0, 6)
+    ("violin2", 6.5, -52.0, -44.0, 2)
+    ("violin2", 7.8, -58.0, -51.0, 2)
+    ("viola", 2.7, 16.0, 42.0, 2), ("viola", 3.9, 10.0, 46.0, 4), ("viola", 5.2, 8.0, 48.0, 6), ("viola", 6.5, 44.0, 52.0, 2)
+    ("cello", 2.7, 58.0, 84.0, 2), ("cello", 3.9, 58.0, 82.0, 2), ("cello", 5.2, 58.0, 86.0, 4), ("cello", 6.5, 62.0, 88.0, 4)
+    ("bass", 7.9, 56.0, 72.0, 3), ("bass", 9.0, 58.0, 72.0, 3), ("bass", 7.9, 76.0, 84.0, 2), ("bass", 9.0, 76.0, 80.0, 1)
+]
+/// Everybody else: the first chair and the step to the next.
+priv const ROWS: [(str, f32, f32, f32, f32, u32); 19] = [
+    ("flute", -0.5, 6.0, -0.9, 0.0, 3)
+    ("oboe", 0.5, 6.0, 0.9, 0.0, 3)
+    ("clarinet", -0.5, 7.3, -0.9, 0.0, 3)
+    ("bassoon", 0.5, 7.3, 0.9, 0.0, 3)
+    ("horn", -2.6, 8.7, -1.0, -0.15, 6)
+    ("trumpet", 0.3, 9.0, 0.95, 0.0, 4)
+    ("trombone", 3.5, 9.0, 1.0, -0.1, 4)
+    ("tuba", 6.9, 8.6, 1.0, 0.0, 2)
+    ("harp", -6.1, 5.7, -1.2, 0.0, 2)
+    ("piano", -4.6, 6.4, 1.2, 0.3, 2)
+    ("timpani", 0.0, 10.5, 0.8, 0.0, 2)
+    ("marimba", -5.4, 9.8, 1.4, 0.1, 2)
+    ("bassdrum", -2.2, 10.6, 0.8, 0.0, 2)
+    ("snare", -3.2, 10.5, -0.8, 0.0, 2)
+    ("cymbals", -1.3, 10.7, 0.7, 0.0, 2)
+    ("tambourine", -4.0, 10.3, 0.7, 0.0, 2)
+    ("woodblock", -4.6, 10.4, 0.7, 0.0, 2)
+    ("solo", 0.0, 1.0, 0.0, 0.0, 1), ("hands", -0.4, 2.0, 0.8, 0.0, 2)
+]
+
+/// How many chairs of one kind the plan has.
+pub fn chairs_for(who: str) -> u32 {
+    let n: u32 = 0
+    for (w, _, _, _, count) in ARCS { if w == who { n += count } }
+    for (w, _, _, _, _, count) in ROWS { if w == who { n += count } }
+    n
+}
+
+/// Where chair `number` of `who` stands, counted from 0, before a building moves it.
+priv fn planned(who: str, number: u32) -> (f32, f32) {
+    let left = number % std.num.max(chairs_for(who), 1)
+    for (w, far, from, to, count) in ARCS {
+        if w != who { continue }
+        if left >= count { left -= count; continue }
+        let turn = (from + (to - from) * (if count > 1 { left.to_f32() / (count - 1).to_f32() } else { 0.5 })) * PI / 180.0
+        return (far * std.f32.sin(turn), far * std.f32.cos(turn))
+    }
+    for (w, x, y, dx, dy, _) in ROWS { if w == who { return (x + dx * left.to_f32(), y + dy * left.to_f32()) } }
+    (0.0, 6.0)
+}
+
+/// How high off the ground the instrument is held.
+priv fn held_at(who: str) -> f32 {
+    if who == "violin" || who == "violin2" || who == "viola" { 1.25 }
+    else if who == "cello" || who == "horn" || who == "snare" || who == "timpani" { 0.8 }
+    else if who == "oboe" || who == "clarinet" { 0.9 }
+    else if who == "flute" || who == "trumpet" || who == "trombone" || who == "tuba" { 1.25 }
+    else { 1.05 }
+}
+
+/// A chair of `who`, counted from 0. One soloist of a string section sits forward of everybody.
+pub fn Building.chair(b: Building, who: str, number: u32) -> Chair {
+    let (x, y) = planned(who, number)
+    // a narrower stage brings everybody closer together
+    let squeeze = std.num.min((std.num.min(b.shell.high.x, 0.0 - b.shell.low.x) - 0.7) / 8.3, 1.0)
+    x *= squeeze
+    y = std.num.min(y, b.shell.high.y - 0.6)
+    for (w, n, mx, my) in b.moved { if w == who && n == number + 1 { return b.chair_at(who, number, mx, my) } }
+    // nobody sits in a shelf
+    let c = b.chair_at(who, number, x, y)
+    for _ in 0..12 { if b.is_air(c.at) { break }; x *= 0.95; y *= 0.98; c = b.chair_at(who, number, x, y) }
+    c
+}
+/// A chair put down somewhere on the stage.
+pub fn Building.chair_at(b: Building, who: str, number: u32, x: f32, y: f32) -> Chair {
+    Chair { who: who.clone(), number, at: Place { x, y, z: b.ground(x, y) + held_at(who) }, away: 0.0 }
+}
+/// Every chair of the plan.
+pub fn Building.chairs(b: Building) -> Vec<Chair> {
+    let out: Vec<Chair> = []
+    let last = ""
+    for (w, _, _, _, _) in ARCS { if w != last { for i in 0..chairs_for(w) { out.push(b.chair(w, i)) }; last = w.clone() } }
+    for (w, _, _, _, _, count) in ROWS { if w == "solo" { continue }; for i in 0..count { out.push(b.chair(w, i)) } }
+    for who in ["violin", "viola", "cello", "bass"] { out.push(b.soloist(who, 0)) }
+    out
+}
+/// The chair of the `nth` single player of a string instrument: beside the conductor, on the side their section sits.
+pub fn Building.soloist(b: Building, who: str, nth: u32) -> Chair {
+    let (x, y): (f32, f32) = if who == "violin" { (-2.5, 1.6) }
+    else if who == "viola" { (1.3, 2.2) }
+    else if who == "bass" { (4.4, 2.0) }
+    else { (2.5, 1.6) }
+    let c = b.chair_at(who, nth, x + 0.9 * nth.to_f32() * (if x < 0.0 { 1.0 } else { -1.0 }), y + 0.5 * nth.to_f32())
+    c.number = 100 + nth
+    c
+}
+
+/// Which way an instrument looks, and how many decibels weaker each octave is behind it than in front, from 125 Hz up. After Meyer,
+/// Acoustics and the Performance of Music, and Patynen and Lokki, Directivities of Symphony Orchestra Instruments (2010).
+priv const VOICES: [(str, f32, f32, f32, [f32; 8]); 13] = [
+    ("violin", 0.35, -0.35, 0.87, [0.5, 1.0, 2.0, 4.0, 8.0, 11.0, 13.0, 14.0])
+    ("violin2", 0.35, -0.35, 0.87, [0.5, 1.0, 2.0, 4.0, 8.0, 11.0, 13.0, 14.0])
+    ("viola", 0.10, -0.20, 0.97, [0.5, 1.0, 2.0, 4.0, 8.0, 11.0, 13.0, 14.0])
+    ("cello", -0.30, -0.80, 0.52, [0.5, 1.0, 2.5, 4.5, 8.5, 11.0, 13.0, 14.0])
+    ("bass", -0.45, -0.80, 0.40, [0.5, 1.0, 3.0, 5.5, 9.0, 11.0, 12.0, 13.0])
+    ("horn", -0.45, 0.85, -0.27, [1.0, 2.0, 4.5, 8.0, 16.0, 22.0, 25.0, 26.0])
+    ("trumpet", 0.0, -0.99, -0.14, [0.5, 1.5, 3.0, 7.0, 15.0, 20.0, 24.0, 26.0])
+    ("trombone", 0.0, -0.99, -0.14, [1.0, 2.0, 5.0, 9.0, 17.0, 21.0, 24.0, 26.0])
+    ("tuba", 0.20, 0.10, 0.97, [1.0, 2.0, 5.0, 9.0, 16.0, 20.0, 22.0, 22.0])
+    ("piano", 0.70, -0.50, 0.51, [0.5, 1.0, 2.0, 3.0, 6.0, 8.0, 9.0, 10.0])
+    ("flute", 0.0, -0.95, -0.10, [0.0, 0.0, 1.0, 3.0, 7.0, 10.0, 13.0, 14.0])
+    ("bassoon", 0.0, -0.55, 0.83, [0.0, 1.0, 2.0, 5.0, 9.0, 12.0, 13.0, 14.0])
+    ("reed", 0.0, -0.90, -0.44, [0.0, 0.5, 2.0, 6.0, 10.0, 12.0, 14.0, 15.0])
+]
+
+/// Something that sends out sound. `turned` and `lifted` are how far, in degrees, its player has swayed to the left and up.
+pub struct Source {
+    pub at: Place, pub aim: Place, pub beam: [f32; 8], pub level: [f32; 8], pub grain: u32, pub ripple: f32,
+    pub turned: f32, pub lifted: f32
+}
+
+/// A source that sends the same everywhere.
+pub fn Source.open(at: Place) -> Source {
+    Source { at, aim: Place { x: 0.0, y: -1.0, z: 0.0 }, beam: [0.0; 8], level: [1.0; 8], grain: 0, ripple: 0.0, turned: 0.0, lifted: 0.0 }
+}
+/// The instrument in a chair.
+pub fn Chair.source(c: Chair) -> Source {
+    let who = if c.who == "oboe" || c.who == "clarinet" { "reed" } else { c.who.clone() }
+    let s = Source { ..Source.open(c.at) }
+    s.aim = Place { x: 0.0, y: -0.5, z: 0.87 }; s.beam = [0.0, 1.0, 1.5, 2.0, 4.0, 6.0, 8.0, 9.0]
+    for (w, x, y, z, beam) in VOICES { if w == who { s.aim = Place { x, y, z }.unit(); s.beam = beam } }
+    if c.away != 0.0 {
+        s.aim = led(s.aim, Place { x: 0.0, y: 0.0, z: 3.2 }.minus(c.at).unit(), if c.at.x < 0.0 { -1.0 } else { 1.0 }, c.away * PI / 180.0)
+    }
+    // a narrow beam is not a louder instrument: the power sent out stays the same
+    for i in 0..8u64 { let b = std.num.max(s.beam[i] * 0.2302585, 0.001); s.level[i] = std.f32.sqrt(b / (1.0 - std.f32.exp(-b))) }
+    // no two wooden boxes throw their upper octaves the same way (Weinreich 1997)
+    if is_fiddle(c.who) { s.ripple = 2.2 }
+    s.grain = 17 + c.number * 31
+    s
+}
+/// Turns `aim` away from `there` by an angle, or towards it, but not past it. What looks along the floor turns to the side its chair
+/// is on, as a player would; what looks up leans over.
+priv fn led(aim: Place, there: Place, side: f32, angle: f32) -> Place {
+    let now = std.f32.acos(std.num.clamp(aim.dot(there), -1.0, 1.0))
+    let to = if angle < 0.0 { there } else if std.f32.abs(aim.z) < 0.6 { Place { x: side, y: 0.0, z: 0.0 } } else { there.times(-1.0) }
+    let by = if angle < 0.0 { std.num.min(0.0 - angle, now) } else { angle }
+    let aside = to.minus(aim.times(aim.dot(to))).unit()
+    aim.times(std.f32.cos(by)).plus(aside.times(std.f32.sin(by)))
+}
+/// A direction as the instrument sees it when its player has swayed. Everybody faces the conductor.
+priv fn Source.seen(s: Source, way: Place) -> Place {
+    if s.turned == 0.0 && s.lifted == 0.0 { return way }
+    let flat = std.num.max(std.f32.sqrt(s.at.x * s.at.x + s.at.y * s.at.y), 0.01)
+    let side = Place { x: s.at.y / flat, y: 0.0 - s.at.x / flat, z: 0.0 }
+    around(around(way, Place { x: 0.0, y: 0.0, z: 1.0 }, 0.0 - s.turned * PI / 180.0), side, 0.0 - s.lifted * PI / 180.0)
+}
+/// A direction turned about an axis (Rodrigues).
+priv fn around(way: Place, axis: Place, angle: f32) -> Place {
+    let (c, s) = (std.f32.cos(angle), std.f32.sin(angle))
+    way.times(c).plus(axis.cross(way).times(s)).plus(axis.times(axis.dot(way) * (1.0 - c)))
+}
+/// How strongly each octave leaves in one direction.
+pub fn Source.sends(s: Source, toward: Place) -> [f32; 8] {
+    let way = s.seen(toward)
+    let cosine = way.dot(s.aim)
+    let out = s.level
+    for i in 0..8u64 {
+        let loss = s.beam[i] * (1.0 - cosine)
+        if s.ripple > 0.0 && i >= 3 {
+            let g = (s.grain + i.to_u32() * 7).to_f32()
+            let swing = std.f32.sin(4.0 * (way.x * std.f32.sin(g) + way.y * std.f32.sin(g * 1.7) + way.z * std.f32.sin(g * 2.3)) + g)
+            loss += 2.0 * s.ripple * swing
+        }
+        out[i] *= std.f32.exp(-0.05756463 * loss)
+    }
+    out
+}

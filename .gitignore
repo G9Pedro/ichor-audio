@@ -4,6 +4,9 @@
 *.o
 *.dSYM/
 
+# What a hall answers to every chair, worked out once
+rooms/
+
 # Sound and pages of notes: made from songs, never kept
 *.notes
 *.wav

@@ -1,0 +1,464 @@
+/// How sound gets from a chair to a microphone, for waves shorter than the furniture.
+///
+/// The way straight across and the first three mirror images of it are worked out exactly: which walls, how long, what each wall and
+/// each metre of air kept, and how much of the wave a surface of that size can turn round at all, which is also what bends round
+/// its edges. Everything a wall throws about instead, and everything later, is followed by rays: thousands leave the instrument, lose
+/// what each wall takes, and from every wall they touch a little goes to each microphone. So the tail comes from the same walls as
+/// the first echo, and there is no seam between them.
+namespace orchestra
+
+/// What one microphone hears of a player this far away, straight across, is 1.
+pub const NEAR: f32 = 6.0
+/// Everything arrives this many samples late, so that nothing arrives before the beginning.
+pub const LEAD: f32 = 40.0
+
+/// Arrivals gathered in time, in eight octaves, left and right.
+pub struct Sketch { pub frames: u64, priv marks: Vec<f32> }
+pub fn Sketch.new(frames: u64) -> Sketch { Sketch { frames, marks: Vec.filled(frames * 16, 0.0) } }
+/// One arrival on the nearest sample.
+@inline
+priv fn Sketch.dot(mut s: Sketch, at: u64, gains: [f32; 8], left: f32, right: f32) {
+    let base = at * 16
+    if at >= s.frames || base + 16 > s.marks.len() { return }
+    for i in 0..8u64 { s.marks[base + i * 2] += gains[i] * left; s.marks[base + i * 2 + 1] += gains[i] * right }
+}
+/// One arrival between samples.
+priv fn Sketch.line(mut s: Sketch, at: f32, gains: [f32; 8], left: f32, right: f32) {
+    let i = at.to_u64()
+    if at < 8.0 || i + 9 >= s.frames { return }
+    let t = at - i.to_f32()
+    for j in 0..16u64 {
+        let x = j.to_f32() - 7.0 - t
+        let w = (0.5 + 0.5 * std.f32.cos(PI * x / 8.5)) * (if std.f32.abs(x) < 0.0001 { 1.0 } else { std.f32.sin(PI * x) / (PI * x) })
+        s.dot(i + j - 7, gains, left * w, right * w)
+    }
+}
+
+/// Turns a sketch into sound: each octave is given its own stretch of the spectrum, and the stretches add up to everything.
+pub fn Sketch.sound(s: Sketch) -> (Vec<f32>, Vec<f32>) {
+    let n: u64 = 16
+    while n < s.frames { n *= 2 }
+    let plan = Spectrum.new(n)
+    let (sum_re, sum_im): (Vec<f32>, Vec<f32>) = (Vec.filled(n, 0.0), Vec.filled(n, 0.0))
+    // the share of the lower of two octaves at each bin
+    let place: Vec<f32> = Vec.filled(n, 0.0)
+    let bits = 0u32
+    while (1u64 << bits) < n { bits += 1 }
+    for i in 0..n {
+        let (k, left, j): (u64, u32, u64) = (0, 0, i)
+        while left < bits { k = k * 2 + j % 2; j = j / 2; left += 1 }
+        let f = std.num.min(k, n - k).to_f32() * RATE / n.to_f32()
+        place[i] = std.num.clamp(std.f32.ln(std.num.max(f, 1.0) / OCTAVES[0]) * 1.442695, 0.0, 7.0)
+    }
+    let (re, im): (Vec<f32>, Vec<f32>) = (Vec.filled(n, 0.0), Vec.filled(n, 0.0))
+    for octave in 0..8u64 {
+        for i in 0..s.frames { re[i] = s.marks[i * 16 + octave * 2]; im[i] = s.marks[i * 16 + octave * 2 + 1] }
+        for i in s.frames..n { re[i] = 0.0; im[i] = 0.0 }
+        plan.forward(mut re, mut im)
+        let here = octave.to_f32()
+        for i in 0..n {
+            let far = std.f32.abs(place[i] - here)
+            if far < 1.0 { let w = 0.5 + 0.5 * std.f32.cos(PI * far); sum_re[i] += re[i] * w; sum_im[i] += im[i] * w }
+        }
+    }
+    plan.inverse(mut sum_re, mut sum_im)
+    sum_re.truncate(s.frames); sum_im.truncate(s.frames)
+    (sum_re, sum_im)
+}
+
+/// What to follow and what to leave out.
+@derive(Copy, Eq)
+pub enum Listen { All, Direct, Reflections, Tail }
+/// Reads the word for a part of the sound.
+pub fn Listen.read(w: str) -> Option<Listen> {
+    if w == "all" { .Some(.All) }
+    else if w == "direct" { .Some(.Direct) }
+    else if w == "reflections" { .Some(.Reflections) }
+    else if w == "tail" { .Some(.Tail) }
+    else { .None }
+}
+
+/// The early sound fades into the tail between these two moments, in seconds after the straight sound.
+pub const FADE_FROM: f32 = 0.085
+pub const FADE_TO: f32 = 0.140
+
+/// One way through the building, for whoever wants to read it: the faces it touches in order, how long it is, what each octave
+/// keeps, where it comes from as the microphone sees it, and the places it touches, from the microphone back to the player.
+pub struct Path { pub walls: Vec<u32>, pub metres: f32, pub gains: [f32; 8], pub from: Place, pub touches: [Place; 5] }
+
+/// A building made ready for tracing.
+pub struct Tracer {
+    priv faces: Vec<Surface>
+    /// The amplitude each face sends on, thrown about, and mirrored.
+    priv keeps: Vec<[f32; 8]>, priv throws: Vec<[f32; 8]>, priv mirrors: Vec<[f32; 8]>
+    /// Its mean share of scattering, for choosing which way a ray goes on.
+    priv rough: Vec<f32>
+    priv air: [f32; 8]
+    pub speed: f32
+    /// People who may be in the way.
+    priv people: Vec<Place>
+}
+pub fn Tracer.new(b: Building) -> Tracer {
+    let t = Tracer { faces: [], keeps: [], throws: [], mirrors: [], rough: [], air: [0.0; 8], speed: b.speed(), people: [] }
+    for i in 0..8u64 { t.air[i] = b.air_loss(OCTAVES[i]) * 0.11512925 }
+    for s in b.surfaces {
+        if !b.is_seen(s) { continue }
+        let (keep, toss, mirror): ([f32; 8], [f32; 8], [f32; 8]) = ([0.0; 8], [0.0; 8], [0.0; 8])
+        for i in 0..8u64 {
+            keep[i] = std.f32.sqrt(1.0 - s.absorb[i])
+            toss[i] = std.f32.sqrt(s.scatter[i])
+            mirror[i] = keep[i] * std.f32.sqrt(1.0 - s.scatter[i])
+        }
+        t.faces.push(s.clone()); t.keeps.push(keep); t.throws.push(toss); t.mirrors.push(mirror)
+        t.rough.push((s.scatter[1] + s.scatter[2] + s.scatter[3] + s.scatter[4]) * 0.25)
+    }
+    for c in b.chairs() {
+        if c.number < 100 && c.who != "hands" && c.who != "piano" {
+            t.people.push(Place { x: c.at.x, y: c.at.y, z: b.ground(c.at.x, c.at.y) })
+        }
+    }
+    t
+}
+/// The same with every face, even those nobody can reach, so that face `i` is surface `i` of the building.
+pub fn Tracer.whole(b: Building) -> Tracer {
+    let t = Tracer { faces: b.surfaces.clone(), keeps: [], throws: [], mirrors: [], rough: [], air: [0.0; 8], speed: b.speed(), people: [] }
+    for s in b.surfaces { t.rough.push((s.scatter[1] + s.scatter[2] + s.scatter[3] + s.scatter[4]) * 0.25) }
+    t
+}
+/// Follows one ray for so many metres, and writes down each face it meets and how far it was to there.
+pub fn Tracer.wander(t: Tracer, from: Place, way: Place, metres: f32, mut k: Luck) -> Vec<(u32, f32)> {
+    let out: Vec<(u32, f32)> = []
+    let (at, to, gone) = (from, way, 0.0f32)
+    while gone < metres {
+        let (i, far) = t.meets(at, to, 1000.0)
+        if i == std.u64.MAX { break }
+        out.push((i.to_u32(), far))
+        gone += far; at = at.plus(to.times(far)); to = t.onward(i, to, mut k)
+    }
+    out
+}
+/// Where a ray goes after a face: like a billiard ball, or anywhere.
+priv fn Tracer.onward(t: Tracer, i: u64, way: Place, mut k: Luck) -> Place {
+    if 0.5 + 0.5 * k.next() >= t.rough[i] { t.faces[i].mirrored(way) } else { t.faces[i].thrown(mut k) }
+}
+@inline
+priv fn Surface.mirrored(f: Surface, way: Place) -> Place { way.minus(f.normal.times(2.0 * way.dot(f.normal))).unit() }
+/// Anywhere in front of a face, straight out more often than along it (Lambert's law).
+@inline
+priv fn Surface.thrown(f: Surface, mut k: Luck) -> Place {
+    let high = 0.5 + 0.5 * k.next()
+    let around = PI * k.next()
+    let (a, c) = (std.f32.sqrt(high), std.f32.sqrt(1.0 - high))
+    f.along.times(a * std.f32.cos(around)).plus(f.up.times(a * std.f32.sin(around))).plus(f.normal.times(c)).unit()
+}
+/// The name of a face a path has touched.
+pub fn Tracer.face(t: Tracer, i: u32) -> str { t.faces[i.to_u64()].name.clone() }
+
+/// The first face a ray meets, and how far away it is.
+priv fn Tracer.meets(t: Tracer, from: Place, way: Place, most: f32) -> (u64, f32) {
+    let (best, near): (u64, f32) = (std.u64.MAX, most)
+    for i in 0..t.faces.len() {
+        let f = t.faces[i]
+        let steep = f.normal.dot(way)
+        if steep > -0.000001 { continue }
+        let far = f.normal.dot(f.corner.minus(from)) / steep
+        if far < 0.0005 || far >= near { continue }
+        let q = from.plus(way.times(far)).minus(f.corner)
+        let (u, v) = (q.dot(f.along), q.dot(f.up))
+        if u < 0.0 || v < 0.0 || u > f.wide || v > f.high { continue }
+        best = i; near = far
+    }
+    (best, near)
+}
+
+/// Fresnel's two integrals (Abramowitz and Stegun 7.3.32), for how much of a wave passes an edge.
+priv fn fresnel(v: f32) -> (f32, f32) {
+    let x = std.f32.abs(v)
+    let f = (1.0 + 0.926 * x) / (2.0 + 1.792 * x + 3.104 * x * x)
+    let g = 1.0 / (2.0 + 4.142 * x + 3.492 * x * x + 6.670 * x * x * x)
+    // far from the edge the ripples are finer than any octave, and only their mean is left
+    let turn = 0.5 * PI * std.num.min(x, 6.0) * std.num.min(x, 6.0)
+    let calm = if x > 2.0 { std.f32.exp(-(x - 2.0)) } else { 1.0 }
+    let (s, c) = (std.f32.sin(turn) * calm, std.f32.cos(turn) * calm)
+    let (a, b) = (0.5 + f * s - g * c, 0.5 - f * c - g * s)
+    if v < 0.0 { (0.0 - a, 0.0 - b) } else { (a, b) }
+}
+/// How much of a wave a strip turns round, as a complex number: 1 for an endless wall, less for a narrow one, one half at an edge.
+/// `low` and `high` are the distances to the two edges, `reach` turns metres into Fresnel's measure.
+priv fn strip(low: f32, high: f32, reach: f32) -> (f32, f32) {
+    let ((c1, s1), (c2, s2)) = (fresnel(low * reach), fresnel(high * reach))
+    let (c, s) = (c2 - c1, s2 - s1)
+    // divided by 1 + i
+    (0.5 * (c + s), 0.5 * (s - c))
+}
+
+/// What a flat rectangle turns round in each octave, when the wave has come `before` metres and has `after` to go.
+/// `None` when nothing worth hearing is left.
+priv fn covered(f: Surface, q: Place, way: Place, before: f32, after: f32, speed: f32) -> Option<[(f32, f32); 8]> {
+    let from = q.minus(f.corner)
+    let (u, v) = (from.dot(f.along), from.dot(f.up))
+    let bend = std.f32.sqrt(2.0 * (1.0 / std.num.max(before, 0.05) + 1.0 / std.num.max(after, 0.05)))
+    let (cu, cv) = (way.dot(f.along), way.dot(f.up))
+    let (ku, kv) = (bend * std.f32.sqrt(std.num.max(1.0 - cu * cu, 0.0001)), bend * std.f32.sqrt(std.num.max(1.0 - cv * cv, 0.0001)))
+    let low = std.f32.sqrt(OCTAVES[0] / speed)
+    if u * ku * low < -1.0 || (f.wide - u) * ku * low < -1.0 || v * kv * low < -1.0 || (f.high - v) * kv * low < -1.0 { return .None }
+    let out: [(f32, f32); 8] = [(0.0, 0.0); 8]
+    for i in 0..8u64 {
+        let wave = std.f32.sqrt(OCTAVES[i] / speed)
+        let (ar, ai) = strip(0.0 - u, f.wide - u, ku * wave)
+        let (br, bi) = strip(0.0 - v, f.high - v, kv * wave)
+        out[i] = (ar * br - ai * bi, ar * bi + ai * br)
+    }
+    .Some(out)
+}
+
+/// What is left of a wave going from `a` to `b` after everything that stands between them, octave by octave. `before` and `after`
+/// are what the wave has travelled before `a` and will travel after `b`; faces in `skip` are the ones it is on its way between.
+priv fn Tracer.passes(t: Tracer, a: Place, b: Place, before: f32, after: f32, skip: [u64; 2], mut gains: [f32; 8]) {
+    let line = b.minus(a)
+    let long = line.length()
+    if long < 0.001 { return }
+    let way = line.times(1.0 / long)
+    for i in 0..t.faces.len() {
+        if i == skip[0] || i == skip[1] { continue }
+        let f = t.faces[i]
+        let steep = f.normal.dot(way)
+        if steep > -0.0001 { continue }
+        let far = f.normal.dot(f.corner.minus(a)) / steep
+        if far < 0.01 || far > long - 0.01 { continue }
+        if covered(f, a.plus(way.times(far)), way, before + far, after + long - far, t.speed) is .Some(share) {
+            // what a screen turns round is missing behind it (Babinet)
+            for o in 0..8u64 { let (r, m) = share[o]; gains[o] *= std.f32.sqrt((1.0 - r) * (1.0 - r) + m * m) }
+        }
+    }
+}
+
+/// The same for the people sitting between two places: half a metre wide and as high as a head.
+priv fn Tracer.passes_people(t: Tracer, a: Place, b: Place, mut gains: [f32; 8]) {
+    let line = b.minus(a)
+    let flat = std.f32.sqrt(line.x * line.x + line.y * line.y)
+    if flat < 0.5 { return }
+    let (ax, ay) = (line.x / flat, line.y / flat)
+    for p in t.people {
+        let along = (p.x - a.x) * ax + (p.y - a.y) * ay
+        let aside = std.f32.abs((p.x - a.x) * ay - (p.y - a.y) * ax)
+        if along < 0.5 || along > flat - 0.3 || aside > 1.2 { continue }
+        let above = a.z + line.z * along / flat - p.z
+        if above > 2.6 { continue }
+        let reach = std.f32.sqrt(2.0 * (1.0 / along + 1.0 / (flat - along)))
+        for o in 0..8u64 {
+            let k = reach * std.f32.sqrt(OCTAVES[o] / t.speed)
+            let ((ar, ai), (br, bi)) = (strip(aside - 0.24, aside + 0.24, k), strip(0.0 - above, 1.3 - above, k))
+            let (r, m) = (ar * br - ai * bi, ar * bi + ai * br)
+            gains[o] *= std.f32.sqrt((1.0 - r) * (1.0 - r) + m * m)
+        }
+    }
+}
+
+/// A mirror image of the player.
+priv struct Image { at: Place, walls: [u64; 3], order: u64, back: [Place; 3] }
+
+/// Every way from a source to a place with up to `most` mirrors in between, no longer than `reach` metres.
+pub fn Tracer.paths(t: Tracer, source: Source, ears: Vec<Place>, most: u64, reach: f32) -> Vec<Vec<Path>> {
+    let out: Vec<Vec<Path>> = [[] for _ in ears]
+    let zero = Place { x: 0.0, y: 0.0, z: 0.0 }
+    let images: Vec<Image> = [Image { at: source.at, walls: [0, 0, 0], order: 0, back: [zero, zero, zero] }]
+    let next: u64 = 0
+    while next < images.len() {
+        let image = images[next].clone()
+        next += 1
+        for e in 0..ears.len() { if t.path(source, image, ears[e], reach) is .Some(p) { out[e].push(p) } }
+        if image.order == most { continue }
+        for i in 0..t.faces.len() {
+            if image.order > 0 && image.walls[image.order - 1] == i { continue }
+            let f = t.faces[i]
+            // the image has to be in front of the mirror, and the mirror in front of the wall before it
+            let far = image.at.minus(f.corner).dot(f.normal)
+            if far <= 0.001 || far > reach { continue }
+            if image.order > 0 && !faces_meet(t.faces[image.walls[image.order - 1]], f) { continue }
+            let at = image.at.minus(f.normal.times(2.0 * far))
+            let (walls, back) = (image.walls, image.back)
+            walls[image.order] = i; back[image.order] = at
+            images.push(Image { at, walls, order: image.order + 1, back })
+        }
+    }
+    out
+}
+/// Whether any corner of one face can see the front of the other, both ways.
+priv fn faces_meet(a: Surface, b: Surface) -> bool {
+    let (front, behind) = (false, false)
+    for i in 0..4u64 {
+        let (u, v) = ((i % 2).to_f32(), (i / 2).to_f32())
+        let (p, q) = (
+            a.corner.plus(a.along.times(a.wide * u)).plus(a.up.times(a.high * v)),
+            b.corner.plus(b.along.times(b.wide * u)).plus(b.up.times(b.high * v))
+        )
+        if p.minus(b.corner).dot(b.normal) > 0.01 { front = true }
+        if q.minus(a.corner).dot(a.normal) > 0.01 { behind = true }
+    }
+    front && behind
+}
+
+/// Follows one image back to the player and says what arrives.
+priv fn Tracer.path(t: Tracer, source: Source, image: Image, ear: Place, reach: f32) -> Option<Path> {
+    let whole = ear.minus(image.at).length()
+    if whole > reach || whole < 0.05 { return .None }
+    let gains: [f32; 8] = [1.0; 8]
+    // the points where it touches, from the ear back to the player
+    let touch: [Place; 5] = [ear; 5]
+    let at = ear
+    let gone: f32 = 0.0
+    let j = image.order
+    while j > 0 {
+        j -= 1
+        let f = t.faces[image.walls[j]]
+        if at.minus(f.corner).dot(f.normal) < 0.001 { return .None }
+        let line = image.back[j].minus(at)
+        let long = line.length()
+        let way = line.times(1.0 / long)
+        let steep = f.normal.dot(way)
+        if steep > -0.0001 { return .None }
+        let far = f.normal.dot(f.corner.minus(at)) / steep
+        if far < 0.0 || far > long { return .None }
+        let q = at.plus(way.times(far))
+        gone += far
+        let .Some(share) = covered(f, q, way, whole - gone, gone, t.speed) else { return .None }
+        for o in 0..8u64 { let (r, m) = share[o]; gains[o] *= std.f32.sqrt(r * r + m * m) * t.mirrors[image.walls[j]][o] }
+        at = q; touch[image.order - j] = q
+    }
+    touch[image.order + 1] = source.at
+    if gains[0] + gains[2] + gains[4] < 0.004 { return .None }
+    let left = whole
+    for k in 0..image.order + 1 {
+        let long = touch[k].minus(touch[k + 1]).length()
+        let none = std.u64.MAX
+        let skip: [u64; 2] = [
+            if k > 0 { image.walls[image.order - k] } else { none }, if k < image.order { image.walls[image.order - k - 1] } else { none }
+        ]
+        t.passes(touch[k], touch[k + 1], whole - left, left - long, skip, mut gains)
+        left -= long
+        if gains[0] + gains[2] + gains[4] < 0.004 { return .None }
+    }
+    if image.order == 0 { t.passes_people(source.at, ear, mut gains) }
+    let out_way = touch[image.order].minus(source.at).unit()
+    let sent = source.sends(out_way)
+    for o in 0..8u64 { gains[o] *= sent[o] * NEAR / whole * std.f32.exp(-t.air[o] * whole) }
+    let walls = [image.walls[k].to_u32() for k in 0..image.order]
+    .Some(Path { walls, metres: whole, gains, from: touch[1].minus(ear).unit(), touches: touch })
+}
+
+/// The share of the early sound still there at a moment, as a multiplier.
+pub fn early_share(seconds: f32) -> f32 { std.f32.cos(0.5 * PI * std.num.clamp((seconds - FADE_FROM) / (FADE_TO - FADE_FROM), 0.0, 1.0)) }
+/// The share of the tail already there. The two squares add up to one.
+pub fn late_share(seconds: f32) -> f32 { std.f32.sin(0.5 * PI * std.num.clamp((seconds - FADE_FROM) / (FADE_TO - FADE_FROM), 0.0, 1.0)) }
+
+/// How far each microphone is from a source, straight through the air.
+pub fn straight(source: Source, microphones: Vec<Microphone>) -> Vec<f32> { [m.at.minus(source.at).length() for m in microphones] }
+pub fn furthest(metres: Vec<f32>) -> f32 { let most: f32 = 0.0; for m in metres { most = std.num.max(most, m) }; most }
+
+/// Puts the exact paths into a sketch. `hold` keeps arrivals from starting before a moment, for a close microphone.
+pub fn Tracer.early(
+    t: Tracer, source: Source, microphones: Vec<Microphone>, listen: Listen, most: u64, hold: f32, fades: bool, mut into: Sketch
+) {
+    let first = straight(source, microphones)
+    let reach = std.num.min(into.frames.to_f32() / RATE * t.speed, if fades { FADE_TO * t.speed + furthest(first) } else { 1000.0 })
+    let all = t.paths(source, [m.at for m in microphones], most, reach)
+    for i in 0..microphones.len() {
+        let m = microphones[i]
+        for p in all[i] {
+            if listen == .Direct && p.walls.len() > 0 || listen == .Reflections && p.walls.len() == 0 { continue }
+            let cosine = p.from.dot(m.aim)
+            let (gains, hears) = (p.gains, m.hears(cosine))
+            let share = if fades { early_share((p.metres - first[i]) / t.speed) } else { 1.0 }
+            for o in 0..8u64 { gains[o] *= hears[o] * share }
+            into.line((p.metres + m.lag(cosine)) / t.speed * RATE + LEAD + hold, gains, m.left, m.right)
+        }
+    }
+}
+
+/// What every ray of a shower needs to know: the microphones, whether it is the tail, how far the straight sound goes to each and
+/// how far a ray is followed, what the air leaves after every quarter of a metre, and how each microphone hears from thirty-three angles.
+priv struct Shower { microphones: Vec<Microphone>, late: bool, first: Vec<f32>, end: f32, air: Vec<[f32; 8]>, hears: Vec<[f32; 8]> }
+priv fn Tracer.shower(t: Tracer, source: Source, microphones: Vec<Microphone>, late: bool, frames: u64) -> Shower {
+    let first = straight(source, microphones)
+    let end = std.num.min(frames.to_f32() / RATE * t.speed, if late { 100000.0 } else { FADE_TO * t.speed + furthest(first) })
+    let air: Vec<[f32; 8]> = []
+    for i in 0..(end * 4.0).to_u64() + 80 {
+        let a: [f32; 8] = [0.0; 8]
+        for o in 0..8u64 { a[o] = std.f32.exp(-t.air[o] * i.to_f32() * 0.25) }
+        air.push(a)
+    }
+    let hears: Vec<[f32; 8]> = []
+    for m in microphones { for i in 0..33u64 { hears.push(m.hears(i.to_f32() / 16.0 - 1.0)) } }
+    Shower { microphones: microphones.clone(), late, first, end, air, hears }
+}
+/// One ray at a wall: which, where, how far it has come, what each octave has left, and whether it is still a pure mirror image,
+/// which `early` has counted already.
+@derive(Copy)
+priv struct Hit { face: u64, at: Place, gone: f32, level: [f32; 8], pure: bool }
+
+/// Sends `count` rays out of a source and lets every wall they touch pass a little on to the microphones. With `late` false this is
+/// what the walls throw about in the first tenth of a second, beside the exact mirrors; with `late` true it is the whole tail.
+/// Gives back the share of the energy that left through a hole.
+pub fn Tracer.rays(t: Tracer, source: Source, microphones: Vec<Microphone>, count: u32, late: bool, seed: u32, mut into: Sketch) -> f32 {
+    let k = Luck { s: seed }
+    let _ = k.next()
+    let w = t.shower(source, microphones, late, into.frames)
+    let start = NEAR * std.f32.sqrt(4.0 * PI / count.to_f32())
+    let lost: f32 = 0.0
+    let shift = k.next()
+    for ray in 0..count {
+        // evenly over a ball, along a spiral
+        let up = 1.0 - (2.0 * ray.to_f32() + 1.0) / count.to_f32()
+        let turn = 2.3999632 * ray.to_f32() + shift * PI
+        let round = std.f32.sqrt(1.0 - up * up)
+        let way = Place { x: round * std.f32.cos(turn), y: round * std.f32.sin(turn), z: up }
+        let h = Hit { face: 0, at: source.at, gone: 0.0, level: source.sends(way), pure: !late }
+        for o in 0..8u64 { h.level[o] *= start }
+        let bounces = 0u32
+        while h.gone < w.end {
+            let (i, far) = t.meets(h.at, way, 1000.0)
+            if i == std.u64.MAX { lost += 1.0; break }
+            h.face = i; h.at = h.at.plus(way.times(far)); h.gone += far; bounces += 1
+            for o in 0..8u64 { h.level[o] *= t.keeps[i][o] }
+            if h.level[0] + h.level[2] < start * 0.00002 { break }
+            if bounces > 3 { h.pure = false }
+            t.passes_on(w, h, mut k, mut into)
+            // on it goes: like a billiard ball, or anywhere
+            if 0.5 + 0.5 * k.next() < t.rough[i] { h.pure = false; way = t.faces[i].thrown(mut k) } else { way = t.faces[i].mirrored(way) }
+        }
+    }
+    lost / count.to_f32()
+}
+/// What a wall passes on to every microphone it can see.
+@inline
+priv fn Tracer.passes_on(t: Tracer, w: Shower, h: Hit, mut k: Luck, mut into: Sketch) {
+    let f = t.faces[h.face]
+    let (clear, sign) = (false, 0.0f32)
+    for j in 0..w.microphones.len() {
+        let m = w.microphones[j]
+        let line = m.at.minus(h.at)
+        let long = line.length()
+        let whole = h.gone + long
+        if whole >= w.end { continue }
+        let back = line.times(1.0 / std.num.max(long, 0.01))
+        let steep = back.dot(f.normal)
+        if steep <= 0.001 { continue }
+        // two microphones in one place see and hear the same; a panel can stand between any others
+        if j == 0 || m.at.minus(w.microphones[j - 1].at).length() > 0.01 {
+            let (hit, _) = t.meets(h.at.plus(f.normal.times(0.002)), back, long)
+            clear = hit == std.u64.MAX; sign = 0.0
+        }
+        if !clear { continue }
+        let share = if w.late { late_share((whole - w.first[j]) / t.speed) } else { early_share((whole - w.first[j]) / t.speed) }
+        if share <= 0.0 { continue }
+        if sign == 0.0 { sign = if k.next() > 0.0 { 1.0 } else { -1.0 } }
+        let cosine = 0.0 - back.dot(m.aim)
+        let g = share * std.f32.sqrt(steep / PI) / std.num.max(long, 1.0) * sign
+        let ear = w.hears[j * 33 + ((cosine + 1.0) * 16.0 + 0.5).to_u64()]
+        let thin = w.air[(whole * 4.0).to_u64()]
+        let gains: [f32; 8] = [0.0; 8]
+        for o in 0..8u64 { gains[o] = g * h.level[o] * ear[o] * thin[o] * (if h.pure { t.throws[h.face][o] } else { 1.0 }) }
+        into.dot(((whole + m.lag(cosine)) / t.speed * RATE + LEAD + 0.5).to_u64(), gains, m.left, m.right)
+    }
+}

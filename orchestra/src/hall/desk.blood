@@ -1,0 +1,284 @@
+/// `ichor hall ...`: look at a hall, change one thing in it, and hear and measure what that did.
+namespace orchestra
+
+priv const HALL_HELP: str = "ichor hall: look at a building, change one thing, hear it
+
+  list                               the halls that have a name
+  words                              what a building file and a hall line can say, and the materials
+  copy HALL my.hall                  write a built-in hall to a file of your own
+  show PLACE [NAME]                  every thing in it by name, or one
+  set my.hall NAME FIELD VALUE       change one value; says what to expect, then measures
+  add my.hall WORD NAME ...          put one thing in, written as in the file
+  remove my.hall NAME                take one thing out
+  check PLACE                        what a listener would complain about, and what to do
+  measure PLACE                      what an acoustician would measure at the seats
+  compare PLACE PLACE                both, and which differences can be heard
+  paths PLACE WHO NUMBER             the ways the sound of one chair takes to the microphones, for drawing
+  clap PLACE WHO NUMBER OUT.wav      one clap from a chair, as the microphones hear it
+  try PLACE PLACE SONG.song OUT.wav FROM TO
+                                     the same seconds of a song in both, one after the other
+
+PLACE is what a song says after `hall`: HALL, my.hall, or \"HALL ring 1.8 audience half\"."
+
+/// Writes out what was asked for, and gives back the exit code: 0, or 1 when nobody can read it.
+pub fn say(t: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out(t) catch { std.sys.IoError { .. } => { return sorry("the answer cannot be written out") } }
+    0
+}
+/// Says what went wrong, and gives back the exit code for it.
+priv fn sorry(t: str) -> u8 needs { std.sys.Stdio } { std.sys.Stdio.eprintln(t); 1 }
+
+/// How many words a command needs, itself among them.
+priv fn needed(what: str) -> u64 {
+    match what {
+        "copy" | "compare" | "remove" => 3
+        "set" | "clap" => 5
+        "add" | "paths" => 4
+        "show" | "check" | "measure" => 2
+        _ => 1
+    }
+}
+/// Does what the arguments after `hall` ask, and gives back 0, or 1 when it cannot or when `check` found something.
+pub fn hall_desk(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
+    let what = args.get_cloned(0) ?? "help"
+    if args.len() < needed(what) { return sorry("ichor hall $what wants more words; `ichor hall help` shows them") }
+    match what {
+        "help" => say("$HALL_HELP\n")
+        "list" => say(listed())
+        "words" => say(vocabulary())
+        "copy" => copied(args[1], args[2])
+        "set" | "add" | "remove" => change(what, args)
+        "show" | "check" | "measure" | "compare" | "clap" | "paths" => look(what, args)
+        _ => { let _ = say("$HALL_HELP\n"); 1 }
+    }
+}
+
+/// Writes a built-in hall to a file of its own.
+priv fn copied(name: str, path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let .Some(page) = hall_page(name) else {
+        return sorry("$name is not a hall that can be copied; choose ${std.text.join([h.clone() for h in HALLS], ", ")}")
+    }
+    if hall_page(path) is .Some(_) { return sorry("$path is the name of a built-in hall; choose a file name like my.hall") }
+    let there = std.sys.Fs.exists(path) catch { std.sys.IoError { .. } => { return sorry("$path cannot be looked for") } }
+    if there { return sorry("$path is there already; choose another name or delete it first") }
+    let lines = page.lines()
+    lines[0] = "name ${path.replace("/", "-")}"
+    keep_page(path, "${std.text.join(lines, "\n")}\n")
+}
+
+/// The commands that open a place and leave it as it is.
+priv fn look(what: str, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
+    let (r, wrong) = find_place(args[1])
+    let trouble = std.text.join(wrong, "\n")
+    if wrong.len() > 0 { return if what == "check" { let _ = say("$trouble\n"); 1 } else { sorry(trouble) } }
+    let first: str = words(args[1]).get_cloned(0) ?? ""
+    match what {
+        "show" => shown(r.building, first, args.get_cloned(2) ?? "")
+        "clap" => clapped(r, args[2], args[3], args[4])
+        "paths" => crossed(r, first, args[2], args[3])
+        "check" => checked_over(r.building, first)
+        _ => measured(r, first, if what == "compare" { args[2].clone() } else { "" }, args[1])
+    }
+}
+/// `show`: every thing in a building, or the one with a name.
+priv fn shown(b: Building, first: str, name: str) -> u8 needs { std.sys.Stdio } {
+    if b.plain is .Some(box) {
+        let size = "${tenth(box.wide)} m wide, ${tenth(box.deep)} deep and ${tenth(box.high)} high"
+        return say("$first: a plain box, $size; nothing else is in it\n")
+    }
+    let all = things(b.page)
+    let out = ""
+    for t in all { if name == "" || t.name == name || t.name == "paint.$name" { out = "$out${t.show()}\n" } }
+    if out != "" { return say(out) }
+    sorry("there is nothing called $name in $first; there are ${std.text.join([t.name.clone() for t in all], ", ")}")
+}
+/// The chair a command names, counted from 1.
+priv fn Building.asked(b: Building, who: str, number: str) -> Option<Chair> {
+    let n = whole_of(number)
+    if !knows(who) || n == 0 || n > chairs_for(who).to_u64() { return .None }
+    .Some(b.chair(who, n.to_u32() - 1))
+}
+/// `clap`: one clap from a chair, as loud as a file can hold.
+priv fn clapped(
+    r: Room, who: str, number: str, out: str
+) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
+    let .Some(c) = r.building.asked(who, number) else {
+        return sorry("write ichor hall clap PLACE WHO NUMBER OUT.wav, with an instrument and one of its chairs, like violin 3")
+    }
+    let place = r.clone()
+    let desk = place.desk(c, c, -99.0, place.building.close_to([c.clone()]), 0.0, [])
+    place.ready()
+    let (left, right) = place.heard(c, desk)
+    let top: f32 = 0.0
+    for i in 0..left.len() { top = std.num.max(top, std.num.max(std.f32.abs(left[i]), std.f32.abs(right[i]))) }
+    for i in 0..left.len() { left[i] *= 0.9 / top; right[i] *= 0.9 / top }
+    let clap = Row { a: left, b: right }
+    if clap.keep(out) { 0 } else { sorry("could not write $out") }
+}
+/// `paths`: the ways from a chair to the listener.
+priv fn crossed(r: Room, first: str, who: str, number: str) -> u8 needs { std.sys.Stdio } {
+    let .Some(c) = r.building.asked(who, number) else {
+        return sorry("write ichor hall paths PLACE WHO NUMBER, with an instrument and one of its chairs, like violin 3")
+    }
+    if r.building.plain is .Some(_) { return sorry("$first is a plain box, whose echoes have no surfaces to show; choose a building") }
+    say(r.crossings_text(c))
+}
+/// `check`: what a listener would complain about.
+priv fn checked_over(b: Building, first: str) -> u8 needs { std.sys.Stdio } {
+    if b.plain is .Some(_) { return say("nothing to complain about: $first is a plain box\n") }
+    let faults = b.faults()
+    if faults.len() == 0 { return say("nothing to complain about in $first\n") }
+    let _ = say("${std.text.join(faults, "\n")}\n")
+    1
+}
+/// `measure`, and `compare` when there is another place.
+priv fn measured(r: Room, first: str, other: str, line: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
+    if r.building.plain is .Some(box) {
+        let long = tenth(0.5 * (box.long[2] + box.long[3]))
+        return sorry(
+            "$first is a plain box: its tail is noise that dies in $long s, not sound from its walls, so a seat has nothing to measure"
+        )
+    }
+    let .Some(m) = r.building.measure() else {
+        return sorry("$first has no seats, so there is nowhere to measure; add a line like seat 1 0 -10 0.2")
+    }
+    let near = r.nearness()
+    if other == "" { return say("${m.table()}at the main microphones the straight sound is ${tenth(near)} dB against the rest\n") }
+    let (second, bad) = find_place(other)
+    if bad.len() > 0 { return sorry(std.text.join(bad, "\n")) }
+    let .Some(n) = second.building.measure() else { return sorry("$other has no seats, so there is nowhere to measure") }
+    say("before: $line\nafter:  $other\n${differences(m, n, (near, second.nearness()))}")
+}
+
+priv fn keep_page(path: str, page: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    std.sys.Fs.write(path, std.bytes.of_str(page)) catch { std.sys.IoError { .. } => { return sorry("$path cannot be written") } }
+    0
+}
+
+/// `set`, `add` and `remove`: changes the file only if the building still makes sense, and says what it did to the sound.
+priv fn change(what: str, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
+    let path = args[1]
+    if hall_page(path) is .Some(_) {
+        return sorry("$path is built in and stays as it is; make one of your own first: ichor hall copy $path my.hall")
+    }
+    let page = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => { return sorry("$path cannot be opened; make it first: ichor hall copy HALL $path") }
+        std.Malformed { .. } => { return sorry("$path is not plain text") }
+    }
+    let line = std.text.join([args[i].clone() for i in 2..args.len()], " ")
+    let edited = if what == "set" { set_in(page, (args[2].clone(), args[3].clone()), args[4]) }
+    else if what == "add" { add_to(page, line) }
+    else { remove_from(page, args[2]) }
+    match edited {
+        .Refused(why) => sorry("$path is as it was: $why")
+        .Page(new) => {
+            if keep_page(path, new) != 0 { return 1 }
+            let out = ""
+            for t in things(new) { if t.name == args[2] || (what == "add" && t.text() == line) { out = "$out${t.show()}\n" } }
+            say("$out${what_it_did(path, Building.read(page), Building.read(new))}")
+        }
+    }
+}
+/// What a change was expected to do, and what it did.
+priv fn what_it_did(path: str, old: Building, now: Building) -> str needs { std.tasks.Tasks } {
+    if old.wrong.len() > 0 { return "$path had something wrong with it before, so there is nothing to compare with\n" }
+    let (x, y) = (old.guess(), now.guess())
+    let hopes: Vec<str> = [
+        told("the air", x.volume, y.volume, 0, " m3"), told("what takes the sound", x.soaks, y.soaks, 0, " m2")
+        told("ring", x.middle, y.middle, 2, " s"), told("bass over middle", x.warmth, y.warmth, 2, "")
+        "strength by ${fixed_to(y.strong - x.strong, 1)} dB"
+    ]
+    let out = "expected: ${std.text.join(hopes, ", ")}\n"
+    let (.Some(m), .Some(n)) = (old.measure(), now.measure()) else { return out }
+    let (before, after) = (Room.open(old), Room.open(now))
+    out = "${out}measured:\n${differences(m, n, (before.nearness(), after.nearness()))}"
+    let (hoped, got) = (y.middle - x.middle, 0.5 * (n.long[2] + n.long[3] - m.long[2] - m.long[3]))
+    if std.f32.abs(hoped) > 0.05 * x.middle && hoped * got < 0.0 { out = "${out}not as expected: the ring went the other way\n" }
+    let faults = now.faults()
+    if faults.len() > 0 { out = "${out}check: ${std.text.join(faults, "\ncheck: ")}\n" }
+    out
+}
+priv fn told(what: str, x: f32, y: f32, places: u32, unit: str) -> str {
+    let (a, b) = (fixed_to(x, places), fixed_to(y, places))
+    if a == b { "${what} stays ${a}${unit}" } else { "${what} ${a} to ${b}${unit}" }
+}
+
+/// What each hall with a name is.
+priv const PORTRAITS: [str; 4] = [
+    "a studio lined with wood, with a carpet", "a panelled room for chamber music"
+    "a great old shoebox of a concert hall; the usual one", "a stone church with aisles"
+]
+priv fn listed() -> str {
+    let out = ""
+    for i in 0..4u64 {
+        let g = Building.read(hall_page(HALLS[i]) ?? "").guess()
+        out = "$out${card(HALLS[i], g.volume, g.middle)}${PORTRAITS[i]}\n"
+    }
+    for (name, b) in BOXES {
+        let ring = 0.5 * (b.long[2] + b.long[3])
+        out = "$out${card(name, b.wide * b.deep * b.high, ring)}a plain box with a tail of noise, as it was before\n"
+    }
+    out
+}
+priv fn card(name: str, air: f32, ring: f32) -> str { "${wide(name, 15)}${led_by(fixed_to(air, 0), 6)} m3  rings ${tenth(ring)} s  " }
+
+/// The other lines of a page about how it sounds in the place.
+priv const LINES: [(str, str); 5] = [
+    ("together 0 to 1.5", "how much the players listen to each other and adjust; 1 when nothing is written, 0 not at all")
+    ("ringing 0 to 4", "strings and drums nobody holds ring along; 1 when nothing is written, 0 not at all")
+    ("moving 0 to 2", "single players turn and lift their instruments as they play; 0 when nothing is written, 1 as in life")
+    ("tone WHO warm, usual or bright", "or a number from -6 to 6; `usual` when nothing is written")
+    ("equaliser WHO HERTZ DECIBELS", "a plain equaliser; none when nothing is written")
+]
+priv fn vocabulary() -> str {
+    let out = "after a hall's name, in a song or in --hall:\n"
+    for (k, how, why) in CHANGES { out = "$out  ${wide("$k $how", 42)}$why\n" }
+    out = "${out}\nlines of their own, in a song's desk or as a flag:\n"
+    for (k, why) in LINES { out = "$out  ${wide(k, 42)}$why\n" }
+    out = "${out}\nin a building file, metres from the conductor: right, back towards the players, up from the stage:\n"
+    for (k, _, _, _) in KINDS { out = "$out  ${usage(k)[6..usage(k).len()]}\n" }
+    out = "${out}\nmaterials, with the share of 125 Hz, 1000 Hz and 4000 Hz each takes and the share of 1000 Hz it throws about:\n"
+    for m in Building.read("").materials {
+        let takes = std.text.join([fixed_to(m.absorb[o], 2) for o in [0u64, 3, 5]], "  ")
+        out = "$out  ${wide(m.name, 12)}$takes   ${fixed_to(m.scatter[3], 2)}\n"
+    }
+    out
+}
+
+/// Plays the seconds `from` to `to` of a page of notes in two places, equally loud, and writes both, one after the other.
+pub fn try_places(
+    text: str, places: (str, str), out: str, from: f32, to: f32
+) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
+    let both: Vec<audio.Buffer> = []
+    for p in [places.0.clone(), places.1.clone()] {
+        let s = read_score("${text}\nhall ${p}\n")
+        let bad = s.astray()
+        for w in s.wrong { bad.push(w.clone()) }
+        if bad.len() > 0 { return sorry(std.text.join(bad, "\n")) }
+        s.cut(from, to)
+        let (done, _) = s.play().print(s.loud, s.shine)
+        both.push(done)
+    }
+    let (n, m) = (both[0].samples.len(), both[1].samples.len())
+    let all = audio.Buffer.silent(48000, (n + m) / 2 + 48000)
+    for i in 0..n { all.samples[i] = both[0].samples[i] }
+    for i in 0..m { all.samples[n + 96000 + i] = both[1].samples[i] }
+    if !written(out, all) { return sorry("could not write $out") }
+    let second = tenth(n.to_f32() / 96000.0 + 1.0)
+    say("${places.0} from the start, ${places.1} from $second s, both at ${tenth(read_score(text).loud)} LUFS\n")
+}
+
+/// Keeps only the seconds between two moments.
+priv fn Score.cut(mut s: Score, from: f32, to: f32) {
+    for p in mut s.parts {
+        p.notes = [n for n in p.notes if n.at < to && n.at + n.long > from + 0.05]
+        for n in mut p.notes {
+            let start = std.num.max(n.at, from)
+            n.long = std.num.min(n.at + n.long, to) - start
+            n.at = start - from + 0.1
+        }
+    }
+    for r in mut s.ride { r.0 = r.0 - from }
+    s.room_tone = []; s.early = 0.0
+    s.length = to - from
+}

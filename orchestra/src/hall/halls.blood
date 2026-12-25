@@ -1,0 +1,107 @@
+/// The halls that come with the orchestra, each written the way anybody would write one.
+namespace orchestra
+
+/// A shoebox after the great halls of the late nineteenth century: narrow, high, with shallow balconies, a coffered ceiling and wood
+/// under the players.
+priv const HALL_PAGE: str = "name Hall
+air 21 50
+walls -10 10 -35 11.5 -1 16.5 plaster
+ceiling coffers
+floor wood
+block stage -10 10 -1.8 11.5 -1 0 wood
+paint stage.top players
+riser riser1 -9 9 5.4 6.75 0 0.2
+riser riser2 -9 9 6.75 8.1 0 0.4
+riser riser3 -9 9 8.1 9.7 0 0.6
+riser riser4 -9 9 9.7 11.5 0 0.8
+block organ -5 5 11 11.5 4 14 organ
+audience stalls -8.4 8.4 -33 -3.4 -1 -0.1
+balcony balconyleft -10 -8 -35 -1 3 3.4
+balcony balconyright 8 10 -35 -1 3 3.4
+balcony balconyrear -8 8 -35 -29 3 3.4
+audience peopleleft -10 -8.4 -35 -1 3.4 4.2
+audience peopleright 8.4 10 -35 -1 3.4 4.2
+audience peoplerear -8 8 -35 -29.3 3.4 4.3
+balcony galleryleft -10 -8.7 -35 -1 7.6 8
+balcony galleryright 8.7 10 -35 -1 7.6 8
+balcony galleryrear -8.7 8.7 -35 -31 7.6 8
+audience gallerypeople -8.7 8.7 -35 -31.3 8 8.8
+seat 1 1 -9 0.2
+seat 2 -3.5 -12 0.2
+seat 3 3 -16 0.2
+seat 4 -1.5 -20 0.2
+seat 5 5 -24 0.2
+seat 6 -4.5 -27 0.2
+"
+
+/// A room for chamber music, panelled.
+priv const CHAMBER_PAGE: str = "name Room
+air 21 50
+walls -8.5 8.5 -17.5 11.5 -0.8 10.2 panelling
+ceiling coffers
+floor wood
+block stage -8.5 8.5 -1.6 11.5 -0.8 0 wood
+paint stage.top players
+riser riser1 -7.5 7.5 5.4 6.75 0 0.2
+riser riser2 -7.5 7.5 6.75 8.1 0 0.4
+riser riser3 -7.5 7.5 8.1 11.5 0 0.6
+audience stalls -7 7 -16 -3 -0.8 0.1
+balcony balcony -8.5 8.5 -17.5 -14.5 3.6 4 panelling
+block tapestryleft -8.5 -8.4 -14 -2 1.6 7 curtain
+block tapestryright 8.4 8.5 -14 -2 1.6 7 curtain
+audience people -8.5 8.5 -17.5 -14.8 4 4.8
+seat 1 1 -5 0.4
+seat 2 -3 -7 0.4
+seat 3 3.5 -9 0.4
+seat 4 -1.5 -11 0.4
+seat 5 2 -13 0.4
+"
+
+/// A studio lined with wood, shelves and a carpet.
+priv const STUDIO_PAGE: str = "name Studio
+air 21 45
+# thin boards with air behind them, which is what keeps a small room from booming
+material lining 0.42 0.32 0.20 0.13 0.11 0.10 0.10 0.15 0.25 0.35 0.45 0.50 0.50 0.50
+walls -7 7 -7.5 11.5 0 7.5 lining
+ceiling curtain
+floor players
+block shelfleft -7 -6.6 -7.5 11.5 0.4 2.4 shelves
+block shelfright 6.6 7 -7.5 11.5 0.4 2.4 shelves
+block shelfrear -6.6 6.6 -7.5 -7 0 3 shelves
+canopy cloud 0 5 6 6 4 8 wood
+seat 1 1 -3.5 1.2
+seat 2 -2 -4.5 1.2
+seat 3 2.5 -5.5 1.2
+"
+
+/// A stone church: a nave between two rows of piers, aisles behind them, people on chairs.
+priv const CHURCH_PAGE: str = "name Church
+air 17 60
+walls -11 11 -40 13 -0.6 20.4 stone
+# an old timber roof
+material timber 0.22 0.18 0.13 0.10 0.10 0.11 0.12 0.20 0.35 0.55 0.65 0.70 0.70 0.70
+ceiling timber
+block steps -11 11 -1.8 13 -0.6 0 wood
+paint steps.top players
+audience people -6 6 -32 -4 -0.6 0.3
+audience sidepeopleleft -10.2 -7.6 -30 -5 -0.6 0.3
+audience sidepeopleright 7.6 10.2 -30 -5 -0.6 0.3
+block pierA -7.4 -6.2 -8 -6.8 -0.6 9 stone
+block pierB 6.2 7.4 -8 -6.8 -0.6 9 stone
+block pierC -7.4 -6.2 -15 -13.8 -0.6 9 stone
+block pierD 6.2 7.4 -15 -13.8 -0.6 9 stone
+block pierE -7.4 -6.2 -22 -20.8 -0.6 9 stone
+block pierF 6.2 7.4 -22 -20.8 -0.6 9 stone
+block pierG -7.4 -6.2 -29 -27.8 -0.6 9 stone
+block pierH 6.2 7.4 -29 -27.8 -0.6 9 stone
+block wallleft -7.4 -6.2 -40 -1 9 11 stone
+block wallright 6.2 7.4 -40 -1 9 11 stone
+block hangings -11 11 12.6 13 1 9 curtain
+block windowsleft -11 -10.9 -38 8 6 14 glass
+block windowsright 10.9 11 -38 8 6 14 glass
+seat 1 1 -8 0.6
+seat 2 -3 -12 0.6
+seat 3 3 -17 0.6
+seat 4 -1.5 -22 0.6
+seat 5 4 -28 0.6
+"

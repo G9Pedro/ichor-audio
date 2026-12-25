@@ -383,6 +383,8 @@ fn Pipe.with(p: Pipe, h: Habit) -> Pipe { let q = p; q.sit = h.sit; q.light = h.
 fn Pipe.stamp(p: Pipe) -> str { "v17 ${p.pedal} ${p.odd} ${p.peak} ${p.narrow} ${p.cut} ${p.cup} ${p.gap} ${p.width} ${p.light} ${p.calm} ${p.sit} ${p.loud} ${p.gain} ${p.tongue}" }
 fn num(s: str) -> f32 { (std.num.parse_f64(s) ?? 0.0).to_f32() }
 
+/// What a player knows about `notes`, in that order, after practising what is new to them. Whatever else they have learnt stays out of
+/// it, or a song would sound different after another one. With no notes it is everything.
 fn Pipe.recall(p: Pipe, who: str, notes: Vec<f32>) -> Vec<Habit> needs { std.sys.Fs, std.sys.Env, std.tasks.Tasks } {
     let path = "${std.os.env("ICHOR") ?? "."}/habits/${who}.txt"
     let known: Vec<Habit> = []
@@ -400,8 +402,8 @@ fn Pipe.recall(p: Pipe, who: str, notes: Vec<f32>) -> Vec<Habit> needs { std.sys
     let missing: Vec<f32> = []
     for m in notes {
         let have = false
-        for h in known { if std.f32.abs(h.midi - m) < 0.01 { have = true } }
-        for x in missing { if std.f32.abs(x - m) < 0.01 { have = true } }
+        for h in known { if h.midi == m { have = true } }
+        for x in missing { if x == m { have = true } }
         if !have { missing.push(m) }
     }
     if missing.len() > 0 {
@@ -417,7 +419,18 @@ fn Pipe.recall(p: Pipe, who: str, notes: Vec<f32>) -> Vec<Habit> needs { std.sys
         std.sys.Fs.make_dir_all("${std.os.env("ICHOR") ?? "."}/habits") catch { _ => {} }
         std.sys.write_text(path, out) catch { _ => {} }
     }
-    known
+    asked_for(known, notes)
+}
+
+/// The habits of `notes`, each once and in their order; all of them when there are none.
+fn asked_for(known: Vec<Habit>, notes: Vec<f32>) -> Vec<Habit> {
+    if notes.len() == 0 { return known.clone() }
+    let out: Vec<Habit> = []
+    for m in notes {
+        if (for h in out { if h.midi == m { break true } } else { false }) { continue }
+        for h in known { if h.midi == m { out.push(h.clone()); break } }
+    }
+    out
 }
 
 fn ladder(x: Vec<f32>, v: f32) -> f32 {
@@ -427,9 +440,10 @@ fn ladder(x: Vec<f32>, v: f32) -> f32 {
 }
 
 /// One part, for one or more players on the same line. Each has their own instrument, breath and nerves.
-pub fn Row.wind(mut t: Row, line: Vec<Note>, habits: Vec<Habit>, p0: Pipe, seats: u32) {
+pub fn Row.wind(mut t: Row, line: Vec<Note>, habits: Vec<Habit>, p0: Pipe, from: u32, to: u32, seats: u32) {
     let which: Vec<u64> = []
-    for note in line { let j: u64 = 0; while std.f32.abs(habits[j].midi - note.midi) >= 0.01 { j += 1 }; which.push(j) }
+    // a note that has moved to be in tune is still played the way its nearest was learnt
+    for note in line { let j: u64 = 0; for i in 1..habits.len() { if std.f32.abs(habits[i].midi - note.midi) < std.f32.abs(habits[j].midi - note.midi) { j = i } }; which.push(j) }
     // from ninety-six thousand moments a second to forty-eight
     let comb: Vec<f32> = []
     for i in 0..31u32 {
@@ -438,7 +452,7 @@ pub fn Row.wind(mut t: Row, line: Vec<Note>, habits: Vec<Habit>, p0: Pipe, seats
         comb.push(0.46 * w * (if i == 15 { 1.0 } else { std.f32.sin(PI * 0.46 * x) / (PI * 0.46 * x) }))
     }
     let last = line[line.len() - 1]
-    for seat in 0..seats {
+    for seat in from..to {
         let c = luck(line[0].at + seat.to_f32() * 2.3, line[0].midi, 90 + seat)
         let p = p0
         let own = if p.lips { 1.0 + 0.004 * c.next() } else { 1.0f32 }
@@ -449,9 +463,9 @@ pub fn Row.wind(mut t: Row, line: Vec<Note>, habits: Vec<Habit>, p0: Pipe, seats
         let late = 0.007 * c.next() + 0.006
         let sour = 0.035 * c.next()
         let side = chair(seat, seats)
-        let from = std.num.max(line[0].at - 0.02, 0.0)
-        let start = frame(from)
-        let n = frame(last.at + last.long + 0.35 - from)
+        let begin = std.num.max(line[0].at - 0.02, 0.0)
+        let start = frame(begin)
+        let n = frame(last.at + last.long + 0.35 - begin)
         let (idx, press, want): (u64, f32, f32) = (0, 0.0, 0.0)
         let (now, drift, nerves): (f32, f32, f32) = (line[0].midi - 0.25, 0.0, 0.0)
         let (vib, tongue): (f32, f32) = (0.0, 0.0)
@@ -467,7 +481,7 @@ pub fn Row.wind(mut t: Row, line: Vec<Note>, habits: Vec<Habit>, p0: Pipe, seats
         for i in 0..n {
             for half in 0..2u64 {
                 if half == 0 && i % 24 == 0 {
-                    let s = from + i.to_f32() / RATE - late
+                    let s = begin + i.to_f32() / RATE - late
                     while idx + 1 < line.len() && s >= line[idx + 1].at + nudge { idx += 1; nudge = 0.006 * c.next(); vib = 0.0; fresh = !line[idx].slur }
                     let note = line[idx]
                     let u = s - note.at

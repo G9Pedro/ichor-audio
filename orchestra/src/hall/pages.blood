@@ -1,0 +1,247 @@
+/// Changing a building page one thing at a time, and saying what is wrong with a building in plain words.
+namespace orchestra
+
+/// One line of a page: which line, its first word, the name of the thing, and what can be set on it.
+pub struct Thing { pub line: u64, pub word: str, pub name: str, pub fields: Vec<str>, pub values: Vec<str> }
+
+/// Everything a page has, in order.
+pub fn things(page: str) -> Vec<Thing> {
+    let out: Vec<Thing> = []
+    let line: u64 = 0
+    for l in page.lines() {
+        line += 1
+        let w = words(l)
+        if w.len() == 0 || w[0].starts_with("#") { continue }
+        for (word, named, fields, usual) in KINDS {
+            if word != w[0] { continue }
+            let t = Thing {
+                line: line - 1, word: word.clone(), name: if word == "paint" { "paint.${w.get_cloned(1) ?? ""}" } else { called(w) },
+                fields: words(if word == "microphone" { "kind ${fields}" } else { fields.clone() }), values: []
+            }
+            for i in (if word == "microphone" { 2u64 } else { 1 + named })..w.len() { t.values.push(w[i].clone()) }
+            if usual != "" { t.fields.push("material"); if t.values.len() < t.fields.len() { t.values.push(usual.clone()) } }
+            out.push(t)
+        }
+    }
+    out
+}
+/// A thing as the page would write it.
+pub fn Thing.text(t: Thing) -> str {
+    let name = if t.word == "paint" { "${t.name[6..t.name.len()]}" } else { t.name.clone() }
+    let head = if t.word == t.name { t.word.clone() }
+    else if t.word == "chair" || t.word == "seat" { "${t.word} ${name.replace("seat-", "").replace("-", " ")}" }
+    else { "${t.word} ${name}" }
+    let n = t.values.len()
+    // what a thing is usually made of does not have to be said
+    for (k, _, _, usual) in KINDS { if k == t.word && n > 0 && usual != "?" && t.values[n - 1] == usual { n -= 1 } }
+    "${head} ${std.text.join([t.values[i].clone() for i in 0..n], " ")}"
+}
+/// A thing with a name for every number.
+pub fn Thing.show(t: Thing) -> str {
+    let out = t.name.clone()
+    while out.len() < 18 { out = "$out " }
+    if t.word != t.name && t.word != "paint" { out = "${out}${t.word}, " }
+    for i in 0..std.num.min(t.fields.len(), t.values.len()) { out = "${out}${if i > 0 { " " } else { "" }}${t.fields[i]}=${t.values[i]}" }
+    out
+}
+
+/// A page after a change, or why there is none.
+pub enum Edited { Page(str), Refused(str) }
+
+/// Sets one value of one thing, given by its name and the name of the value. A single side of something solid is painted by its own
+/// name, like `stage.top`.
+pub fn set_in(page: str, thing: (str, str), value: str) -> Edited {
+    let (name, field) = thing
+    let lines: Vec<str> = page.lines()
+    let all = things(page)
+    for t in all {
+        if t.name != name && t.name != "paint.${name}" { continue }
+        for i in 0..std.num.min(t.fields.len(), t.values.len()) {
+            if t.fields[i] != field { continue }
+            let new = t.clone()
+            new.values[i] = value.clone()
+            lines[t.line] = new.text()
+            return checked("${std.text.join(lines, "\n")}\n")
+        }
+        return .Refused("${name} has no ${field}; it has ${std.text.join([f.clone() for f in t.fields], ", ")}")
+    }
+    if field == "material" && (for f in Building.read(page).surfaces { if f.name == name { break true } } else { false }) {
+        return checked("${page}paint ${name} ${value}\n")
+    }
+    .Refused("there is nothing called ${name}; there are ${std.text.join([t.name.clone() for t in all], ", ")}")
+}
+/// Adds one line.
+pub fn add_to(page: str, line: str) -> Edited { checked("${page}${if page.ends_with("\n") { "" } else { "\n" }}${line}\n") }
+/// Takes one thing away, and whatever paint was on it.
+pub fn remove_from(page: str, name: str) -> Edited {
+    let all = things(page)
+    let gone: Vec<u64> = [t.line for t in all if t.name == name || t.name == "paint.${name}" || t.name.starts_with("paint.${name}.")]
+    if gone.len() == 0 {
+        return .Refused("there is nothing called ${name}; there are ${std.text.join([t.name.clone() for t in all], ", ")}")
+    }
+    let (out, i): (str, u64) = ("", 0)
+    for l in page.lines() { if !(for g in gone { if g == i { break true } } else { false }) { out = "${out}${l}\n" }; i += 1 }
+    checked(out)
+}
+priv fn checked(page: str) -> Edited {
+    let b = Building.read(page)
+    if b.wrong.len() == 0 { .Page(page.clone()) } else { .Refused(std.text.join([w.clone() for w in b.wrong], "\n")) }
+}
+
+/// What a listener would complain about, each with what to do. Empty when there is nothing.
+pub fn Building.faults(b: Building) -> Vec<str> {
+    let out: Vec<str> = []
+    b.rattles(mut out)
+    b.buried(mut out)
+    for c in b.chairs() {
+        if b.is_air(c.at) { continue }
+        let who = "${c.who} ${c.number + 1}"
+        out.push("chair: $who would sit inside something solid. Make room, or put it elsewhere: add chair $who X Y")
+        break
+    }
+    if b.seats.len() == 0 { out.push("no seats: it can be played in but not measured. Add one: add seat 1 0 -10 0.2"); return out }
+    let t = b.trips()
+    let (middle, bass) = (t.middle(b, 1.0), t.bass(b, 1.0))
+    b.echoes(middle, mut out)
+    rings(middle, bass, mut out)
+    out
+}
+/// Two hard flat walls across from each other.
+priv fn Building.rattles(b: Building, mut out: Vec<str>) {
+    let pairs: [(str, str); 3] = [("left", "right"), ("rear", "back"), ("floor", "ceiling")]
+    for (one, other) in pairs {
+        let bare: Vec<str> = []
+        for s in b.surfaces {
+            if (s.name == one || s.name == other) && b.is_seen(s) && s.absorb[3] < 0.12 && s.scatter[3] < 0.2 {
+                bare.push("${s.name} is ${s.material}")
+            }
+        }
+        if bare.len() < 2 { continue }
+        let what = "${bare[0]} and ${bare[1]}, both hard and flat and facing each other, so a clap runs to and fro between them"
+        out.push("rattle: $what. Paint one of them with something rough, like plaster, coffers or shelves: set $one material coffers")
+    }
+}
+/// Solid things nobody can hear, and those that run into each other.
+priv fn Building.buried(b: Building, mut out: Vec<str>) {
+    for i in 0..b.solids.len() {
+        let name = ""
+        let s = b.solids[i]
+        for f in b.surfaces {
+            if f.name.ends_with(".bottom") && f.corner.minus(s.low).length() < 0.001 { name = "${f.name[0..f.name.len() - 7]}" }
+        }
+        if !(for f in b.surfaces { if f.name.starts_with("$name.") && b.is_seen(f) { break true } } else { false }) {
+            out.push("hidden: $name is wholly inside something else or outside the walls, so nobody hears it. Move it or remove it")
+        }
+        for j in 0..i {
+            let deep = s.shares(b.solids[j])
+            if deep <= 0.02 { continue }
+            let how = "$name runs ${fixed_to(deep, 2)} m into another solid thing, and the shared part is counted twice"
+            out.push("overlap: $how. Make their edges meet")
+        }
+    }
+}
+/// How deep two solid things stand in each other, by their shallowest side; nothing or less when they do not.
+priv fn Solid.shares(a: Solid, b: Solid) -> f32 {
+    let x = std.num.min(a.high.x, b.high.x) - std.num.max(a.low.x, b.low.x)
+    let y = std.num.min(a.high.y, b.high.y) - std.num.max(a.low.y, b.low.y)
+    let z = std.num.min(a.high.z, b.high.z) - std.num.max(a.low.z, b.low.z)
+    std.num.min(std.num.min(x, y), z)
+}
+/// What each seat gets from the middle of the stage, over the heads of the players, in a hall that rings `middle` seconds.
+priv fn Building.echoes(b: Building, middle: f32, mut out: Vec<str>) {
+    let r = Room.open(b)
+    let s = Source.open(Place { x: 0.5, y: 5.0, z: b.ground(0.5, 5.0) + 2.2 })
+    let echoes: Vec<str> = []
+    for k in 0..b.seats.len() {
+        let straight = s.at.minus(b.seats[k]).length()
+        let (direct, most, loudest, late, wall): (f32, f32, f32, f32, str) = (0.0, 0.0, 0.0, 0.0, "")
+        for p in r.ways(s, b.seats[k], 2, 0.4) {
+            if p.walls.len() == 0 { direct = p.gains[3] * straight / NEAR; continue }
+            let ms = (p.metres - straight) / b.speed() * 1000.0
+            // the later an echo, the softer it can be and still be heard apart (Haas 1951; Dietsch and Kraak 1986)
+            let size = p.gains[3] * straight / NEAR * std.f32.exp(std.num.min(ms - 50.0, 100.0) / 150.0)
+            if ms > 50.0 && size > most {
+                most = size; loudest = p.gains[3] * straight / NEAR; late = ms
+                wall = std.text.join([r.wall_name(x) for x in p.walls], " and ")
+            }
+        }
+        if direct < 0.35 {
+            let how = "which hears the straight sound ${tenth(0.0 - 2.0 * tens(direct))} dB too soft"
+            out.push(
+                "hidden stage: something stands between the stage and seat ${b.numbers[k]}, $how. Move the seat or what is in the way"
+            )
+        }
+        // a long tail covers more
+        if most > 0.3 + 0.1 * middle {
+            let softer = tenth(0.0 - 2.0 * tens(loudest))
+            echoes.push("seat ${b.numbers[k]} hears $wall ${fixed_to(late, 0)} ms late and only $softer dB softer than the player")
+        }
+    }
+    if echoes.len() == 0 { return }
+    let where_ = std.text.join(echoes, "; ")
+    out.push("echo: $where_. It may be heard as a second attack. Make that wall rough or soft, or bring it nearer")
+}
+/// How long the middle and the bass ring.
+priv fn rings(middle: f32, bass: f32, mut out: Vec<str>) {
+    let times = tenth(bass / middle)
+    if bass > 1.5 * middle {
+        let how = "Thin panelling, glass or shelves take bass away; stone and brick keep it"
+        out.push("boom: the bass rings $times times as long as the middle. $how")
+    }
+    if bass < 0.85 * middle {
+        out.push("cold: the bass rings only $times times as long as the middle. Use fewer thin panels and more plaster or stone")
+    }
+    if middle > 5.0 {
+        out.push("blur: a chord hangs for ${tenth(middle)} s and the next ones drown in it. Add audience, curtain or shelves")
+    }
+    if middle < 0.5 {
+        out.push("dry: a chord hangs for only ${tenth(middle)} s, which is a room for speech. Use harder materials or move the walls out")
+    }
+}
+/// The name of a wall a way has touched.
+pub fn Room.wall_name(r: Room, i: u32) -> str { r.tracer.face(i) }
+
+/// What is worked out in a moment about a place, to know what to expect.
+@derive(Copy)
+pub struct Guess { pub volume: f32, pub soaks: f32, pub middle: f32, pub warmth: f32, pub strong: f32 }
+/// The quick look itself.
+pub fn Building.guess(b: Building) -> Guess {
+    let t = b.trips()
+    let (middle, v) = (t.middle(b, 1.0), b.volume())
+    // strength in a room where sound is everywhere alike, less what distance takes (Barron 1988), fifteen metres away
+    let strong = tens(100.0 / 225.0 + 31200.0 * middle / v * std.f32.exp(-0.04 * 15.0 / middle))
+    Guess { volume: v, soaks: 0.5 * (b.absorption(2) + b.absorption(3)), middle, warmth: t.bass(b, 1.0) / middle, strong }
+}
+
+priv fn mid(x: [f32; 6]) -> f32 { 0.5 * (x[2] + x[3]) }
+priv fn low(x: [f32; 6]) -> f32 { 0.5 * (x[0] + x[1]) }
+/// One line for each thing measured in two places, and how much of the difference can be heard. The smallest that can be are those of
+/// ISO 3382-1, table A.1.
+pub fn differences(a: Measure, b: Measure, near: (f32, f32)) -> str {
+    let rows: Vec<(str, f32, f32, f32, u32, str, str)> = [
+        ("ring, s", mid(a.long), mid(b.long), 0.05 * mid(a.long), 2, "chords hang longer", "drier")
+        (
+            "early ring, s", mid(a.early), mid(b.early), 0.05 * mid(a.early), 2, "fuller while playing goes on",
+            "cleaner while playing goes on"
+        )
+        ("bass over middle", low(a.long) / mid(a.long), low(b.long) / mid(b.long), 0.07, 2, "warmer", "leaner")
+        ("clarity C80, dB", mid(a.clear), mid(b.clear), 1.0, 1, "notes stand apart more", "notes melt together more")
+        ("strength G, dB", mid(a.strong), mid(b.strong), 1.0, 1, "louder in the seats", "softer in the seats")
+        ("from the side", mid(a.side), mid(b.side), 0.05, 2, "wider", "narrower")
+        ("ears apart", a.apart, b.apart, 0.075, 2, "more around the listener", "less around the listener")
+        ("first echo, ms", a.gap, b.gap, 5.0, 0, "further from the walls", "closer to the walls")
+        ("near to rest, dB", near.0, near.1, 1.0, 1, "closer to the players in the recording", "further from the players in the recording")
+    ]
+    let out = "                     before   after  change\n"
+    for (name, x, y, least, places, up, down) in rows {
+        let d = y - x
+        let word = if std.f32.abs(d) < least { "too little to hear" } else if d > 0.0 { up } else { down }
+        let (was, is_, change) = (fixed_to(x, places), fixed_to(y, places), "${if d > 0.0 { "+" } else { "" }}${fixed_to(d, places)}")
+        out = "$out${wide(name, 18)}${led_by(was, 9)}${led_by(is_, 8)}${led_by(change, 8)}  $word\n"
+    }
+    out
+}
+/// Text with spaces after it, up to a width.
+pub fn wide(x: str, n: u64) -> str { let t = x.clone(); while t.len() < n { t = "$t " }; t }
+/// Text with spaces before it, up to a width.
+pub fn led_by(x: str, n: u64) -> str { let t = x.clone(); while t.len() < n { t = " $t" }; t }

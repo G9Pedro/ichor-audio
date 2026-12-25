@@ -1,0 +1,96 @@
+/// The free strings against the law they follow, and the listening against what the ear wants.
+namespace orchestra
+
+test "a free string answers its own pitch as strongly as the law says, and no other" {
+    let all: Vec<Free> = [Free { f: 220.0, gain: answer(220.0, 0.1), long: 1.0 }]
+    let h = chime(all, 5u32)
+    let (at, off) = (reply(h, 220.0), reply(h, 233.0))
+    // two times a tenth, times the wavelength, over the ball it goes out into
+    assert std.f32.abs(at / (0.2 * 1.559 / (4.0 * PI * NEAR)) - 1.0) < 0.06
+    // a string that rings for a second is a little over two hertz wide, so thirteen away it is down to a twelfth
+    assert off < at * 0.1
+}
+/// The size of a steady tone that has gone through `h`.
+priv fn reply(h: Vec<f32>, f: f32) -> f32 {
+    let (re, im): (f32, f32) = (0.0, 0.0)
+    for i in 0..h.len() { let t = TAU * f * i.to_f32() / RATE; re += h[i] * std.f32.cos(t); im += h[i] * std.f32.sin(t) }
+    std.f32.sqrt(re * re + im * im)
+}
+test "held chords come closer to pure and stay human, and a piano does not move" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let page = "hall HALL
+part a.cello cello long 8
+n 0.5 48 4 0.4 0.4 0 0
+part b.viola viola long 8
+n 0.5 55 4 0.4 0.4 0 0
+part c.violin violin long 12
+n 0.5 64 4 0.4 0.4 0 0
+part d.piano piano hit 1
+n 0.5 60 4 0.4 0.4 0 0\n"
+        let (place, _, jobs) = read_score(page).seated()
+        let (before, after) = place.listen(mut jobs, 1.0).compared()
+        // the third comes down, but not all the way, and the fifth stays
+        let (_, third, off) = after.held[4]
+        assert third < -6.0 && third > -15.0
+        assert off < before.held[4].2
+        assert std.f32.abs(after.held[7].1) < 5.0
+        for j in jobs { if j.who == "piano" { assert j.line[0].midi == 60.0 }; assert std.f32.abs(j.line[0].at - 0.5) < 0.025 }
+    }
+}
+/// A few seconds with a harp to ring, a held fifth to agree on, and a pianist.
+priv const LITTLE: str = "hall ROOM
+part a.violin violin long 4
+n 0.1 69 0.7 0.5 0.5 0 1
+part b.cello cello long 2
+n 0.1 50 0.7 0.5 0.5 0 1
+part c.harp harp pluck 1
+n 0.1 62 0.3 0.4 0.4 0 0\n"
+/// Whether two performances are the same, sample by sample.
+priv fn same_sound(x: Row, y: Row) -> bool {
+    if x.a.len() != y.a.len() { return false }
+    for i in 0..x.a.len() { if x.a[i] != y.a[i] || x.b[i] != y.b[i] { return false } }
+    true
+}
+test "with nothing written people listen and strings ring along, and 0 turns both off" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let usual = read_score(LITTLE).play().out
+        // the last line about it counts, so a flag wins over a desk
+        assert same_sound(usual, read_score("${LITTLE}together 0\nringing 1\ntogether 1\n").play().out)
+        for off in ["together 0", "ringing 0"] { assert !same_sound(usual, read_score("${LITTLE}$off\n").play().out) }
+    }
+}
+test "nothing with a fixed pitch is retuned, runs keep their steps, and a pianist has one beat" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let page = "part keys.piano piano hit 1
+part left.piano piano hit 1
+part run.flute flute long 1
+part pad.viola viola long 8
+n 0.5 52 6 0.4 0.4 0 0
+n 0.5 59 6 0.4 0.4 0 0
+part mar.marimba marimba hit 1\n"
+        let lines = page.lines()
+        let written = "hall HALL\n"
+        for l in lines {
+            written = "$written$l\n"
+            if !l.starts_with("part ") || l.contains("viola") { continue }
+            for i in 0..40u32 { written = "${written}n ${0.5 + i.to_f32() * 0.12} ${60 + i % 7} 0.11 0.4 0.4 0 0\n" }
+        }
+        let (place, _, jobs) = read_score(written).seated()
+        let old = [j.clone() for j in jobs]
+        let _ = place.listen(mut jobs, 1.0)
+        for j in 0..jobs.len() {
+            for i in 0..jobs[j].line.len() {
+                let (a, b) = (old[j].line[i], jobs[j].line[i])
+                if is_struck(jobs[j].who) { assert a.midi == b.midi }
+                if jobs[j].who == "flute" && i > 0 {
+                    let (p, q) = (old[j].line[i - 1], jobs[j].line[i - 1])
+                    assert std.f32.abs((b.midi - q.midi) - (a.midi - p.midi)) < 0.14
+                    assert std.f32.abs((b.at - q.at) - (a.at - p.at)) < 0.014
+                }
+            }
+        }
+        let hands = [j.clone() for j in jobs if j.who == "piano"]
+        assert hands.len() == 2
+        for i in 0..hands[0].line.len() { assert std.f32.abs(hands[0].line[i].at - hands[1].line[i].at) < 0.010 }
+    }
+}

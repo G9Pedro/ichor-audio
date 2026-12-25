@@ -17,7 +17,9 @@ blood build ichor.main --release -o ichor
 ./ichor judge cup.wav
 ```
 
-`play` also reads `second-cup.desk`, the mixing notes beside the song, if there is one. The first time a wind player meets a new note they practise it, which takes a while; what they learn is kept in `habits/`.
+`play` also reads `second-cup.desk`, the mixing notes beside the song, if there is one. The first time a wind player meets a new note they practise it, which takes a while; what they learn is kept in `habits/`. The first piece in a new hall takes longer too, because the hall is worked out from its walls, once for every chair; that is kept in `rooms/`.
+
+To hear a piece somewhere else, or a player differently, say so for once: `./ichor play SONG.song OUT.wav --hall "ROOM ring 1.2" --tone "vsolo warm"`. [HALL.md](orchestra/HALL.md) has every word there is.
 
 ## The three parts
 

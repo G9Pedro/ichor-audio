@@ -1,0 +1,453 @@
+/// What a building answers to each chair, kept so that it is only worked out once.
+///
+/// An answer has three parts: the first tenth of a second, which belongs to one chair; the tail, which four neighbours share, because
+/// after a tenth of a second nobody can tell who started it; and the lowest octave, solved as waves. They are kept in `rooms/`, in
+/// the folder `ICHOR` names or the one you are in, in a folder for each building. Delete it and it is worked out again.
+namespace orchestra
+
+/// How many rays make the early haze of one chair, and the tail of four.
+priv const EARLY_RAYS: u32 = 5000
+priv const TAIL_RAYS: u32 = 9000
+
+/// What the first tenth of a second and the lowest octave are for one chair, left and right.
+priv struct Answer { key: str, left: Vec<f32>, right: Vec<f32>, low_left: Vec<f32>, low_right: Vec<f32> }
+/// The tail four chairs share.
+priv struct Tail { key: str, left: Vec<f32>, right: Vec<f32> }
+
+/// Two chairs side by side, or one player's two hands, and the microphone that stands near them.
+pub struct Desk { pub one: Chair, pub two: Chair, pub close: f32, pub from: Place
+    /// An equaliser: hertz and decibels.
+    pub bells: Vec<(f32, f32)>
+    /// The lift of the close microphone around 5000 Hz, in decibels, as many small ones have.
+    pub presence: f32
+    /// What stands between a push and the air when it is not the usual box: one for each chair, or nothing.
+    priv own: Vec<Vec<f32>>, priv bends: Vec<f32>, priv mirrors: Vec<f32>, priv blocks: u64 }
+
+/// How a room is heard and by whom.
+pub struct Room {
+    pub building: Building
+    /// How much of the tail to let through: 1 is what the walls say, less is a room with more coats in it.
+    pub tail: f32
+    /// Which part of the sound to let through, for listening to one at a time.
+    pub part: Listen
+    pub desks: Vec<Desk>
+    priv tracer: Tracer
+    priv answers: Vec<Answer>
+    priv tails: Vec<Tail>
+}
+
+/// Samples taken together. A transform covers two blocks.
+priv const BLOCK: u64 = 16384
+
+/// A building with nobody in it yet.
+pub fn Room.open(b: Building) -> Room {
+    let tracer = Tracer.new(b); Room { building: b.clone(), tail: 1.0, part: .All, desks: [], tracer, answers: [], tails: [] }
+}
+
+/// The same place, heard the same way, with nobody in it yet.
+pub fn Room.emptied(r: Room) -> Room { let x = Room.open(r.building); x.tail = r.tail; x.part = r.part; x }
+
+/// How long the slowest octave needs to die away by a millionth, by Sabine's reckoning.
+pub fn Building.dies_in(b: Building) -> f32 {
+    let most: f32 = 0.0
+    if b.plain is .Some(x) { return x.long[2] }
+    for o in 0..5u64 { most = std.num.max(most, 55.26 * b.volume() / (b.speed() * b.absorption(o))) }
+    most
+}
+/// The slowest a place may die away and still be played, in seconds. Beyond this an answer is too long to work with.
+pub const LONGEST: f32 = 21.0
+/// How many samples an answer of this room has: enough for the tail to fall by sixty decibels.
+pub fn Room.frames(r: Room) -> u64 {
+    if r.building.plain is .Some(box) { return std.num.max(box.frames(), 2 * BLOCK) }
+    std.num.max(frame(std.num.min(r.building.dies_in(), LONGEST) * 1.12 + 0.1), 2 * BLOCK)
+}
+
+/// Which tail a chair shares.
+priv fn tail_chair(b: Building, c: Chair) -> Chair {
+    if c.number >= 1000 { c.clone() } else { b.chair(c.who, c.number % 4) }
+}
+/// What an answer is kept under: exactly where the player sits, so that two settings a hair apart never share one.
+pub fn Chair.key(c: Chair) -> str { "${c.who} ${c.number} ${c.at.x} ${c.at.y} ${c.at.z} ${c.away}" }
+/// A chair to the nearest centimetre, for its seed: moving a player a hair does not shuffle the rays.
+pub fn Chair.near(c: Chair) -> str {
+    let turn = if c.away == 0.0 { "" } else { " ${tenth(c.away)}" }
+    "${c.who} ${c.number} ${fixed_to(c.at.x, 2)} ${fixed_to(c.at.y, 2)} ${fixed_to(c.at.z, 2)}$turn"
+}
+/// A seed that belongs to a chair.
+@overflow(wrap)
+pub fn seed_of(key: str) -> u32 { let h: u32 = 2166136261; for i in 0..key.len() { h = (h ^ key.byte(i).to_u32()) * 16777619 }; h }
+
+/// An empty sketch as long as the early sound of one source, at the microphone furthest from it.
+pub fn Room.sketch(r: Room, s: Source) -> Sketch {
+    Sketch.new(frame((furthest(straight(s, r.building.microphones)) + 1.0) / r.tracer.speed + FADE_TO) + 96)
+}
+/// Works out the first tenth of a second for one chair, the lowest octave apart.
+pub fn Room.early(r: Room, s: Source, seed: u32, waves: bool) -> (Vec<f32>, Vec<f32>) {
+    let into = r.sketch(s)
+    if r.part != .Tail { r.tracer.early(s, r.building.microphones, r.part, 3, 0.0, true, mut into) }
+    if r.part == .All || r.part == .Reflections { let _ = r.tracer.rays(s, r.building.microphones, EARLY_RAYS, false, seed, mut into) }
+    let (left, right) = into.sound()
+    if waves { above(mut left); above(mut right) }
+    (left, right)
+}
+/// Works out the tail for one chair.
+pub fn Room.late(r: Room, s: Source, seed: u32, waves: bool) -> (Vec<f32>, Vec<f32>) {
+    let into = Sketch.new(r.frames())
+    if r.part == .All || r.part == .Tail { let _ = r.tracer.rays(s, r.building.microphones, TAIL_RAYS, true, seed ^ 77, mut into) }
+    let (left, right) = into.sound()
+    if waves { above(mut left); above(mut right) }
+    let n = left.len()
+    for i in 0..std.num.min(n, 2400) { let g = i.to_f32() / 2400.0; left[n - 1 - i] *= g; right[n - 1 - i] *= g }
+    (left, right)
+}
+/// Works out the lowest octave of many chairs at once: one run from every microphone.
+priv fn Room.lows(r: Room, chairs: Vec<Chair>) -> Vec<(Vec<f32>, Vec<f32>)> needs { std.tasks.Tasks } {
+    let frames = wave_frames(r.frames().to_f32() / RATE)
+    let places = [c.at for c in chairs]
+    // two ears are in the same place to a wave this long
+    let spots: Vec<(Place, f32, f32)> = []
+    for m in r.building.microphones {
+        let found = false
+        for s in mut spots { if s.0.minus(m.at).length() < 0.01 { s.1 += m.left; s.2 += m.right; found = true } }
+        if !found { spots.push((m.at, m.left, m.right)) }
+    }
+    let heard = std.tasks.par_map_dynamic(spots.view_of(), 1, |s| r.building.waves(s.0, places, frames))
+    let out: Vec<(Vec<f32>, Vec<f32>)> = []
+    for c in 0..chairs.len() {
+        let (left, right): (Vec<f32>, Vec<f32>) = (Vec.filled(frames, 0.0), Vec.filled(frames, 0.0))
+        for s in 0..spots.len() {
+            for t in 0..frames { let v = heard[s][c * frames + t]; left[t] += v * spots[s].1; right[t] += v * spots[s].2 }
+        }
+        out.push((left, right))
+    }
+    out
+}
+
+/// Seats two chairs at a desk and says which desk it is. `close` is how loud their own microphone is, in decibels, and `from` is
+/// where that microphone stands; `bells` is an equaliser, usually none.
+pub fn Room.desk(mut r: Room, one: Chair, two: Chair, close: f32, from: Place, presence: f32, bells: Vec<(f32, f32)>) -> u64 {
+    for i in 0..r.desks.len() {
+        let d = r.desks[i]
+        if d.one.key() == one.key() && d.two.key() == two.key() && std.f32.abs(d.close - close) < 0.01 && d.own.len() == 0 &&
+            d.from.minus(from).length() < 0.01 && d.bells == bells && d.presence == presence {
+            return i
+        }
+    }
+    r.desks.push(
+        Desk { one: one.clone(), two: two.clone(), close, from, bells: bells.clone(), presence, own: [], bends: [], mirrors: [], blocks: 0 }
+    )
+    r.desks.len() - 1
+}
+/// Two chairs where something other than the usual box turns the sound out.
+pub fn Room.desk_for(mut r: Room, one: Chair, two: Chair, left: Vec<f32>, right: Vec<f32>) -> u64 {
+    r.desks.push(
+        Desk {
+            one: one.clone(), two: two.clone(), close: -99.0, from: one.at, bells: [], presence: 0.0, own: [left.clone(), right.clone()],
+            bends: [], mirrors: [], blocks: 0
+        }
+    )
+    r.desks.len() - 1
+}
+
+/// Works out, or finds in the store, everything the desks need. After this `plays` can be asked by many at once.
+pub fn Room.ready(mut r: Room) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
+    if r.building.plain is .Some(_) { r.boxed(); r.blended(); return }
+    let folder = r.folder()
+    let chairs = r.sitting()
+    std.sys.Fs.make_dir_all(folder) catch { std.sys.IoError { .. } => { std.sys.Stdio.eprintln("hall: $folder cannot be made") } }
+    let (lows, a) = r.lowest(folder, chairs)
+    let (answers, b) = r.earliest(folder, chairs)
+    for x in mut answers { for (k, left, right) in lows { if k == x.key { x.low_left = left.clone(); x.low_right = right.clone() } } }
+    let (tails, c) = r.latest(folder, chairs)
+    if !(a && b && c) { std.sys.Stdio.eprintln("hall: $folder cannot be written, so this will be worked out again next time") }
+    r.answers = answers; r.tails = tails
+    r.blended()
+}
+/// Everybody who sits at a desk, once.
+priv fn Room.sitting(r: Room) -> Vec<Chair> {
+    let out: Vec<Chair> = []
+    for d in r.desks {
+        if !sits(out, d.one) { out.push(d.one.clone()) }
+        if !sits(out, d.two) { out.push(d.two.clone()) }
+    }
+    out
+}
+/// Whether a chair is in a list already.
+priv fn sits(list: Vec<Chair>, c: Chair) -> bool { for x in list { if x.key() == c.key() { return true } }; false }
+
+/// The lowest octave of every chair, and whether it could be kept. The waves go to every chair of the plan at once, so they are asked once
+/// for a building.
+priv fn Room.lowest(
+    r: Room, folder: str, chairs: Vec<Chair>
+) -> (Vec<(str, Vec<f32>, Vec<f32>)>, bool) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
+    let (out, strangers): (Vec<(str, Vec<f32>, Vec<f32>)>, Vec<Chair>) = ([], [])
+    // whoever studies one part of the sound gets it from the rays alone
+    if r.part != .All { return (out, true) }
+    for c in chairs {
+        if kept("$folder/${c.key()}.low") is .Some(x) { out.push((c.key(), x.0.clone(), x.1.clone())) } else { strangers.push(c.clone()) }
+    }
+    if strangers.len() == 0 { return (out, true) }
+    std.sys.Stdio.eprintln("hall: working out how ${r.building.name} answers, once; it is kept in $folder")
+    if out.len() == 0 { for c in r.building.chairs() { if r.building.is_air(c.at) && !sits(strangers, c) { strangers.push(c.clone()) } } }
+    let all = r.lows(strangers)
+    let whole = true
+    for i in 0..strangers.len() {
+        let k = strangers[i].key()
+        let (left, right, ok) = keep_answer("$folder/$k.low", all[i].0, all[i].1)
+        out.push((k, left, right)); whole = whole && ok
+    }
+    (out, whole)
+}
+/// The first tenth of a second of every chair, and whether it could be kept.
+priv fn Room.earliest(r: Room, folder: str, chairs: Vec<Chair>) -> (Vec<Answer>, bool) needs { std.sys.Fs, std.tasks.Tasks } {
+    let (out, fresh): (Vec<Answer>, Vec<Chair>) = ([], [])
+    for c in chairs {
+        if kept("$folder/${c.key()}.early") is .Some(x) {
+            out.push(Answer { key: c.key(), left: x.0.clone(), right: x.1.clone(), low_left: [], low_right: [] })
+        }
+        else { fresh.push(c.clone()) }
+    }
+    let all = std.tasks.par_map_dynamic(fresh.view_of(), 1, |c| r.early(c.source(), seed_of(c.near()), r.part == .All))
+    let whole = true
+    for i in 0..fresh.len() {
+        let k = fresh[i].key()
+        let (left, right, ok) = keep_answer("$folder/$k.early", all[i].0, all[i].1)
+        out.push(Answer { key: k, left, right, low_left: [], low_right: [] }); whole = whole && ok
+    }
+    (out, whole)
+}
+/// The tails the chairs share, and whether they could be kept.
+priv fn Room.latest(r: Room, folder: str, chairs: Vec<Chair>) -> (Vec<Tail>, bool) needs { std.sys.Fs, std.tasks.Tasks } {
+    let (out, fresh): (Vec<Tail>, Vec<Chair>) = ([], [])
+    for c in chairs {
+        let t = tail_chair(r.building, c)
+        let k = t.key()
+        if (for x in out { if x.key == k { break true } } else { false }) || sits(fresh, t) { continue }
+        if kept("$folder/$k.tail") is .Some(x) { out.push(Tail { key: k, left: x.0.clone(), right: x.1.clone() }) } else { fresh.push(t) }
+    }
+    let all = std.tasks.par_map_dynamic(fresh.view_of(), 1, |c| r.late(c.source(), seed_of(c.near()), r.part == .All))
+    let whole = true
+    for i in 0..fresh.len() {
+        let k = fresh[i].key()
+        let (left, right, ok) = keep_answer("$folder/$k.tail", all[i].0, all[i].1)
+        out.push(Tail { key: k, left, right }); whole = whole && ok
+    }
+    (out, whole)
+}
+/// Works out the spectra of every desk.
+priv fn Room.blended(mut r: Room) needs { std.tasks.Tasks } {
+    let todo: Vec<u64> = [i for i in 0..r.desks.len()]
+    let blends = std.tasks.par_map_dynamic(todo.view_of(), 1, |i| r.blend(r.desks[i]))
+    for i in 0..blends.len() {
+        r.desks[i].bends = blends[i].0.clone(); r.desks[i].mirrors = blends[i].1.clone(); r.desks[i].blocks = blends[i].2
+    }
+}
+
+/// The answers of a plain box, which take less time to work out than to look up.
+priv fn Room.boxed(mut r: Room) needs { std.tasks.Tasks } {
+    let .Some(plain) = r.building.plain else { return }
+    let chairs = r.sitting()
+    let claps = std.tasks.par_map_dynamic(chairs.view_of(), 1, |c| plain.clap(c, r.tail, r.part, seed_of(c.near())))
+    for i in 0..chairs.len() {
+        r.answers.push(Answer { key: chairs[i].key(), left: claps[i].0.clone(), right: claps[i].1.clone(), low_left: [], low_right: [] })
+    }
+}
+
+/// Works out one desk without the store and without the waves, for a quick look.
+pub fn Room.at_once(mut r: Room, desk: u64) {
+    let (one, two) = (r.desks[desk].one.clone(), r.desks[desk].two.clone())
+    let both: Vec<Chair> = if one.key() == two.key() { [one] } else { [one, two] }
+    for c in both {
+        if r.building.plain is .Some(plain) {
+            let (a, b) = plain.clap(c, r.tail, r.part, seed_of(c.near()))
+            r.answers.push(Answer { key: c.key(), left: a, right: b, low_left: [], low_right: [] }); continue
+        }
+        let ((a, b), (x, y)) = (r.early(c.source(), seed_of(c.near()), false), r.late(c.source(), seed_of(c.near()), false))
+        r.answers.push(Answer { key: c.key(), left: a, right: b, low_left: [], low_right: [] })
+        r.tails.push(Tail { key: tail_chair(r.building, c).key(), left: x, right: y })
+    }
+    let (bends, mirrors, blocks) = r.blend(r.desks[desk])
+    r.desks[desk].bends = bends; r.desks[desk].mirrors = mirrors; r.desks[desk].blocks = blocks
+}
+/// What one clap from a chair of a desk becomes at the microphones, left and right, without the instrument's own box.
+pub fn Room.heard(r: Room, c: Chair, desk: u64) -> (Vec<f32>, Vec<f32>) {
+    let (left, right) = r.whole(c)
+    r.close(c.source(), r.desks[desk], mut left, mut right)
+    (left, right)
+}
+
+/// Everything the microphones make of one chair, as the left and the right channel would hear a single clap from it.
+priv fn Room.whole(r: Room, c: Chair) -> (Vec<f32>, Vec<f32>) {
+    let (left, right): (Vec<f32>, Vec<f32>) = (Vec.filled(r.frames(), 0.0), Vec.filled(r.frames(), 0.0))
+    let key = c.key()
+    let first = furthest(straight(c.source(), r.building.microphones)) / r.tracer.speed
+    for a in r.answers {
+        if a.key != key { continue }
+        for i in 0..std.num.min(a.left.len(), left.len()) { left[i] += a.left[i]; right[i] += a.right[i] }
+        if a.low_left.len() > 0 { below(tailed(a.low_left, first, r.tail), mut left); below(tailed(a.low_right, first, r.tail), mut right) }
+    }
+    let shared = tail_chair(r.building, c).key()
+    for t in r.tails {
+        if t.key == shared {
+            for i in 0..std.num.min(left.len(), t.left.len()) { left[i] += t.left[i] * r.tail; right[i] += t.right[i] * r.tail }
+        }
+    }
+    (left, right)
+}
+
+/// Adds the microphone near a desk: it hears the player and the floor, and is delayed so that the tree is always first.
+pub fn Room.close(r: Room, s: Source, d: Desk, mut left: Vec<f32>, mut right: Vec<f32>) {
+    if d.close <= -90.0 || r.part == .Reflections || r.part == .Tail { return }
+    let x = d.from.x
+    let share = std.num.clamp(0.5 - x * 0.09, 0.1, 0.9)
+    let middle = Place { x: 0.5 * (d.one.at.x + d.two.at.x), y: 0.5 * (d.one.at.y + d.two.at.y), z: d.one.at.z }
+    let g = 0.35 * gain_of(d.close)
+    let m = Microphone {
+        name: "close", kind: .Cardioid, at: d.from, aim: middle.minus(d.from).unit(), left: g * share, right: g * (1.0 - share)
+    }
+    let into = Sketch.new(4096)
+    // the time the tree is behind, and a little more
+    let hold = std.num.max(std.f32.sqrt(middle.x * middle.x + middle.y * middle.y + 4.0) - 1.6, 0.0) / r.tracer.speed * RATE + 300.0
+    r.tracer.early(s, [m], if r.part == .Direct { .Direct } else { .All }, 1, hold, false, mut into)
+    let (a, b) = into.sound()
+    if d.presence != 0.0 { bell(mut a, 5000.0, d.presence); bell(mut b, 5000.0, d.presence) }
+    let n = a.len()
+    for i in 0..std.num.min(n, left.len()) {
+        let ease_ = std.num.min((n - i).to_f32() / 400.0, 1.0); left[i] += a[i] * ease_; right[i] += b[i] * ease_
+    }
+}
+
+/// The spectra two chairs need together.
+priv fn Room.blend(r: Room, d: Desk) -> (Vec<f32>, Vec<f32>, u64) {
+    let sides: Vec<(Vec<f32>, Vec<f32>)> = []
+    for side in 0..2u64 {
+        let (left, right) = if side == 0 { r.whole(d.one) } else { r.whole(d.two) }
+        r.close(if side == 0 { d.one.source() } else { d.two.source() }, d, mut left, mut right)
+        sides.push(folded(r.voice(d, side), left, right))
+    }
+    spectra_of(sides)
+}
+/// What stands between a push of one player of a desk and the air.
+pub fn Room.voice(r: Room, d: Desk, side: u64) -> Vec<f32> {
+    if d.own.len() == 2 { return d.own[side].clone() }
+    let voice = voice_of(r.building, if side == 0 { d.one.clone() } else { d.two.clone() }, side)
+    for (f, g) in d.bells { bell(mut voice, f, g) }
+    voice
+}
+/// Two pairs of long sounds, one for each player of a desk, as the spectra `plays` works with, block after block.
+priv fn spectra_of(sides: Vec<(Vec<f32>, Vec<f32>)>) -> (Vec<f32>, Vec<f32>, u64) {
+    let n = std.num.max(sides[0].0.len(), sides[1].0.len())
+    let blocks = (n + BLOCK - 1) / BLOCK
+    let size = 2 * BLOCK
+    let plan = Spectrum.new(size)
+    let (bends, mirrors): (Vec<f32>, Vec<f32>) = (Vec.filled(blocks * size * 2, 0.0), Vec.filled(blocks * size * 2, 0.0))
+    let (re, im): (Vec<f32>, Vec<f32>) = (Vec.filled(size, 0.0), Vec.filled(size, 0.0))
+    for b in 0..blocks { for twin in 0..2u64 {
+        // two real sounds go in as one complex one; this and its mirror image take them apart again and send each its own way
+        let sign: f32 = if twin == 0 { 1.0 } else { -1.0 }
+        for i in 0..size { re[i] = 0.0; im[i] = 0.0 }
+        for i in 0..BLOCK {
+            let at = b * BLOCK + i
+            if at < sides[0].0.len() { re[i] += 0.5 * sides[0].0[at]; im[i] += 0.5 * sides[0].1[at] }
+            if at < sides[1].0.len() { re[i] += 0.5 * sign * sides[1].1[at]; im[i] -= 0.5 * sign * sides[1].0[at] }
+        }
+        plan.forward(mut re, mut im)
+        let base = b * size * 2
+        for i in 0..size {
+            if twin == 0 { bends[base + i] = re[i]; bends[base + size + i] = im[i] }
+            else { mirrors[base + i] = re[i]; mirrors[base + size + i] = im[i] }
+        }
+    } }
+    (bends, mirrors, blocks)
+}
+
+/// One short sound through a pair of long ones.
+priv fn folded(voice: Vec<f32>, left: Vec<f32>, right: Vec<f32>) -> (Vec<f32>, Vec<f32>) {
+    let whole = voice.len() + left.len()
+    let n: u64 = 16
+    while n < whole { n *= 2 }
+    let plan = Spectrum.new(n)
+    let (hr, hi): (Vec<f32>, Vec<f32>) = (Vec.filled(n, 0.0), Vec.filled(n, 0.0))
+    let (vr, vi): (Vec<f32>, Vec<f32>) = (Vec.filled(n, 0.0), Vec.filled(n, 0.0))
+    for i in 0..left.len() { hr[i] = left[i]; hi[i] = right[i] }
+    for i in 0..voice.len() { vr[i] = voice[i] }
+    plan.forward(mut hr, mut hi); plan.forward(mut vr, mut vi)
+    let (sr, si): (Vec<f32>, Vec<f32>) = (Vec.filled(n, 0.0), Vec.filled(n, 0.0))
+    blend(hr, hi, vr, vi, 0, n, mut sr, mut si)
+    plan.inverse(mut sr, mut si)
+    sr.truncate(whole); si.truncate(whole)
+    (sr, si)
+}
+
+/// The last few blocks somebody played, as spectra: as they are, mirrored, and whether there was anything in them.
+priv struct Recent { size: u64, re: Vec<f32>, im: Vec<f32>, back_re: Vec<f32>, back_im: Vec<f32>, sounding: Vec<bool> }
+/// Puts one more block in a slot.
+priv fn Recent.hears(mut q: Recent, plan: Spectrum, slot: u64, re: Vec<f32>, im: Vec<f32>) {
+    let (a, b): (Vec<f32>, Vec<f32>) = (Vec.filled(q.size, 0.0), Vec.filled(q.size, 0.0))
+    let (x, y) = (re.clone(), im.clone())
+    plan.forward(mut x, mut y)
+    mirrored(x, y, mut a, mut b)
+    let at = slot * q.size
+    for i in 0..q.size { q.re[at + i] = x[i]; q.im[at + i] = y[i]; q.back_re[at + i] = a[i]; q.back_im[at + i] = b[i] }
+}
+
+/// Lets a desk play what is in `row`, one chair on each of its two sides, and gives back what the microphones hear.
+pub fn Room.plays(r: Room, row: Row, desk: u64, gain: f32) -> Row {
+    let d = r.desks[desk]
+    let size = 2 * BLOCK
+    let plan = Spectrum.new(size)
+    let (n, all) = (row.a.len(), d.blocks * size)
+    let whole = n + d.blocks * BLOCK
+    let out = Row { a: Vec.filled(whole, 0.0), b: Vec.filled(whole, 0.0) }
+    let q = Recent {
+        size, re: Vec.filled(all, 0.0), im: Vec.filled(all, 0.0), back_re: Vec.filled(all, 0.0), back_im: Vec.filled(all, 0.0)
+        sounding: Vec.filled(d.blocks, false)
+    }
+    let (re, im): (Vec<f32>, Vec<f32>) = (Vec.filled(size, 0.0), Vec.filled(size, 0.0))
+    let turn: u64 = 0
+    while turn * BLOCK < whole {
+        let (slot, from, any) = (turn % d.blocks, turn * BLOCK, false)
+        // the block before and this one
+        for i in 0..size {
+            let at = from + i
+            if at < BLOCK || at - BLOCK >= n { re[i] = 0.0; im[i] = 0.0; continue }
+            re[i] = row.a[at - BLOCK]; im[i] = row.b[at - BLOCK]
+            if re[i] != 0.0 || im[i] != 0.0 { any = true }
+        }
+        q.sounding[slot] = any
+        if any { q.hears(plan, slot, re, im) }
+        turn += 1
+        if !d.answers(q, turn - 1, mut re, mut im) { continue }
+        plan.inverse(mut re, mut im)
+        for i in 0..std.num.min(BLOCK, whole - from) { out.a[from + i] = re[BLOCK + i] * gain; out.b[from + i] = im[BLOCK + i] * gain }
+    }
+    out
+}
+/// The spectrum of what the microphones hear during one block, from everything played lately. False when that is nothing.
+priv fn Desk.answers(d: Desk, q: Recent, turn: u64, mut re: Vec<f32>, mut im: Vec<f32>) -> bool {
+    let n = q.size
+    for i in 0..n { re[i] = 0.0; im[i] = 0.0 }
+    let heard = false
+    for b in 0..std.num.min(d.blocks, turn + 1) {
+        let s = (turn - b) % d.blocks
+        if !q.sounding[s] { continue }
+        heard = true
+        let (x, h) = (s * n, b * n * 2)
+        blend(q.re[x..x + n], q.im[x..x + n], d.bends[h..h + n], d.bends[h + n..h + 2 * n], 0, n, mut re, mut im)
+        blend(q.back_re[x..x + n], q.back_im[x..x + n], d.mirrors[h..h + n], d.mirrors[h + n..h + 2 * n], 0, n, mut re, mut im)
+    }
+    heard
+}
+
+/// Every way with up to `most` mirrors from a source to a place, the shortest first, that comes less than `late` seconds after the
+/// straight one.
+pub fn Room.ways(r: Room, s: Source, to: Place, most: u64, late: f32) -> Vec<Path> {
+    let all = r.tracer.paths(s, [to], most, late * r.tracer.speed + s.at.minus(to).length())
+    let out = all[0].clone()
+    out.sort_by(
+        |a, b| if a.metres < b.metres { std.Ordering.Less } else if a.metres > b.metres { std.Ordering.Greater } else { std.Ordering.Equal }
+    )
+    out
+}
+/// The ways from a source to each of many places with at most one mirror in between.
+pub fn Room.arrivals(r: Room, s: Source, to: Vec<Place>) -> Vec<Vec<Path>> { r.tracer.paths(s, to, 1, 40.0) }

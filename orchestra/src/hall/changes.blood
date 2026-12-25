@@ -1,0 +1,311 @@
+/// The `hall` line: which place, and a few plain changes to it.
+///
+///     hall HALL                                 one of the halls, by name
+///     hall ROOM ring 1.3 audience half          the same words do for every hall, in any order
+///     hall my.hall seat 2                       a building from a file of your own, see `building.blood`
+///
+/// Each change is made to the building, not to the sound: a bigger room, harder walls, empty chairs. So one of them can move more than its
+/// own number. A bigger hall also rings longer, unless `ring` says how long.
+namespace orchestra
+
+/// What can follow the name, what to write after it, and what it does.
+pub const CHANGES: [(str, str, str); 9] = [
+    ("size", "0.6 to 1.6", "every wall of the house so many times as far away; the stage keeps its depth")
+    ("ring", "SECONDS", "how long a chord hangs in the air in the middle octaves, by harder or softer walls")
+    ("warmth", "0.8 to 1.5", "how much longer the bass rings than the middle")
+    ("audience", "full, half or empty", "who sits in the chairs; empty ones ring longer")
+    ("distance", "near, usual, far or METRES", "the main microphones so much further from the players")
+    ("seat", "NUMBER", "hear it from a seat in the audience with two ears, for headphones")
+    ("hear", "all, direct, reflections or tail", "only one part of the sound, to study it")
+    ("temperature", "-10 to 45", "of the air, in Celsius")
+    ("humidity", "5 to 100", "of the air, in percent; dry air takes the top out of the tail")
+]
+/// What people and their chairs are made of: harder walls do not change them.
+priv const PEOPLE: [str; 5] = ["audience", "seats", "half", "players", "open"]
+/// How much harder or softer than they are walls can be made before they stop being walls.
+priv const HARDEST: f32 = 0.25
+priv const SOFTEST: f32 = 6.0
+
+/// The lowest and the highest number each of them takes.
+priv fn span_of(what: str) -> (f32, f32) {
+    match what {
+        "size" => (0.6, 1.6)
+        "ring" => (0.2, 12.0)
+        "warmth" => (0.8, 1.5)
+        "distance" => (-2.0, 12.0)
+        "temperature" => (-10.0, 45.0)
+        _ => (5.0, 100.0)
+    }
+}
+
+/// What a `hall` line asks for after the name. 0 and an empty word are for what it does not say.
+priv struct Wish {
+    first: str, size: f32, ring: f32, warmth: f32, away: f32, audience: str, seat: u32, part: Listen, warm: f32, damp: f32,
+    /// The words it had, each with its value.
+    seen: Vec<(str, str)>, wrong: Vec<str>
+}
+/// Reads everything after the name.
+fn Building.wishes(b: Building, w: Vec<str>) -> Wish {
+    let out = Wish {
+        first: w.get_cloned(0) ?? "", size: 1.0, ring: 0.0, warmth: 0.0, away: 0.0, audience: "", seat: 0, part: .All, warm: b.warm,
+        damp: b.damp, seen: [], wrong: []
+    }
+    let i: u64 = 1
+    while i < w.len() {
+        let (what, value) = (w[i].clone(), w.get_cloned(i + 1) ?? "")
+        i += 2
+        let how = for (k, h, _) in CHANGES { if k == what { break h.clone() } } else { "" }
+        if how == "" {
+            let words_ = std.text.join([k.0.clone() for k in CHANGES], ", ")
+            out.wrong.push("hall: \"$what\" is not something to change; choose $words_"); break
+        }
+        if (for x in out.seen { if x.0 == what { break true } } else { false }) { out.wrong.push("hall: $what is there twice"); continue }
+        if !out.takes(what, value, b.numbers) { out.wrong.push("hall: $what $value: write $what $how") }
+        out.seen.push((what, value))
+    }
+    if out.seat > 0 && out.away != 0.0 { out.wrong.push("hall: seat already says where you listen; leave distance out") }
+    out
+}
+/// Takes one word and its value. False when it cannot be read; what can be read but not done is said in `wrong`.
+priv fn Wish.takes(mut w: Wish, what: str, value: str, seats: Vec<u32>) -> bool {
+    if what == "audience" { w.audience = value.clone(); return value == "full" || value == "half" || value == "empty" }
+    if what == "hear" { let .Some(x) = Listen.read(value) else { return false }; w.part = x; return true }
+    if what == "distance" && (value == "near" || value == "usual" || value == "far") {
+        w.away = if value == "near" { -1.2 } else if value == "far" { 3.0 } else { 0.0 }
+        return true
+    }
+    let .Some(x) = number_of(value) else { return false }
+    if what == "seat" {
+        for k in seats { if k.to_f32() == x { w.seat = k } }
+        if w.seat == 0 {
+            let there = if seats.len() == 0 { "it has none" } else { "there are ${std.text.join(["$k" for k in seats], ", ")}" }
+            w.wrong.push("hall: there is no seat $value in ${w.first}; $there")
+        }
+        return true
+    }
+    let (low, high) = span_of(what)
+    if x < low || x > high { w.wrong.push("hall: $what $value is not possible; it goes from ${tenth(low)} to ${tenth(high)}"); return true }
+    match what {
+        "size" => { w.size = x }
+        "ring" => { w.ring = x }
+        "warmth" => { w.warmth = x }
+        "distance" => { w.away = x }
+        "temperature" => { w.warm = x }
+        _ => { w.damp = x }
+    }
+    true
+}
+
+/// Opens the place a `hall` line asks for. The second value is what is wrong with it; with anything there, do not play.
+pub fn find_place(line: str) -> (Room, Vec<str>) needs { std.sys.Fs } {
+    let w = words(line)
+    let (b, wrong) = find_building(if w.len() == 0 { "" } else { w[0] })
+    if wrong.len() > 0 { return (Room.open(b), wrong) }
+    let wish = b.wishes(w)
+    b.warm = wish.warm; b.damp = wish.damp
+    if wish.wrong.len() > 0 { return (Room.open(b), wish.wrong.clone()) }
+    let (made, bad) = if b.plain is .Some(box) { box.granted(b.name, wish) } else { b.granted(wish) }
+    if wish.seat > 0 { for k in 0..made.numbers.len() { if made.numbers[k] == wish.seat { made.microphones = listener(made.seats[k]) } } }
+    let long = made.endless(w[0])
+    if long != "" { bad.push(long) }
+    let r = Room.open(made)
+    r.part = wish.part
+    (r, bad)
+}
+/// What is wrong with a place that rings too long to be played; nothing if it does not.
+pub fn Building.endless(b: Building, name: str) -> str {
+    let long = b.dies_in()
+    if long <= LONGEST { return "" }
+    "hall: $name would take ${tenth(long)} s to fall silent, and ${tenth(LONGEST)} is the longest that can be played; make its walls softer"
+}
+/// A plain box with its size and its ring changed.
+priv fn Box.granted(plain: Box, name: str, w: Wish) -> (Building, Vec<str>) {
+    let (box, wrong): (Box, Vec<str>) = (plain, [])
+    for (x, _) in w.seen {
+        if x != "size" && x != "ring" && x != "hear" {
+            wrong.push("hall: ${w.first} is a plain box, with nothing in it to change for $x; it knows size, ring and hear")
+        }
+    }
+    if w.size != 1.0 || w.ring > 0.0 {
+        let k = if w.ring > 0.0 { w.ring * 2.0 / (box.long[2] + box.long[3]) } else { w.size }
+        box.wide *= w.size; box.high *= w.size; box.deep = 14.0 + (box.deep - 14.0) * w.size
+        for o in 0..7u64 { box.long[o] *= k }
+    }
+    (box.building(name), wrong)
+}
+/// A building with everything done to it, in an order that lets `ring` have the last word.
+fn Building.granted(plain: Building, w: Wish) -> (Building, Vec<str>) {
+    let (b, wrong): (Building, Vec<str>) = (plain.clone(), [])
+    if w.audience != "" && w.audience != "full" && !b.fill(w.audience) {
+        wrong.push("hall: ${w.first} has no audience to send home; add a line like audience stalls -8 8 -30 -3 -1 0")
+    }
+    if w.size != 1.0 { b.grow(w.size) }
+    if w.ring > 0.0 || w.warmth > 0.0 {
+        if b.tune(w.ring, w.warmth) is .Some(why) { wrong.push("hall: ${w.first} cannot do that: $why") }
+    }
+    if w.away != 0.0 {
+        for m in mut b.microphones {
+            // it keeps looking at the same spot among the players, five metres in; one that stands there already turns no further
+            let before = std.num.max(5.0 - m.at.y, 1.0)
+            let turn = before / std.num.max(5.0 - m.at.y + w.away, 1.0)
+            m.at = Place { x: m.at.x, y: m.at.y - w.away, z: m.at.z + 0.15 * w.away }
+            m.aim = Place { x: m.aim.x * turn, y: m.aim.y, z: m.aim.z * turn }.unit()
+        }
+    }
+    // the store keeps every changed hall apart from the one it came from
+    let made: Vec<str> = ["$k $v" for (k, v) in w.seen if k != "seat" && k != "hear" && k != "distance"]
+    if made.len() > 0 { b.page = "${b.page}\n# ${std.text.join(made, " ")}\n" }
+    if wrong.len() == 0 { let was = b.wrong.len(); b.misplaced(); for k in was..b.wrong.len() { wrong.push("hall: ${b.wrong[k]}") } }
+    (b, wrong)
+}
+
+/// A hall by its name or a building by its file. When there is none the building is empty and the list says what there is.
+pub fn find_building(name: str) -> (Building, Vec<str>) needs { std.sys.Fs } {
+    for (n, box) in BOXES { if n == name { return (box.building(name), []) } }
+    let page = hall_page(name) ?? (std.sys.Fs.read_text(name) catch {
+        std.sys.IoError { .. } => {
+            return (Building.read(""), ["there is no hall called $name and no building file of that name; the halls are ${hall_names()}"])
+        }
+        std.Malformed { .. } => { return (Building.read(""), ["$name is not plain text, so it is no building file"]) }
+    })
+    let b = Building.read(page)
+    if b.name == "" { b.name = "Building" }
+    let wrong: Vec<str> = ["$name, $w" for w in b.wrong]
+    (b, wrong)
+}
+/// Every hall that has a name.
+pub fn hall_names() -> str {
+    "${std.text.join([h.clone() for h in HALLS], ", ")}, and the plain boxes ${std.text.join([b.0.clone() for b in BOXES], ", ")}"
+}
+
+/// Sends half of the audience home, or all of it. False if there was none.
+priv fn Building.fill(mut b: Building, how: str) -> bool {
+    let (full, empty) = (b.made_of("audience"), b.made_of("seats"))
+    let some = empty.clone()
+    if how == "half" {
+        some.name = "half"
+        for o in 0..8u64 {
+            some.absorb[o] = 0.5 * (full.absorb[o] + empty.absorb[o]); some.scatter[o] = 0.5 * (full.scatter[o] + empty.scatter[o])
+        }
+    }
+    let found = false
+    for s in mut b.surfaces { if s.material == "audience" { found = true; s.paint(some) } }
+    found
+}
+/// A material by its name.
+priv fn Building.made_of(b: Building, name: str) -> Material {
+    let out = b.materials[0].clone()
+    for m in b.materials { if m.name == name { out = m.clone() } }
+    out
+}
+
+/// Moves every wall of the house away from the players, or towards them. Nothing changes on the stage: the walls beside it move, the
+/// one behind it stays, and what is lower than a head keeps its height.
+priv fn Building.grow(mut b: Building, size: f32) {
+    b.shell = Solid { low: moved(b.shell.low, size), high: moved(b.shell.high, size) }
+    for s in mut b.solids { s = Solid { low: moved(s.low, size), high: moved(s.high, size) } }
+    for s in mut b.surfaces {
+        let (corner, along, up) = (
+            moved(s.corner, size), moved(s.corner.plus(s.along.times(s.wide)), size), moved(s.corner.plus(s.up.times(s.high)), size)
+        )
+        s.corner = corner
+        s.along = along.minus(corner).unit(); s.wide = along.minus(corner).length()
+        s.up = up.minus(corner).unit(); s.high = up.minus(corner).length()
+        // a sloping piece slopes otherwise once its height has grown and the stage under it has not
+        s.normal = s.along.cross(s.up).unit()
+    }
+    for p in mut b.seats { p = moved(p, size) }
+}
+priv fn moved(p: Place, size: f32) -> Place {
+    Place {
+        x: p.x * size, y: if p.y < -1.8 { -1.8 + (p.y + 1.8) * size } else { p.y },
+        z: if p.z > 1.0 { 1.0 + (p.z - 1.0) * size } else { p.z }
+    }
+}
+
+/// Makes the walls harder or softer until the middle octaves ring for `ring` seconds and the bass `warmth` times as long. 0 leaves the
+/// middle as it is, and keeps the bass as warm as it was, as nearly as walls can. Gives back why it cannot be done.
+priv fn Building.tune(mut b: Building, ring: f32, warmth: f32) -> Option<str> {
+    let trips = b.trips()
+    let (all, soft): ([f32; 8], [f32; 8]) = ([1.0; 8], [1.0; 8])
+    if ring > 0.0 {
+        let (least, most) = (trips.middle(b, SOFTEST), trips.middle(b, HARDEST))
+        if ring < least || ring > most {
+            let range = "from ${tenth(least + 0.05)} to ${tenth(most - 0.05)} s, not ${tenth(ring)}"
+            return .Some("between its softest and its hardest walls it rings $range; `audience empty` or another `size` moves that")
+        }
+        let k = crossing(|k| trips.middle(b, k) - ring)
+        for o in 0..8u64 { all[o] = k; soft[o] = k }
+    }
+    {
+        let now = trips.bass(b, 1.0) / trips.middle(b, 1.0)
+        let want = (if warmth > 0.0 { warmth } else { now }) * trips.middle(b, all[2])
+        let (least, most) = (trips.bass(b, SOFTEST), trips.bass(b, HARDEST))
+        if warmth == 0.0 { want = std.num.clamp(want, least, most) }
+        if want < least || want > most {
+            let (from, to) = (fixed_to(least / want * warmth, 2), fixed_to(most / want * warmth, 2))
+            return .Some("its bass can ring from $from to $to times as long as its middle, not ${fixed_to(warmth, 2)}")
+        }
+        let k = crossing(|k| trips.bass(b, k) - want)
+        soft[0] = k; soft[1] = k
+    }
+    for s in mut b.surfaces { if !lasting(s) { for o in 0..8u64 { s.absorb[o] = eased(s.absorb[o], soft[o]) } } }
+    .None
+}
+/// Whether a surface is people, chairs or open air, and stays as it is.
+priv fn lasting(s: Surface) -> bool { for p in PEOPLE { if s.material == p { return true } }; false }
+/// The same wall touched `k` times instead of once.
+priv fn eased(absorb: f32, k: f32) -> f32 { 1.0 - std.f32.exp(k * std.f32.ln(std.num.max(1.0 - absorb, 0.000001))) }
+/// Where a falling line crosses nothing, between the hardest and the softest walls.
+priv fn crossing(over: f32 -> f32) -> f32 {
+    let (low, high) = (HARDEST, SOFTEST)
+    for _ in 0..18 { let k = std.f32.sqrt(low * high); if over(k) > 0.0 { low = k } else { high = k } }
+    std.f32.sqrt(low * high)
+}
+
+/// Where a few hundred rays go in a building: which face each meets and how far that is, whatever the faces are made of.
+pub struct Trips { priv rays: Vec<Vec<(u32, f32)>>, priv speed: f32, priv air: [f32; 8] }
+/// How many rays are enough to know how long a room rings to a few hundredths.
+priv const SCOUTS: u32 = 1500
+/// Sends them out, for eight seconds.
+pub fn Building.trips(b: Building) -> Trips {
+    // the faces stay in the order of the building, so a ray can be asked again when they are painted
+    let t = Trips { rays: [], speed: b.speed(), air: [0.0; 8] }
+    for o in 0..8u64 { t.air[o] = b.air_loss(OCTAVES[o]) * 0.2302585 }
+    let tracer = Tracer.whole(b)
+    let k = Luck { s: 77u32 }
+    let _ = k.next()
+    for i in 0..SCOUTS {
+        let up = 1.0 - (2.0 * i.to_f32() + 1.0) / SCOUTS.to_f32()
+        let (turn, round) = (2.3999632 * i.to_f32(), std.f32.sqrt(1.0 - up * up))
+        t.rays.push(
+            tracer.wander(
+                Place { x: 0.5, y: 4.0, z: 1.8 }, Place { x: round * std.f32.cos(turn), y: round * std.f32.sin(turn), z: up },
+                8.0 * t.speed, mut k
+            )
+        )
+    }
+    t
+}
+/// Seconds one octave needs to fall by sixty decibels when every wall is touched `k` times instead of once.
+pub fn Trips.dies(t: Trips, b: Building, o: u64, k: f32) -> f32 {
+    let keep: Vec<f32> = [std.f32.ln(std.num.max(1.0 - s.absorb[o], 0.000001)) * (if lasting(s) { 1.0 } else { k }) for s in b.surfaces]
+    let left: Vec<f32> = Vec.filled(400, 0.0)
+    for ray in t.rays {
+        let (gone, level, at): (f32, f32, u64) = (0.0, 0.0, 0)
+        for (face, far) in ray {
+            let end = gone + far
+            while at < 400 && at.to_f32() * 0.02 * t.speed < end {
+                left[at] += std.f32.exp(level - t.air[o] * at.to_f32() * 0.02 * t.speed); at += 1
+            }
+            gone = end; level += keep[face.to_u64()]
+            if level < -25.0 { break }
+        }
+    }
+    // everything still to come, as `dying` counts it
+    for i in 1..400u64 { left[399 - i] += left[400 - i] }
+    slope([tens(x / left[0]) for x in left], 0.02, -5.0, -35.0)
+}
+/// The two middle octaves, and the two under them.
+pub fn Trips.middle(t: Trips, b: Building, k: f32) -> f32 { 0.5 * (t.dies(b, 2, k) + t.dies(b, 3, k)) }
+pub fn Trips.bass(t: Trips, b: Building, k: f32) -> f32 { 0.5 * (t.dies(b, 0, k) + t.dies(b, 1, k)) }
