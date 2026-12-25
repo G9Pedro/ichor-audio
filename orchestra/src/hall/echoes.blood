@@ -352,12 +352,16 @@ pub fn early_share(seconds: f32) -> f32 { std.f32.cos(0.5 * PI * std.num.clamp((
 /// The share of the tail already there. The two squares add up to one.
 pub fn late_share(seconds: f32) -> f32 { std.f32.sin(0.5 * PI * std.num.clamp((seconds - FADE_FROM) / (FADE_TO - FADE_FROM), 0.0, 1.0)) }
 
+/// How far each microphone is from a source, straight through the air.
+pub fn straight(source: Source, microphones: Vec<Microphone>) -> Vec<f32> { [m.at.minus(source.at).length() for m in microphones] }
+pub fn furthest(metres: Vec<f32>) -> f32 { let most: f32 = 0.0; for m in metres { most = std.num.max(most, m) }; most }
+
 /// Puts the exact paths into a sketch. `hold` keeps arrivals from starting before a moment, for a close microphone.
 pub fn Tracer.early(
     t: Tracer, source: Source, microphones: Vec<Microphone>, listen: Listen, most: u64, hold: f32, fades: bool, mut into: Sketch
 ) {
-    let first = microphones[0].at.minus(source.at).length()
-    let reach = std.num.min(into.frames.to_f32() / RATE * t.speed, if fades { FADE_TO * t.speed + first } else { 1000.0 })
+    let first = straight(source, microphones)
+    let reach = std.num.min(into.frames.to_f32() / RATE * t.speed, if fades { FADE_TO * t.speed + furthest(first) } else { 1000.0 })
     let all = t.paths(source, [m.at for m in microphones], most, reach)
     for i in 0..microphones.len() {
         let m = microphones[i]
@@ -365,19 +369,19 @@ pub fn Tracer.early(
             if listen == .Direct && p.walls.len() > 0 || listen == .Reflections && p.walls.len() == 0 { continue }
             let cosine = p.from.dot(m.aim)
             let (gains, hears) = (p.gains, m.hears(cosine))
-            let share = if fades { early_share((p.metres - first) / t.speed) } else { 1.0 }
+            let share = if fades { early_share((p.metres - first[i]) / t.speed) } else { 1.0 }
             for o in 0..8u64 { gains[o] *= hears[o] * share }
             into.line((p.metres + m.lag(cosine)) / t.speed * RATE + LEAD + hold, gains, m.left, m.right)
         }
     }
 }
 
-/// What every ray of a shower needs to know: the microphones, whether it is the tail, how far the straight sound goes and how far a ray
-/// is followed, what the air leaves after every quarter of a metre, and how each microphone hears from thirty-three angles.
-priv struct Shower { microphones: Vec<Microphone>, late: bool, first: f32, end: f32, air: Vec<[f32; 8]>, hears: Vec<[f32; 8]> }
+/// What every ray of a shower needs to know: the microphones, whether it is the tail, how far the straight sound goes to each and
+/// how far a ray is followed, what the air leaves after every quarter of a metre, and how each microphone hears from thirty-three angles.
+priv struct Shower { microphones: Vec<Microphone>, late: bool, first: Vec<f32>, end: f32, air: Vec<[f32; 8]>, hears: Vec<[f32; 8]> }
 priv fn Tracer.shower(t: Tracer, source: Source, microphones: Vec<Microphone>, late: bool, frames: u64) -> Shower {
-    let first = microphones[0].at.minus(source.at).length()
-    let end = std.num.min(frames.to_f32() / RATE * t.speed, if late { 100000.0 } else { FADE_TO * t.speed + first })
+    let first = straight(source, microphones)
+    let end = std.num.min(frames.to_f32() / RATE * t.speed, if late { 100000.0 } else { FADE_TO * t.speed + furthest(first) })
     let air: Vec<[f32; 8]> = []
     for i in 0..(end * 4.0).to_u64() + 80 {
         let a: [f32; 8] = [0.0; 8]
@@ -446,7 +450,7 @@ priv fn Tracer.passes_on(t: Tracer, w: Shower, h: Hit, mut k: Luck, mut into: Sk
             clear = hit == std.u64.MAX; sign = 0.0
         }
         if !clear { continue }
-        let share = if w.late { late_share((whole - w.first) / t.speed) } else { early_share((whole - w.first) / t.speed) }
+        let share = if w.late { late_share((whole - w.first[j]) / t.speed) } else { early_share((whole - w.first[j]) / t.speed) }
         if share <= 0.0 { continue }
         if sign == 0.0 { sign = if k.next() > 0.0 { 1.0 } else { -1.0 } }
         let cosine = 0.0 - back.dot(m.aim)

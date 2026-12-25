@@ -69,9 +69,9 @@ pub fn Chair.near(c: Chair) -> str {
 @overflow(wrap)
 pub fn seed_of(key: str) -> u32 { let h: u32 = 2166136261; for i in 0..key.len() { h = (h ^ key.byte(i).to_u32()) * 16777619 }; h }
 
-/// An empty sketch as long as the early sound of one source.
+/// An empty sketch as long as the early sound of one source, at the microphone furthest from it.
 pub fn Room.sketch(r: Room, s: Source) -> Sketch {
-    Sketch.new(frame((r.building.microphones[0].at.minus(s.at).length() + 1.0) / r.tracer.speed + FADE_TO) + 96)
+    Sketch.new(frame((furthest(straight(s, r.building.microphones)) + 1.0) / r.tracer.speed + FADE_TO) + 96)
 }
 /// Works out the first tenth of a second for one chair, the lowest octave apart.
 pub fn Room.early(r: Room, s: Source, seed: u32, waves: bool) -> (Vec<f32>, Vec<f32>) {

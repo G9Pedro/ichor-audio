@@ -201,6 +201,8 @@ priv fn Building.grow(mut b: Building, size: f32) {
         s.corner = corner
         s.along = along.minus(corner).unit(); s.wide = along.minus(corner).length()
         s.up = up.minus(corner).unit(); s.high = up.minus(corner).length()
+        // a sloping piece slopes otherwise once its height has grown and the stage under it has not
+        s.normal = s.along.cross(s.up).unit()
     }
     for p in mut b.seats { p = moved(p, size) }
 }

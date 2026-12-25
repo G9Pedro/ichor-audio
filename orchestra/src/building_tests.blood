@@ -111,6 +111,17 @@ test "two microphones in one place hear the same echoes" {
     for i in 0..a.len() { sum += a[i] * a[i]; apart += (a[i] - b[i]) * (a[i] - b[i]) }
     assert sum > 0.0 && apart < sum * 0.000001
 }
+test "a microphone far from the others still hears the straight sound" {
+    let r = plain("-90 90 -30 30 -4 14", "open")
+    let one = r.building.microphones[0].clone()
+    let far = Place { x: 70.0, y: 0.0, z: 5.0 }
+    r.building.microphones = [one.clone(), Microphone { name: "far", kind: .Omni, at: far, aim: one.aim, left: 0.0, right: 1.0 }]
+    let (a, b) = r.early(Source.open(Place { x: -5.0, y: 0.0, z: 5.0 }), 1u32, false)
+    let (near, away): (f32, f32) = (0.0, 0.0)
+    for v in octave_of(a, 500.0) { near += v * v }; for v in octave_of(b, 500.0) { away += v * v }
+    // fifteen times as far is 23.5 decibels less; the air takes next to nothing here
+    assert near > 0.0 && std.f32.abs(tens(near / away) - 23.5) < 1.0
+}
 test "the edge of a screen leaves half of the wave" {
     // half the space between the two is closed by a tall wall whose edge just touches the line between them
     let b = Building.read("name Test\nair 20 50\nwalls -40 40 -40 40 0 80 open\npanel screen 15 0 40 30 80 0 open\n")
