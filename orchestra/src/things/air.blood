@@ -16,6 +16,9 @@ pub fn Row.passes(mut t: Row, at: f32, p: Pass, way: f32, loud: f32) {
     let k = luck(at, p.thick * 100.0, 71)
     let pieces: u32 = 9
     let n = frame(p.before + p.after)
+    // it may set off before the music does; then what comes too early is not heard, and it is still nearest on time
+    let lead = at - p.before
+    let start = if lead < 0.0 { 0 - frame(0.0 - lead).to_i64() } else { frame(lead).to_i64() }
     for piece in 0..pieces {
         // no stick is equally thick all along, and its ends go at another speed than its middle
         let along_ = (piece.to_f32() + 0.5) / pieces.to_f32() - 0.5
@@ -46,9 +49,8 @@ pub fn Row.passes(mut t: Row, at: f32, p: Pass, way: f32, loud: f32) {
             let push = s * s * s * (tone.band * 1.8 + second.band * 0.35 * beside + rush.band * 0.16 * std.num.min(s, 1.5)) * std.f32.sqrt(p.long * thick) * 14.0 / far * (0.25 + 0.75 * beside)
             floor_.feed(push)
             let gone = far / 343.0 * RATE
-            let where_ = i.to_f32() + frame(std.num.max(at - p.before, 0.0)).to_f32() + gone
             let place = std.num.clamp(0.5 + 0.5 * way * x / (std.f32.abs(x) + 1.6 * p.near), 0.04, 0.96)
-            t.late(where_, floor_.high * loud, place)
+            t.late(start, i.to_f32() + gone, floor_.high * loud, place)
         }
     }
 }
@@ -56,10 +58,13 @@ pub fn Row.passes(mut t: Row, at: f32, p: Pass, way: f32, loud: f32) {
 priv fn pace(u: f32, p: Pass) -> f32 {
     if u < 0.0 { let x = std.num.clamp(1.0 + u / p.before, 0.0, 1.0); x * x * (3.0 - 2.0 * x) } else { let x = std.num.clamp(1.0 - u / p.after, 0.0, 1.0); std.f32.sqrt(x) * x }
 }
-/// Adds a sample at a moment between two of them.
+/// Adds a sample `after` samples from `start`, at a moment between two of them. Nothing is added before the beginning.
 @inline
-priv fn Row.late(mut t: Row, at: f32, x: f32, side: f32) {
-    let i = at.to_u64()
-    let w = at - i.to_f32()
+fn Row.late(mut t: Row, start: i64, after: f32, x: f32, side: f32) {
+    let whole = after.to_u64()
+    let w = after - whole.to_f32()
+    let place = start + whole.to_i64()
+    if place < 0 { return }
+    let i = place.to_u64()
     t.add(i, x * (1.0 - w), side); t.add(i + 1, x * w, side)
 }

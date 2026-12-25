@@ -66,6 +66,22 @@ pub fn Sound.read(w: Vec<str>) -> (Sound, str) {
     (out, "there is no sound called ${out.what}; there are ${std.text.join([s.0.clone() for s in SOUNDS], ", ")}")
 }
 
+/// The second by which it is over, but for what the hall still says about it.
+pub fn Sound.over(s: Sound) -> f32 {
+    let w = s.words
+    let more: f32 = match s.what {
+        // it still has to be heard from where it went
+        "pass" => w[4] + (w[2] + w[1] * w[4]) / 343.0
+        // the highest pieces fall longest, and hop twice
+        "glass" => 2.2 * std.f32.sqrt(2.0 * w[1] / 9.81) + 1.5
+        "switch" => w[1] + 0.5
+        "creak" => w[0] + 0.6
+        "sing" => 2.5
+        _ => 1.5
+    }
+    s.at + more
+}
+
 /// Makes it, on its own, as it is where it happens.
 pub fn Row.sounds(mut t: Row, s: Sound) {
     let w = s.words

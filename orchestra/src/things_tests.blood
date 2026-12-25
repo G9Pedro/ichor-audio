@@ -59,6 +59,25 @@ test "something thrown past is loudest when it is nearest, and crosses from side
     let back = by_itself("pass 1 0.8 before 0.6 after 0.6 way -1", 2.0)
     assert power(back.b, frame(0.85), n) > power(back.a, frame(0.85), n)
 }
+test "something that passes just after the start is still nearest on time, and one late in a long piece is as clean" {
+    let r = by_itself("pass 0.15 0.8 before 0.6 after 0.4", 1.0)
+    assert strong(r, 0.1, 0.2) > strong(r, 0.0, 0.05) + 3.0 && strong(r, 0.1, 0.2) > strong(r, 0.35, 0.45) + 6.0
+    let (s, _) = Sound.read(["pass", "0.5", "0.8"])
+    let (near, far) = (Row.new(1.0), Row.new(401.0))
+    near.late(24000, 0.25, 1.0, 0.0); far.late(19200000, 0.25, 1.0, 0.0)
+    assert near.a[24000] == 0.75 && far.a[19200000] == 0.75 && far.a[19200001] == 0.25
+    assert s.over() > 0.85
+}
+test "the music goes on until everything that happens in it is over" {
+    for line in ["creak 0 0.8 long 4", "switch 0 0.8 held 3", "glass 0 0.9 high 12", "pass 0.5 0.9 after 2 speed 20", "drum 0 1", "sing 2 1 long 2"] {
+        let page = read_score("length 0.1\nsound $line\n")
+        assert page.wrong.len() == 0
+        let r = by_itself(line, page.length + 3.0)
+        let whole = power(r.a, 0, r.a.len()) + power(r.b, 0, r.b.len())
+        let rest = power(r.a, frame(page.length), r.a.len()) + power(r.b, frame(page.length), r.b.len())
+        assert tens((rest + 0.0000000000000001) / whole) < -40.0
+    }
+}
 test "a drum struck harder is louder and brighter, and has no deep hum under it" {
     let (soft, hard) = (by_itself("drum 0.1 0.3", 1.5), by_itself("drum 0.1 0.95", 1.5))
     assert strong(hard, 0.1, 0.4) > strong(soft, 0.1, 0.4) + 6.0

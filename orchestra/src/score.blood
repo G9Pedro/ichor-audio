@@ -49,7 +49,7 @@ pub fn read_score(text: str) -> Score {
         if spot > -90.0 { s.parts[i].spot = spot }
     } }
     for p in s.parts { for n in p.notes { s.length = std.num.max(s.length, n.at + n.long) } }
-    for x in s.sounds { s.length = std.num.max(s.length, x.at + 0.5) }
+    for x in s.sounds { s.length = std.num.max(s.length, x.over()) }
     s
 }
 
