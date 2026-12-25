@@ -183,8 +183,8 @@ pub fn Score.play(s: Score) -> Hall needs { std.sys.Fs, std.sys.Env, std.sys.Std
         let n = h.out.a.len()
         for i in 0..std.num.min(n, 38400) { let g = ease(i.to_f32() / 38400.0); h.out.a[n - 1 - i] *= g; h.out.b[n - 1 - i] *= g }
     }
-    let (band, channels) = s.session(h.out.a.len().to_f32() / RATE)
-    if channels.len() > 0 { h.add(band, 0) }
+    let (band, channels) = s.session(h.out.a.len().to_f32() / RATE, stems.len() > 0)
+    if band.a.len() > 0 { h.add(band, 0) }
     if stems.len() > 0 { for (i, t) in channels { solo[i] = t.clone() } }
     let happened = place.happen(s.sounds, s.mix, h.out.a.len().to_f32() / RATE)
     if stems.len() > 0 { for x in happened { solo.push(x.heard.clone()); names.push("sound.${x.what}") } }
@@ -200,7 +200,7 @@ pub fn Score.play(s: Score) -> Hall needs { std.sys.Fs, std.sys.Env, std.sys.Std
         h.seat(r, "hands", 1.0, (-0.8, 2.0), (0.8, 2.0), -7.0)
     }
     for x in happened { h.add(x.heard, 0) }
-    if channels.len() > 0 { h.out.caught(s.loud) }
+    if band.a.len() > 0 { h.out.caught(s.loud) }
     h
 }
 

@@ -103,7 +103,8 @@ priv fn moment(s: Song, line: Vec<Ev>, i: u64, stage: Stage) -> Moment {
 /// When a moment of the score comes, in seconds. The second of two sixteenths may come late.
 priv fn Song.swung(s: Song, tick: i64, stage: Stage) -> f64 {
     let (half, inside) = (QUARTER / 2, wrap(tick, QUARTER / 2))
-    if s.swing <= 50.0 || inside == 0 { return stage.clock.time(tick) }
+    // a note that was asked for on an exact second is there already
+    if s.swing <= 50.0 || inside == 0 || stage.pins.any({ q => q.tick == tick }) { return stage.clock.time(tick) }
     // everything between the two eighths is stretched along with it, so a run of quick notes stays a run
     let middle = QUARTER / 4
     let place = if inside <= middle {

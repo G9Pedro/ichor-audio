@@ -11,7 +11,7 @@ fn dry_(page: str, seconds: f32) -> Row needs { std.tasks.Tasks } {
 fn mixed_(page: str, seconds: f32) -> Row needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
     let s = read_score(page)
     assert s.wrong.len() == 0
-    let (out, _) = s.session(seconds)
+    let (out, _) = s.session(seconds, false)
     out
 }
 /// How much louder the left side is than the right, in decibels.
@@ -62,7 +62,7 @@ test "a channel goes where the desk puts it, and as loud" {
 test "a bed steps back when the kick lands, and an echo comes back when it was asked to" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let s = read_score("part bed synthpad hit 1\nn 0 60 3 0.6 0.6 0 0\npart foot kick hit 1\nn 1.5 36 0.1 1 1 0 0\nduck bed 9\n")
-        let (_, tracks) = s.session(3.0)
+        let (_, tracks) = s.session(3.0, true)
         let bed = tracks[0].1.clone()
         assert strong(bed, 1.51, 1.55) < strong(bed, 1.40, 1.49) - 5.0
         assert strong(bed, 1.95, 2.1) > strong(bed, 1.51, 1.55) + 4.0

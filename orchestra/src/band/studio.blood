@@ -296,8 +296,8 @@ priv fn Row.steps_back(mut t: Row, kicks: Vec<(f32, f32)>, deep: f32) {
 
 /// Whether a part belongs to the band and has something to play in this take.
 priv fn Part.on_stage(p: Part, only: str, but: str) -> bool { is_band(p.who) && p.notes.len() > 0 && (only.len() == 0 || p.id.starts_with(only) || p.who == only) && (but.len() == 0 || !p.id.starts_with(but)) }
-/// Everybody in the band, mixed. Gives back the mix and, for stems, every channel.
-pub fn Score.session(s: Score, long: f32) -> (Row, Vec<(u64, Row)>) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
+/// Everybody in the band, mixed. Gives back the mix and, when they are wanted `apart`, every channel. With nobody there the mix is empty.
+pub fn Score.session(s: Score, long: f32, apart: bool) -> (Row, Vec<(u64, Row)>) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
     let (only, but) = (std.os.env("ONLY") ?? "", std.os.env("WITHOUT") ?? "")
     let here: Vec<u64> = [i for i in 0..s.parts.len() if s.parts[i].on_stage(only, but)]
     // an orchestra on its own needs no desk
@@ -319,7 +319,8 @@ pub fn Score.session(s: Score, long: f32) -> (Row, Vec<(u64, Row)>) needs { std.
             if is_kit(p.who) { drums.a[k] += t.a[k]; drums.b[k] += t.b[k] } else { out.a[k] += t.a[k]; out.b[k] += t.b[k] }
             near.a[k] += gn * t.a[k]; near.b[k] += gn * t.b[k]; far.a[k] += gf * t.a[k]; far.b[k] += gf * t.b[k]
         }
-        done.push((i, t))
+        // a channel is as long as the piece: only stems need it again
+        if apart { done.push((i, t)) }
     }
     // the drums share a bus: a firm hand on a copy of them, tucked under the untouched ones
     let firm = drums.clone()
