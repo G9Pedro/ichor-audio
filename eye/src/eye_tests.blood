@@ -15,6 +15,16 @@ chords | C | G7 | C | Fm |
 tune: | f 1q rq 3q rq | 5q rq 4q rq | 1h rh | R |
 harp: | f rq 1q rq 5q | rq 1q rq 5q | rh 1h | R |
 "#
+priv const ONCE: str = r#"title "t"
+key C major
+metre 4/4
+tempo 60
+seed 4
+part tune = violin 1 octave 5 as tune
+section a bars 2
+chords | C | G7 |
+tune: | f 1w | R |
+"#
 priv const ALONE: str = r#"title "t"
 key C major
 metre 4/4
@@ -113,10 +123,27 @@ test "saturated red has a limit of its own" {
     let slow = seen_by_points(true, red, grey) { (_: u64, _: u64, i: u64) -> bool => i / 30 % 2 == 0 }
     for n in slow { assert n == 1 }
 }
-test "a film needs something left to draw" {
-    let failed = try { let _ = stretch(12.0, 9.5)?; false } catch { Trouble { .. } => true }
+/// The stretch that some settings ask for.
+priv fn asked(s: Story, words: str, sound: Option<f64>) -> Reach fails { Trouble } {
+    let w = Wish { all: [] }
+    w.read(words)?
+    w.reach(s, sound)?
+}
+test "a film and its check cover the same stretch" {
+    let s = tell(composer.read_song(SONG), "")
+    let whole = asked(s, "look water", .Some(s.length + 3.0))?
+    assert whole.from == -1.2 && whole.to == s.length + 3.0 && whole.up == 0.6
+    let early = asked(s, "lead 4\nup 0", .None)?
+    assert early.from == -4.0 && early.up == 0.0 && early.to == s.last + 2.0
+    // a cut that begins when everything is over
+    let failed = try { let _ = asked(s, "from ${s.length}", .Some(1.0))?; s.last + 0.05 > s.length } catch { Trouble { .. } => true }
     assert failed
-    assert stretch(9.0, 9.5)?.1 == 9.5
+}
+test "a piece with one note keeps its time" {
+    let s = tell(composer.read_song(ONCE), "")
+    assert s.notes.len() == 1 && s.chords.len() == 2
+    assert s.chords[1].at > 3.5 && s.chords[1].until > s.chords[1].at + 3.5
+    assert s.notes[0].chord == 0
 }
 test "flashes that only trade places are counted too" {
     // halves of every tile swap their light ten times a second, so no mean ever changes
@@ -268,7 +295,7 @@ priv fn calm(look: str) -> bool needs { std.sys.Fs, std.sys.Stdio, Mac } fails {
     let good = true
     for format in ["vertical", "landscape"] {
         let style = Style { look: look.clone(), format: format.clone(), width: 90, height: 160 }
-        if !safe(s, find_look(look)?, style, (0.0, 5.0), (0.0, 0.0))? { good = false }
+        if !safe(s, find_look(look)?, style, Reach { from: 0.0, to: 5.0, up: 0.0, down: 0.0 })? { good = false }
     }
     good
 }

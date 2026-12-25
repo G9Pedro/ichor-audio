@@ -174,11 +174,8 @@ priv fn work(what: str, args: Vec<str>) -> u8
     }
     let style = wish.style()?
     if what == "check" {
-        let (story, good) = (wish.aim(piece.story)?, true)
-        for name in wanted_looks(wish.word("look", "water")) {
-            if examine(story, find_look(name)?, style, wish.word("stems", ""))? != 0 { good = false }
-        }
-        return if good { 0 } else { 1 }
+        if wish.word("stems", "") != "" { timing(piece.story, style, wish.word("stems", ""))? }
+        return if calm_in(piece, wish)? { 0 } else { 1 }
     }
     let look = find_look(wish.word("look", "water"))?
     piece = piece.listening(wish.word("stems", ""))?
@@ -263,12 +260,7 @@ priv fn cuts(file: str, folder: str, flags: Wish) -> u8
         let good = true
         for (name, w) in all {
             std.sys.Stdio.eprintln("$name")
-            let span = stretch(w.number("from", 0.0, -LEAD_IN, 99999.0)?, w.number("to", piece.story.length, 0.0, 99999.0)?)?
-            let fades = (w.number("up", 0.0, 0.0, 30.0)?, w.number("down", 0.6, 0.0, 30.0)?)
-            let story = w.aim(piece.listening(w.word("stems", ""))?.story)?
-            for look in wanted_looks(w.word("look", "water")) {
-                if !safe(story, find_look(look)?, w.style()?, span, fades)? { good = false }
-            }
+            if !calm_in(piece, w)? { good = false }
         }
         return if good { 0 } else { 1 }
     }
@@ -286,6 +278,18 @@ priv fn cuts(file: str, folder: str, flags: Wish) -> u8
     0
 }
 
+/// Whether every look a wish names is safe, from the first frame its film would have to the last.
+priv fn calm_in(piece: Piece, wish: Wish) -> bool needs { std.sys.Fs, std.sys.Stdio, Mac } fails { Trouble } {
+    let own = piece.listening(wish.word("stems", ""))?
+    let (known, b) = ready_sound(own, wish)?
+    // what the orchestra has yet to play will be as long as the piece says
+    let part = wish.reach(own.story, if b is .Some(x) { .Some(long_of(x)) } else if known { .None } else { .Some(own.story.length) })?
+    let (story, good) = (wish.aim(own.story)?, true)
+    for name in wanted_looks(wish.word("look", "water")) {
+        if !safe(story, find_look(name)?, wish.style()?, part)? { good = false }
+    }
+    good
+}
 /// Draws a film, or one of every look and shape that was asked for, and lays the sound under it.
 priv fn show(piece: Piece, out: str, wish: Wish, heard: Option<audio.Buffer>)
     needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, Mac }
@@ -312,15 +316,23 @@ priv fn with_word(path: str, word: str) -> str {
     let dot = path.len() - 4
     if word == "" { "$path" } else { "${path[0..dot]}-$word${path[dot..path.len()]}" }
 }
-/// The sound of a piece: the file that was named, or the one beside the song, or else what the orchestra plays now.
+/// The recording of a piece that is there already: the file that was named, or the one beside the song. Says first whether that
+/// settles it, which a film without sound does too.
+priv fn ready_sound(piece: Piece, wish: Wish) -> (bool, Option<audio.Buffer>) needs { std.sys.Fs } fails { Trouble } {
+    let (told, near) = (wish.word("sound", ""), "${stem(piece.path)}.wav")
+    if told == "none" { return (true, .None) }
+    if told != "" { return (true, .Some(hear(told)?)) }
+    if std.sys.Fs.exists(near) ?? false { return (true, .Some(hear(near)?)) }
+    (false, .None)
+}
+priv fn long_of(b: audio.Buffer) -> f64 { b.frames().to_f64() / b.sample_rate.to_f64() }
+/// The sound of a piece: the recording that is there, or else what the orchestra plays now.
 priv fn sound_of(piece: Piece, out: str, wish: Wish) -> Option<audio.Buffer>
     needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks }
     fails { Trouble } {
-    let (told, near) = (wish.word("sound", ""), "${stem(piece.path)}.wav")
-    if told == "none" { return .None }
-    if told != "" { return .Some(hear(told)?) }
-    if std.sys.Fs.exists(near) ?? false { return .Some(hear(near)?) }
-    std.sys.Stdio.eprintln("eye: there is no $near, so the orchestra plays it first")
+    let (known, b) = ready_sound(piece, wish)?
+    if known { return b }
+    std.sys.Stdio.eprintln("eye: there is no ${stem(piece.path)}.wav, so the orchestra plays it first")
     let played = "$out.played.wav"
     defer clear(played)
     // the last line about a thing counts, so the desk wins over the song, as in `ichor play`
@@ -329,29 +341,35 @@ priv fn sound_of(piece: Piece, out: str, wish: Wish) -> Option<audio.Buffer>
     }
     .Some(hear(played)?)
 }
-/// From one second to another, unless nothing is left between them, as when a cut begins after the last note has gone.
-priv fn stretch(from: f64, to: f64) -> (f64, f64) fails { Trouble } {
+/// What a film shows of a piece: the seconds where it begins and ends, and how long it takes to come up and to go down.
+@derive(Copy)
+pub struct Reach { priv from: f64, priv to: f64, priv up: f64, priv down: f64 }
+/// How many pictures that is.
+pub fn Reach.frames(r: Reach, rate: f64) -> u64 { ((r.to - r.from) * rate + 0.5).to_u64() }
+/// The stretch these settings ask for, the same for a film and for its check. `sound` is how long the recording is, if there is one.
+/// A stretch with nothing in it is refused, as when a cut begins after the last note has gone.
+pub fn Wish.reach(w: Wish, s: Story, sound: Option<f64>) -> Reach fails { Trouble } {
+    let begins = w.word("from", "") == ""
+    let from = if begins { -w.number("lead", 1.2, 0.0, LEAD_IN)? } else { w.number("from", 0.0, -LEAD_IN, s.length)? }
+    let ends = if sound is .Some(long) { std.num.max(long, s.last) } else { s.last + 2.0 }
+    let to = w.number("to", ends, from + 0.05, s.length + 60.0)?
     if to < from + 0.05 { fail Trouble { says: "nothing is left to draw from ${fixed(from, 2)} s, because it ends at ${fixed(to, 2)} s" } }
-    (from, to)
+    let up = w.number("up", if begins { 0.6 } else { 0.0 }, 0.0, 30.0)?
+    let down = w.number("down", if w.word("to", "") == "" { 1.5 } else { 0.6 }, 0.0, 30.0)?
+    Reach { from, to, up, down }
 }
 /// Draws one look in every shape that was asked for.
 priv fn draw(piece: Piece, out: str, look: Look, wish: Wish, heard: Option<audio.Buffer>)
     needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, Mac }
     fails { Trouble } {
     let style = wish.style()?
-    let begins = wish.word("from", "") == ""
-    let from = if begins { -wish.number("lead", 1.2, 0.0, LEAD_IN)? } else { wish.number("from", 0.0, -LEAD_IN, piece.story.length)? }
-    let ends = if heard is .Some(b) { std.num.max(b.frames().to_f64() / b.sample_rate.to_f64(), piece.story.last) }
-        else { piece.story.last + 2.0 }
-    let (_, to) = stretch(from, wish.number("to", ends, from + 0.05, piece.story.length + 60.0)?)?
-    let up = wish.number("up", if begins { 0.6 } else { 0.0 }, 0.0, 30.0)?
-    let down = wish.number("down", if wish.word("to", "") == "" { 1.5 } else { 0.6 }, 0.0, 30.0)?
+    let part = wish.reach(piece.story, if heard is .Some(b) { .Some(long_of(b)) } else { .None })?
     let ears = (wish.number("soundup", 0.01, 0.0, 30.0)?, wish.number("sounddown", 0.4, 0.0, 30.0)?)
-    let count = ((to - from) * style.rate + 0.5).to_u64()
+    let count = part.frames(style.rate)
     let cut = "$out.cut.wav"
     defer clear(cut)
     let sound = ""
-    if heard is .Some(b) { cut_sound(b, cut, from, count.to_f64() / style.rate, ears)?; sound = cut.clone() }
+    if heard is .Some(b) { cut_sound(b, cut, part.from, count.to_f64() / style.rate, ears)?; sound = cut.clone() }
     let d = card()?
     let story = wish.aim(piece.story)?
     let g = story.stage(style)
@@ -360,7 +378,7 @@ priv fn draw(piece: Piece, out: str, look: Look, wish: Wish, heard: Option<audio
         let (width, height) = shape.pixels(std.num.min(style.width, style.height))
         let one = Style { format: shape.name.clone(), width, height, ..style.clone() }
         let path = with_word(out, if several(style.format) { shape.name } else { "" })
-        let frames = story.frames(g, one, from, count, (up, down))
+        let frames = story.frames(g, one, part.from, count, (part.up, part.down))
         let p = Painter.new(d, look, one, story, g, frames)?
         defer p.close()
         let r = p.film(d, one, frames, Reel { path: path.clone(), codec: wish.word("codec", "h264"), mbps: wish.number("mbps", 0.0,

@@ -84,14 +84,14 @@ pub struct Story {
 }
 
 /// When a tick was heard, learnt from the players themselves: the middle one of everybody who struck there.
-pub struct Heard { priv ticks: Vec<i64>, priv at: Vec<f64> }
-priv fn heard(p: composer.Performance) -> Heard {
+pub struct Heard { priv ticks: Vec<i64>, priv at: Vec<f64>, priv written: composer.Clock }
+priv fn heard(song: composer.Song, p: composer.Performance) -> Heard {
     let all: Vec<(i64, f64)> = []
     for s in p.streams { for n in s.notes { all.push((n.tick, n.at)) } }
     all.sort_by { (a: (i64, f64), b: (i64, f64)) -> std.Ordering =>
         if a.0 != b.0 { a.0.cmp(b.0) } else if a.1 < b.1 { .Less } else if a.1 > b.1 { .Greater } else { .Equal }
     }
-    let out = Heard { ticks: [], at: [] }
+    let out = Heard { ticks: [], at: [], written: song.written_clock().pinned(song.pins()) }
     let i: u64 = 0
     while i < all.len() {
         let j = i
@@ -104,10 +104,13 @@ priv fn heard(p: composer.Performance) -> Heard {
     }
     out
 }
-/// The second a tick was heard, between two that were struck in a straight line.
+/// The second a tick was heard, between two that were struck in a straight line. Before the first and after the last there is
+/// only the time as it is written.
 pub fn Heard.time(h: Heard, tick: i64) -> f64 {
     let n = h.ticks.len()
-    if n < 2 { return 0.0 }
+    if n == 0 { return std.num.max(h.written.time(tick), 0.0) }
+    let edge = if tick <= h.ticks[0] { 0 } else if tick >= h.ticks[n - 1] { n - 1 } else { n }
+    if edge < n { return std.num.max(h.at[edge] + h.written.time(tick) - h.written.time(h.ticks[edge]), 0.0) }
     let (lo, hi): (u64, u64) = (0, n)
     while lo < hi { let mid = (lo + hi) / 2; if h.ticks[mid] <= tick { lo = mid + 1 } else { hi = mid } }
     let i = std.num.clamp(lo, 1, n - 1) - 1
@@ -118,7 +121,7 @@ pub fn Heard.time(h: Heard, tick: i64) -> f64 {
 /// Reads what happens in a song. `desk` is the mixing notes beside it, which say how close each part is heard.
 priv fn tell(song: composer.Song, desk: str) -> Story {
     let p = composer.perform(song)
-    let clock = heard(p)
+    let clock = heard(song, p)
     let early: f64 = 0.0
     for l in desk.lines() { let w = words_in(l); if w.len() > 1 && w[0] == "early" { early = std.num.parse_f64(w[1]) ?? 0.0 } }
     let home = song.sections[0].key

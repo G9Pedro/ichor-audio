@@ -67,29 +67,24 @@ pub fn Story.listen(mut s: Story, stems: str) needs { std.sys.Fs } fails { Troub
     s.sort()
 }
 
-/// Reports on a piece: flashes, the brightest moment, and with the parts recorded one by one, how far the picture is from the sound.
-priv fn examine(s: Story, look: Look, style: Style, stems: str) -> u8
-    needs { Mac, std.sys.Fs, std.sys.Stdio }
-    fails { Trouble } {
-    if stems != "" {
-        // the first frame whose middle has reached the note is the one that lights it, and it is on screen from its start
-        let all: Vec<(str, f64)> = []
-        for (i, t) in s.heard_in(stems)? {
-            let at = s.notes[i].at
-            all.push((s.streams[s.notes[i].stream].1.clone(), (at + t - std.f64.ceil(at * style.rate - 0.5) / style.rate) * 1000.0))
-        }
-        let done: Vec<str> = []
-        for (tool, _) in all {
-            if done.contains(tool) { continue }
-            done.push(tool.clone())
-            std.sys.Stdio.eprintln("$tool: ${spread([t for (x, t) in all if x == tool], style.rate)}")
-        }
-        std.sys.Stdio.eprintln("all: ${spread([t for (_, t) in all], style.rate)}")
+/// Says how far the picture is from the sound, part by part, with the parts recorded one by one.
+priv fn timing(s: Story, style: Style, stems: str) needs { std.sys.Fs, std.sys.Stdio } fails { Trouble } {
+    // the first frame whose middle has reached the note is the one that lights it, and it is on screen from its start
+    let all: Vec<(str, f64)> = []
+    for (i, t) in s.heard_in(stems)? {
+        let at = s.notes[i].at
+        all.push((s.streams[s.notes[i].stream].1.clone(), (at + t - std.f64.ceil(at * style.rate - 0.5) / style.rate) * 1000.0))
     }
-    if safe(s, look, style, (0.0, s.length), (0.0, 0.0))? { 0 } else { 1 }
+    let done: Vec<str> = []
+    for (tool, _) in all {
+        if done.contains(tool) { continue }
+        done.push(tool.clone())
+        std.sys.Stdio.eprintln("$tool: ${spread([t for (x, t) in all if x == tool], style.rate)}")
+    }
+    std.sys.Stdio.eprintln("all: ${spread([t for (_, t) in all], style.rate)}")
 }
 /// Draws a stretch of the piece small, in the shape of the style or in every shape, counts its flashes and says what it found.
-priv fn safe(s: Story, look: Look, style: Style, span: (f64, f64), fades: (f64, f64)) -> bool
+priv fn safe(s: Story, look: Look, style: Style, part: Reach) -> bool
     needs { Mac, std.sys.Stdio }
     fails { Trouble } {
     let g = s.stage(style)
@@ -99,7 +94,7 @@ priv fn safe(s: Story, look: Look, style: Style, span: (f64, f64), fades: (f64, 
         // small pictures are enough to see a flash, and quick, but there must be as many of them as the film will have
         let (w, h) = shape.pixels(120)
         let small = Style { format: shape.name.clone(), width: w, height: h, grain: 0.0, ..style.clone() }
-        let f = s.frames(g, small, span.0, ((span.1 - span.0) * small.rate).to_u64(), fades)
+        let f = s.frames(g, small, part.from, part.frames(small.rate), (part.up, part.down))
         let p = Painter.new(card()?, look, small, s, g, f)?
         defer p.close()
         let rows: Vec<Vec<f64>> = [Vec.with_capacity(f.len()) for _ in 0..TILES.0 * TILES.1 + 1]
@@ -116,7 +111,7 @@ priv fn safe(s: Story, look: Look, style: Style, span: (f64, f64), fades: (f64, 
         for p in mut watch { p.finish() }
         let (points, reds): (Vec<u64>, u64) = ([], 0)
         for p in watch { for n in p.worst { if p.red { reds = std.num.max(reds, n) } else { points.push(n) } } }
-        let (said, ok) = verdict(rows, points, reds, small.rate, span.0)
+        let (said, ok) = verdict(rows, points, reds, small.rate, part.from)
         std.sys.Stdio.eprintln("${look.name} ${shape.name}: $said; its height is at ${fixed(s.peak, 1)} s")
         if !ok { good = false }
     }
