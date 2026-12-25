@@ -176,6 +176,17 @@ test "lips meet without a corner" {
     for y in [0.0f32, 0.3] { assert std.f32.abs(opening(y + step, 0.3) - 2.0 * opening(y, 0.3) + opening(y - step, 0.3)) < step * 0.01 }
     assert std.f32.abs(opening(1.0, 0.3) - 0.85) < 0.0001
 }
+test "the top of a held piano note dies away on every key" {
+    for midi in [72.0f32, 84.0, 90.0, 96.0, 102.0, 108.0] {
+        let r = Row.new(6.0)
+        r.key(0.0, midi, 0.9, 6.0, 0.0)
+        for f in [8000.0f32, 12000.0, 14000.0] {
+            let high = octave_of(r.a, f)
+            let (early, later, last) = (power(high, 4800, 9600), power(high, 96000, 9600), power(high, 264000, 9600))
+            assert later <= early * 0.5 + 0.0000000000001 && last <= later + 0.0000000000001
+        }
+    }
+}
 test "a piano note falls fast, then slowly" {
     let r = Row.new(5.0); r.key(0.1, 60.0, 0.6, 4.8, 0.0)
     let early = loud(r.a, 0.2, 0.4) - loud(r.a, 0.9, 1.1)

@@ -391,12 +391,10 @@ pub fn Row.key(mut t: Row, at: f32, midi: f32, v: f32, long: f32, felt: f32) {
         let g: f32 = 1.0
         let drop = std.f32.exp(-2.6 / let_go / RATE)
         for i in 0..n {
+            // every string moves on, and then the bridge takes its share of where they are now: of where they were, a high one would gain
+            for h in 0..3u64 { let nx = x[h] * cs[h] + z[h] * sn[h]; z[h] = z[h] * cs[h] - x[h] * sn[h]; x[h] = nx }
             let (sx, sz) = (x[0] + x[1] + x[2], z[0] + z[1] + z[2])
-            for h in 0..3u64 {
-                let nx = x[h] * cs[h] + z[h] * sn[h] - pull * sx
-                z[h] = z[h] * cs[h] - x[h] * sn[h] - pull * sz
-                x[h] = nx
-            }
+            for h in 0..3u64 { x[h] -= pull * sx; z[h] -= pull * sz }
             if i > down { g *= drop }
             if i % 256 == 255 && (std.f32.abs(x[0]) + std.f32.abs(z[0]) + std.f32.abs(x[1]) + std.f32.abs(z[1]) + std.f32.abs(x[2]) + std.f32.abs(z[2])) * g < 0.00000015 { break }
             t.add(start + i, sx * g, side)
