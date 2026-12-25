@@ -45,7 +45,7 @@ priv struct Wish {
     seen: Vec<(str, str)>, wrong: Vec<str>
 }
 /// Reads everything after the name.
-priv fn Building.wishes(b: Building, w: Vec<str>) -> Wish {
+fn Building.wishes(b: Building, w: Vec<str>) -> Wish {
     let out = Wish {
         first: w.get_cloned(0) ?? "", size: 1.0, ring: 0.0, warmth: 0.0, away: 0.0, audience: "", seat: 0, part: .All, warm: b.warm,
         damp: b.damp, seen: [], wrong: []
@@ -134,7 +134,7 @@ priv fn Box.granted(plain: Box, name: str, w: Wish) -> (Building, Vec<str>) {
     (box.building(name), wrong)
 }
 /// A building with everything done to it, in an order that lets `ring` have the last word.
-priv fn Building.granted(plain: Building, w: Wish) -> (Building, Vec<str>) {
+fn Building.granted(plain: Building, w: Wish) -> (Building, Vec<str>) {
     let (b, wrong): (Building, Vec<str>) = (plain.clone(), [])
     if w.audience != "" && w.audience != "full" && !b.fill(w.audience) {
         wrong.push("hall: ${w.first} has no audience to send home; add a line like audience stalls -8 8 -30 -3 -1 0")
@@ -145,9 +145,11 @@ priv fn Building.granted(plain: Building, w: Wish) -> (Building, Vec<str>) {
     }
     if w.away != 0.0 {
         for m in mut b.microphones {
-            let far = m.at.y - 5.0
+            // it keeps looking at the same spot among the players, five metres in; one that stands there already turns no further
+            let before = std.num.max(5.0 - m.at.y, 1.0)
+            let turn = before / std.num.max(5.0 - m.at.y + w.away, 1.0)
             m.at = Place { x: m.at.x, y: m.at.y - w.away, z: m.at.z + 0.15 * w.away }
-            m.aim = Place { x: m.aim.x * far / (far - w.away), y: m.aim.y, z: m.aim.z * far / (far - w.away) }.unit()
+            m.aim = Place { x: m.aim.x * turn, y: m.aim.y, z: m.aim.z * turn }.unit()
         }
     }
     // the store keeps every changed hall apart from the one it came from

@@ -53,6 +53,23 @@ test "size, audience and air do what they promise, measured at a seat" {
         assert m[4].long[5] < m[0].long[5] * 0.9
     }
 }
+/// Where a microphone `y` metres in, turned a little right and down, looks once it is `by` metres further away.
+priv fn looks(y: f32, by: str) -> Place {
+    let page = "name Own\nair 20 50\nwalls -9 9 -12 12 0 8 plaster\nmicrophone left omni -0.2 ${y} 2.5 0.1 ${y + 1.0} 2.3 1 0\n"
+    let b = Building.read(page)
+    let (made, wrong) = b.granted(b.wishes(words("Own distance $by")))
+    assert wrong.len() == 0
+    made.microphones[0].aim
+}
+test "a microphone moved past the players, or onto them, still looks somewhere, and an ordinary one keeps looking at the same spot" {
+    for (y, by) in [(6.0f32, "1"), (5.0, "2"), (7.0, "2"), (6.0, "-1"), (4.5, "-2")] {
+        let aim = looks(y, by)
+        assert std.f32.abs(aim.length() - 1.0) < 0.0001 && aim.x > 0.0 && aim.y > 0.0 && aim.z < 0.0
+    }
+    // from eight metres away to ten: four fifths of the angle
+    let (near, far) = (looks(-3.0, "0.0001"), looks(-3.0, "2"))
+    assert std.f32.abs(far.x / far.y / (near.x / near.y) - 0.8) < 0.001
+}
 test "near is nearer and far is further, and a seat has two ears" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let how_near = [opened_room(line).nearness() for line in ["SMALL distance near", "SMALL", "SMALL distance far", "SMALL distance 5"]]
