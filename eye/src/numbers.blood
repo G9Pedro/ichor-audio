@@ -1,0 +1,27 @@
+/// Small sums and words for numbers.
+namespace eye
+
+/// The remainder that is never negative.
+priv fn wrap(a: i64, n: i64) -> i64 { ((a % n) + n) % n }
+
+/// A number with a fixed count of decimals.
+priv fn fixed(x: f64, places: u64) -> str {
+    let k: i64 = 1
+    for _ in 0..places { k = k * 10 }
+    let n = std.f64.round(x * k.to_f64()).to_i64()
+    let size = if n < 0 { -n } else { n }
+    let sign = if n < 0 { "-" } else { "" }
+    if places == 0 { return "$sign$size" }
+    let tail = "${size % k}"
+    while tail.len() < places { tail = "0$tail" }
+    "$sign${size / k}.$tail"
+}
+
+/// A MIDI number as a plain name.
+priv fn note_name(midi: i64) -> str {
+    let names: [str; 12] = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
+    "${names[wrap(midi, 12).to_u64()]}${(midi - wrap(midi, 12)) / 12 - 1}"
+}
+
+/// The words of a line, however many spaces are around them. The orchestra reads a desk in the same way.
+priv fn words_in(line: str) -> Vec<str> { [w.trim().clone() for w in line.split(" ") if w.trim() != ""] }

@@ -1,0 +1,324 @@
+/// Turns the story into pictures' worth of numbers: for every frame, where the camera is, what colour the harmony gives the
+/// light, how loud everybody is. All of it is worked out before the first frame is drawn, on one fixed grid of time, so a
+/// frame is the same whether it is drawn alone, in a short clip or in the whole film.
+namespace eye
+
+/// What the graphics card is told about one frame.
+@repr(C) @derive(abi.C, abi.Metal)
+priv struct Frame {
+    /// Second, distance the music has travelled, seconds a frame lasts, number of the frame counted from the lead-in, so grain is
+    /// the same in a clip and in the whole.
+    priv clock: simd<f32, 4>
+    /// Width and height in pixels, width over height, seed.
+    priv size: simd<f32, 4>
+    /// Where the camera is, and half the height it sees at a distance of one.
+    priv eye: simd<f32, 4>
+    /// Where the horizon sits, half the width notes may use, how far the camera leans back from the piece, 0.
+    priv aim: simd<f32, 4>
+    /// The light of the chord, and its tension.
+    priv lit: simd<f32, 4>
+    /// The same light after a slow while, and warmth from -1, minor, to 1, major.
+    priv slow: simd<f32, 4>
+    /// The light that pulls against it, and how loud everybody is.
+    priv edge: simd<f32, 4>
+    /// Homecoming, the long build, silence, and which way the root lies from home.
+    priv form: simd<f32, 4>
+    /// The pitch the tune is at, 0 to 1; how spread the notes are; fade of the whole picture; how far through the piece.
+    priv tune: simd<f32, 4>
+    /// The part of the picture no app covers: left, right, bottom, top, from -1 to 1.
+    priv room: simd<f32, 4>
+    /// Distance travelled one frame ago, the one moment everything is saved for, the eyelid from 0 open to 1 shut, the pupil.
+    priv body: simd<f32, 4>
+    /// Where the eye looks, the breath of the phrase, how much light the piece has earned by now.
+    priv gaze: simd<f32, 4>
+    /// First and last note in sight, first and last note still ringing.
+    priv reach: simd<u32, 4>
+    /// Which picture of this film it is, counted from 0, then nothing.
+    priv mark: simd<u32, 4>
+}
+/// What the graphics card is told about one note.
+@repr(C) @derive(abi.C, abi.Metal)
+priv struct Strand {
+    /// Start and end in seconds, then both as distance travelled.
+    priv span: simd<f32, 4>
+    /// Pitch from 0 to 1, the pitch it slid from, loudness at both ends.
+    priv tone: simd<f32, 4>
+    /// Its light, and 1 when it carries the tune.
+    priv light: simd<f32, 4>
+    /// Matter, players, depth of vibrato in the same measure as pitch, its rate.
+    priv kind: simd<f32, 4>
+    /// How far back the player sits, chance, 1 when shaken, 1 when it does not belong to the chord.
+    priv seat: simd<f32, 4>
+    /// Its place beside others that play the same note, counted from their middle; how many they are; how hard it begins; 0.
+    priv lane: simd<f32, 4>
+}
+
+/// How the picture is to be made.
+priv struct Style {
+    /// Which look: water, ink or iris.
+    priv look: str = "water"
+    /// Which shape: vertical, portrait, square or landscape.
+    priv format: str = "vertical"
+    priv width: u64 = 1080
+    priv height: u64 = 1920
+    priv rate: f64 = 60.0
+    /// Turns every hue by this many degrees.
+    priv turn: f64 = 0.0
+    /// Multiplies how colourful everything is.
+    priv rich: f64 = 1.0
+    /// Multiplies how much the camera moves.
+    priv roam: f64 = 1.0
+    /// Multiplies how fast the music travels.
+    priv speed: f64 = 1.0
+    /// Multiplies the light that spills around bright things.
+    priv glow: f64 = 1.0
+    priv grain: f64 = 1.0
+}
+
+/// The grid everything is worked out on, in steps a second.
+priv const GRID: f64 = 60.0
+
+/// Everything that changes, on the grid.
+pub struct Stage {
+    /// Seconds before the first and after the last.
+    priv from: f64
+    priv travel: Vec<f64>
+    priv lit: Vec<[f64; 3]>
+    priv slow: Vec<[f64; 3]>
+    priv edge: Vec<[f64; 3]>
+    priv tension: Vec<f64>
+    priv warmth: Vec<f64>
+    priv energy: Vec<f64>
+    priv build: Vec<f64>
+    priv hush: Vec<f64>
+    priv home: Vec<f64>
+    priv side: Vec<f64>
+    priv tune: Vec<f64>
+    priv wide: Vec<f64>
+    priv moment: Vec<f64>
+    priv earned: Vec<f64>
+    priv breath: Vec<f64>
+    priv sway: Vec<[f64; 3]>
+    priv lid: Vec<f64>
+    priv pupil: Vec<f64>
+    priv gaze: Vec<[f64; 3]>
+}
+
+/// Seconds of dark water before the music, so the first notes can be seen coming.
+priv const LEAD_IN: f64 = 4.0
+
+priv fn tint(h: Hue, style: Style) -> [f64; 3] {
+    let a = std.simd.f32x4.to_array(Hue { l: h.l, c: h.c * style.rich, h: h.h + style.turn }.light(1.0))
+    [a[0].to_f64(), a[1].to_f64(), a[2].to_f64()]
+}
+/// Moves towards something without ever overshooting: `tau` is the time it takes to go most of the way.
+priv fn chase(now: f64, want: f64, tau: f64) -> f64 { now + (want - now) * (1.0 - std.f64.exp(-1.0 / (GRID * tau))) }
+priv fn chase3(now: [f64; 3], want: [f64; 3], tau: f64) -> [f64; 3] { [chase(now[0], want[0], tau), chase(now[1], want[1], tau),
+    chase(now[2], want[2], tau)] }
+
+/// Works out the grid for a story.
+pub fn Story.stage(s: Story, style: Style) -> Stage {
+    let n = ((s.length + LEAD_IN + 6.0) * GRID).to_u64()
+    let g = Stage { from: -LEAD_IN, travel: [], lit: [], slow: [], edge: [], tension: [],
+        warmth: [], energy: [], build: [], hush: [], home: [], side: [], tune: [], wide: [], moment: [], earned: [], breath: [], sway: [],
+        lid: [], pupil: [], gaze: [] }
+    // how busy it is, counted in different moments a second, decides how fast everything travels
+    let busy: Vec<f64> = Vec.filled(n, 0.0)
+    let was = -99.0
+    for x in s.notes {
+        if x.at - was < 0.03 { continue }
+        was = x.at
+        let mid = ((x.at + LEAD_IN) * GRID).to_u64()
+        let (a, b) = (if mid > 90 { mid - 90 } else { 0 }, std.num.min(mid + 90, n))
+        for i in a..b { busy[i] += 1.0 / 3.0 }
+    }
+    let first = tint(if s.chords.len() > 0 { s.chords[0].hue } else { colour_of(0.0, 0.0) }, style)
+    let (lit, slow, edge) = (first, first, first)
+    let (tens, warm, power, build, hush, home, side): (f64, f64, f64, f64, f64, f64, f64) = (0.0,
+        if s.stretches.len() > 0 && s.stretches[0].minor { -1.0 } else { 1.0 }, 0.0, 0.0, 1.0, 0.0, 0.0)
+    let (pace, way, pitch, pitch2, wide): (f64, f64, f64, f64, f64) = (1.0, 0.0, 0.5, 0.5, 0.5)
+    let quiet: f64 = 1.0
+    let head: u64 = 0
+    let chord_was: u64 = 9999
+    for i in 0..n {
+        let t = i.to_f64() / GRID - LEAD_IN
+        pace = chase(pace, 0.80 + 0.75 * std.f64.clamp(busy[i] / 9.0, 0.0, 1.0), 1.6)
+        way += pace * style.speed / GRID
+        if s.chords.len() > 0 {
+            let k = s.chord_at(t + 0.02)
+            let c = s.chords[k]
+            let want = tint(c.hue, style)
+            // the light in the notes turns at once, the light in the air takes its time
+            lit = chase3(lit, want, 0.09)
+            slow = chase3(slow, want, 1.1)
+            edge = chase3(edge, tint(c.hue.against(), style), 0.4)
+            tens = chase(tens, c.tension, 0.5)
+            warm = chase(warm, std.f64.clamp(c.bright / 1.7, -1.0,
+                1.0) * 0.45 + (if s.stretches[c.sec].minor { -0.55 } else { 0.55 }), 2.2)
+            side = chase(side, c.fifth, 0.9)
+            if k != chord_was { if t > 0.0 { home = std.num.max(home, c.cadence) }; chord_was = k }
+        }
+        home = chase(home, 0.0, 0.9)
+        let now = s.power(t)
+        power = chase(power, now, if now > power { 0.05 } else { 0.30 })
+        build = chase(build, now, if now > build { 2.6 } else { 3.4 })
+        quiet = if now < 0.03 { quiet + 1.0 / GRID } else { 0.0 }
+        hush = chase(hush, if quiet > 0.22 { 1.0 } else { 0.0 }, if quiet > 0.22 { 0.8 } else { 0.25 })
+        // where the tune is, and how far apart the lowest and the highest are
+        while head < s.notes.len() && s.notes[head].at + 14.0 < t { head += 1 }
+        let (sum, count, lo, hi): (f64, f64, f64, f64) = (0.0, 0.0, 1.0, 0.0)
+        let j = head
+        while j < s.notes.len() && s.notes[j].at <= t + 0.9 {
+            let x = s.notes[j]
+            if x.at + x.long > t && x.place != .Stroke {
+                let p = s.height(x.midi)
+                if x.lead { sum += p; count += 1.0 }
+                lo = std.num.min(lo, p)
+                hi = std.num.max(hi, p)
+            }
+            j += 1
+        }
+        if count > 0.0 { pitch = chase(pitch, sum / count, 0.9) }
+        pitch2 = chase(pitch2, pitch, 0.9)
+        if hi > lo { wide = chase(wide, hi - lo, 2.5) }
+        g.travel.push(way)
+        g.lit.push(lit)
+        g.slow.push(slow)
+        g.edge.push(edge)
+        g.tension.push(tens)
+        g.warmth.push(warm)
+        g.energy.push(power)
+        g.build.push(build)
+        g.hush.push(hush)
+        g.home.push(home)
+        g.side.push(side)
+        g.tune.push(pitch2)
+        g.wide.push(wide)
+    }
+    s.move_body(mut g)
+    g
+}
+/// Where a pitch lies between the lowest and the highest of the piece, 0 to 1.
+pub fn Story.height(s: Story, midi: i64) -> f64 { std.f64.clamp((midi.to_f64() - s.low + 1.0) / (s.high - s.low + 2.0), -0.02, 1.02) }
+
+/// The place on the grid for a second: which step, and how far to the next.
+pub fn Stage.place(g: Stage, t: f64) -> (u64, f64) {
+    let x = std.f64.clamp((t - g.from) * GRID, 0.0, (g.travel.len() - 2).to_f64())
+    (x.to_u64(), x - std.f64.floor(x))
+}
+priv fn blend(v: Vec<f64>, at: (u64, f64)) -> f64 { v[at.0] + (v[at.0 + 1] - v[at.0]) * at.1 }
+priv fn blend3(v: Vec<[f64; 3]>, at: (u64, f64), a: f64) -> simd<f32, 4> {
+    let (x, y) = (v[at.0], v[at.0 + 1])
+    light(x[0] + (y[0] - x[0]) * at.1, x[1] + (y[1] - x[1]) * at.1, x[2] + (y[2] - x[2]) * at.1, a)
+}
+/// How far the music has travelled at a second.
+pub fn Stage.travelled(g: Stage, t: f64) -> f64 { blend(g.travel, g.place(t)) }
+
+/// The notes as the graphics card wants them, in the order they begin.
+pub fn Story.strands(s: Story, g: Stage, style: Style) -> Vec<Strand> {
+    let out: Vec<Strand> = Vec.with_capacity(s.notes.len())
+    let step = 1.0 / (s.high - s.low + 2.0)
+    let lanes = s.lanes()
+    for i in 0..s.notes.len() {
+        let n = s.notes[i]
+        let end = n.at + n.long
+        let c = tint(n.hue, style)
+        let kind: f64 = match n.matter { .Hair => 0.0, .Metal => 1.0, .Breath => 2.0, .Drop => 3.0, .Skin => 4.0 }
+        // a drum without a pitch has a place of its own, low and in the middle
+        let at = if n.place == .Stroke { if n.midi == 36 { 0.5 } else if n.midi == 49 { 0.5 } else { 0.5 + 0.34 * speck(i,
+            5) } } else { s.height(n.midi) }
+        out.push(Strand {
+            span: light(n.at, end, g.travelled(n.at), g.travelled(end))
+            tone: light(at, if n.place == .Stroke { at } else { s.height(n.before) }, n.loud, n.fades)
+            light: light(c[0], c[1], c[2], if n.lead { 1.0 } else { 0.0 })
+            kind: light(kind, n.seats.to_f64(), n.deep * step, n.rate)
+            seat: light(n.back, speck(i, 1) * 0.5 + 0.5, if n.shaken { 1.0 } else { 0.0 },
+                if n.place == .Stranger { 1.0 } else if n.place == .Stroke { n.midi.to_f64() } else { 0.0 })
+            lane: light(lanes[i].0, lanes[i].1, n.loud * n.loud, if std.f64.abs(n.at - s.peak) < 0.30 { 1.0 } else { 0.0 })
+        })
+    }
+    out
+}
+/// Who shares a note with whom: for every note its place beside the others, from the middle, and how many there are.
+priv fn Story.lanes(s: Story) -> Vec<(f64, f64)> {
+    let out: Vec<(f64, f64)> = Vec.filled(s.notes.len(), (0.0, 1.0))
+    for i in 0..s.notes.len() {
+        let n = s.notes[i]
+        if n.place == .Stroke { continue }
+        let (before, all): (f64, f64) = (0.0, 1.0)
+        let from = if i > 24 { i - 24 } else { 0 }
+        for j in from..std.num.min(i + 25, s.notes.len()) {
+            if j != i && s.notes[j].midi == n.midi && s.notes[j].place != .Stroke && std.f64.abs(s.notes[j].at - n.at) < 0.09 {
+                all += 1.0
+                if s.notes[j].stream < n.stream { before += 1.0 }
+            }
+        }
+        out[i] = (before - 0.5 * (all - 1.0), all)
+    }
+    out
+}
+/// Chance that is the same every time, from -1 to 1.
+@overflow(wrap)
+priv fn speck(i: u64, salt: u64) -> f64 {
+    let x = (i + 1) * 0x9E3779B97F4A7C15 + salt * 0xD6E8FEB86659FD93
+    x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9
+    x = (x ^ (x >> 27)) * 0x94D049BB133111EB
+    ((x ^ (x >> 31)) >> 11).to_f64() / 4503599627370496.0 - 1.0
+}
+
+/// The numbers for `count` frames beginning at second `from`. `closing` fades the end of a clip to black and the start up from it.
+pub fn Story.frames(s: Story, g: Stage, style: Style, from: f64, count: u64, fades: (f64, f64)) -> Vec<Frame> {
+    let shape = find_shape(style.format) catch { Trouble { .. } => shapes()[0].clone() }
+    let (left, right, bottom, top) = shape.clear
+    let out: Vec<Frame> = Vec.with_capacity(count)
+    let aspect = style.width.to_f64() / style.height.to_f64()
+    // after this note everything before it has ended
+    let ended: Vec<f64> = []
+    for n in s.notes { let e = n.at + n.long; let k = ended.len(); ended.push(if k > 0 { std.num.max(ended[k - 1], e) } else { e }) }
+    let (first, last, ring): (u64, u64, u64) = (0, 0, 0)
+    let whole = count.to_f64() / style.rate
+    for i in 0..count {
+        let u = i.to_f64() / style.rate
+        // a frame shows the middle of the time it stands for
+        let t = from + u + 0.5 / style.rate
+        let p = g.place(t)
+        let way = blend(g.travel, p)
+        while first < s.notes.len() && ended[first] < t - 9.0 { first += 1 }
+        while ring < s.notes.len() && ended[ring] < t - 4.0 { ring += 1 }
+        while last < s.notes.len() && s.notes[last].at < t + 14.0 { last += 1 }
+        let sounding = last
+        while sounding > ring && s.notes[sounding - 1].at > t { sounding -= 1 }
+        let (build, tune, wide) = (blend(g.build, p), blend(g.tune, p), blend(g.wide, p))
+        let up = std.f64.smoothstep(0.0, 1.0, if fades.0 > 0.0 { u / fades.0 } else { 1.0 })
+        // an eye shuts before the picture is gone
+        let left_ = if fades.1 > 0.0 { std.f64.clamp((whole - u) / fades.1, 0.0, 1.0) } else { 1.0 }
+        let (down, shut) = (std.f64.smoothstep(0.0, 0.45, left_), 1.0 - std.f64.smoothstep(0.35, 1.0, left_))
+        // the camera breathes with the phrase, and rises as the piece earns it
+        let (breath, sway) = (blend(g.breath, p), std.simd.f32x4.to_array(blend3(g.sway, p, 0.0)))
+        let half = shape.lens
+        let high = (0.40 + shape.lens) * (1.50 + (1.05 * blend(g.earned, p) + 0.30 * breath + 0.14 * sway[1].to_f64()) * style.roam)
+        let back = 8.6 + (1.1 * (build - 0.45) - 0.75 * breath + 0.25 * sway[2].to_f64()) * style.roam
+        let reach = 0.5 * (right - left) * aspect * half * 8.6
+        let centre = -0.5 * (right + left) * aspect * half * 8.6
+        let across = centre + ((tune - 0.5) * 0.30 * reach + 0.10 * reach * sway[0].to_f64()) * style.roam
+        let was = blend(g.travel, g.place(t - 1.0 / style.rate))
+        let look = std.simd.f32x4.to_array(blend3(g.gaze, p, 0.0))
+        out.push(Frame {
+            clock: light(t, way, 1.0 / style.rate, std.f64.floor((t + LEAD_IN) * style.rate))
+            size: light(style.width.to_f64(), style.height.to_f64(), aspect, 7.0)
+            eye: light(across, high, -back, half)
+            aim: light(shape.horizon, reach, build, style.glow)
+            lit: blend3(g.lit, p, blend(g.tension, p))
+            slow: blend3(g.slow, p, blend(g.warmth, p))
+            edge: blend3(g.edge, p, blend(g.energy, p))
+            form: light(blend(g.home, p), build, blend(g.hush, p), blend(g.side, p))
+            tune: light(tune, wide, up * down, std.f64.clamp(t / std.num.max(s.last, 1.0), 0.0, 1.0))
+            room: light(left, right, bottom, top)
+            body: light(was, blend(g.moment, p), std.num.max(blend(g.lid, p), shut), blend(g.pupil, p))
+            gaze: light(look[0].to_f64(), look[1].to_f64(), breath, blend(g.earned, p))
+            reach: std.simd.u32x4.from_array([first.to_u32(), last.to_u32(), ring.to_u32(), sounding.to_u32()])
+            mark: std.simd.u32x4.from_array([i.to_u32(), 0, 0, 0])
+        })
+    }
+    out
+}

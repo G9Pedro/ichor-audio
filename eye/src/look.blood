@@ -1,0 +1,123 @@
+/// A look is one text in the graphics card's own language. The lines at its top say what the text holds: which functions
+/// place and colour the notes, whether something is simulated, how large. So a new look is one new file, and nothing else in
+/// this package knows its name.
+namespace eye
+
+/// One set of instances: who places them, who colours them, how many belong to one note.
+priv struct Layer {
+    priv vertex: str
+    priv fragment: str
+    priv copies: u64 = 1
+    /// Only notes that sound or have just stopped.
+    priv ringing: bool = false
+    /// At full size; otherwise half.
+    priv fine: bool = false
+    /// Where two overlap the stronger one is seen, and they do not add up.
+    priv merge: bool = false
+    /// Drawn once, not for every note.
+    priv single: bool = false
+}
+/// Something that is simulated: steps of equal length on the clock of the piece, whatever the frame rate.
+priv struct Tank {
+    /// Cells across and along, one pair for each shape.
+    priv cells: Vec<(str, u64, u64)>
+    priv step: str
+    priv settle: str
+    /// Steps a second, and how many seconds before a clip the simulation must begin.
+    priv rate: f64
+    priv warm: f64
+    priv states: u64
+    priv push: Vec<Layer>
+}
+/// Everything needed to draw a look.
+priv struct Look {
+    priv name: str
+    priv source: str
+    priv scene: str = ""
+    priv under: Vec<Layer>
+    priv over: Vec<Layer>
+    priv tank: Option<Tank>
+    /// Something worked out once, before the first frame: the function and its size.
+    priv carve: str = ""
+    priv carved: (u64, u64)
+    priv exposure: f64 = 1.0
+    priv grain: f64 = 0.012
+    priv edge: f64 = 0.55
+    /// Paper: colours are what the paint leaves of white, not light.
+    priv print: bool = false
+}
+
+/// The looks that come with the package. One more word here for a look written into it.
+priv fn looks() -> Vec<str> { [WATER.clone(), INK.clone(), IRIS.clone()] }
+
+/// The word after `// look`, which every look begins with.
+priv fn called(source: str) -> str {
+    for l in source.lines() { let w = words_in(l); if w.len() > 2 && w[0] == "//" && w[1] == "look" { return w[2].clone() } }
+    ""
+}
+/// What the looks are called.
+priv fn look_names() -> str { listed([called(x) for x in looks()]) }
+/// Words with commas between.
+priv fn listed(v: Vec<str>) -> str { let t = ""; for x in v { t = if t == "" { x.clone() } else { "$t, $x" } }; t }
+
+/// Finds a look by name, or reads it from a file that ends in `.metal`.
+priv fn find_look(name: str) -> Look needs { std.sys.Fs } fails { Trouble } {
+    if name.ends_with(".metal") {
+        let t = std.sys.Fs.read_text(name) catch { _ => fail Trouble { says: "the look $name cannot be opened" } }
+        return read_look(t)?
+    }
+    for x in looks() { if called(x) == name { return read_look(x)? } }
+    fail Trouble { says: "there is no look called $name; there is ${look_names()}, or a file that ends in .metal" }
+}
+
+priv fn number_in(t: str, line: str) -> f64 fails { Trouble } {
+    std.num.parse_f64(t) catch { _ => fail Trouble { says: "a number was wanted, not $t, in the line: $line" } }
+}
+priv fn layer_in(w: Vec<str>, line: str) -> Layer fails { Trouble } {
+    if w.len() < 4 { fail Trouble { says: "who places and who colours is missing in the line: $line" } }
+    let l = Layer { vertex: w[2].clone(), fragment: w[3].clone() }
+    for i in 4..w.len() {
+        if w[i] == "ringing" { l.ringing = true } else if w[i] == "fine" { l.fine = true } else if w[i] == "single" { l.single = true }
+            else if w[i] == "merge" { l.merge = true }
+            else if w[i] == "copies" && i + 1 < w.len() { l.copies = number_in(w[i + 1], line)?.to_u64() }
+    }
+    l
+}
+/// Reads the lines at the top of a look.
+priv fn read_look(source: str) -> Look fails { Trouble } {
+    let k = Look { name: called(source), source: source.clone(), under: [], over: [], tank: .None, carved: (0, 0) }
+    if k.name == "" { fail Trouble { says: "a look begins with a line `// look NAME`" } }
+    let t = Tank { cells: [], step: "", settle: "", rate: 240.0, warm: 8.0, states: 1, push: [] }
+    for l in source.lines() {
+        let line = l.trim()
+        if line != "" && !line.starts_with("// ") { break }
+        let w = words_in(line)
+        if w.len() < 2 { continue }
+        let what = w[1].clone()
+        if what == "print" { k.print = true; continue }
+        if w.len() < 3 { continue }
+        if what == "scene" { k.scene = w[2].clone() }
+            else if what == "under" { k.under.push(layer_in(w, line)?) }
+            else if what == "over" { k.over.push(layer_in(w, line)?) }
+            else if what == "push" { t.push.push(layer_in(w, line)?) }
+            else if what == "exposure" { k.exposure = number_in(w[2], line)? }
+            else if what == "grain" { k.grain = number_in(w[2], line)? }
+            else if what == "edge" { k.edge = number_in(w[2], line)? }
+            else if what == "states" { t.states = number_in(w[2], line)?.to_u64() }
+            else if what == "settle" { t.settle = w[2].clone() }
+            else if what == "step" && w.len() > 4 { t.step = w[2].clone(); t.rate = number_in(w[3], line)?; t.warm = number_in(w[4],
+                line)? }
+            else if what == "carve" && w.len() > 4 {
+                k.carve = w[2].clone()
+                k.carved = (number_in(w[3], line)?.to_u64(), number_in(w[4], line)?.to_u64())
+            } else if what == "tank" {
+                let i: u64 = 2
+                while i + 2 < w.len() { t.cells.push((w[i].clone(), number_in(w[i + 1], line)?.to_u64(), number_in(w[i + 2],
+                    line)?.to_u64())); i += 3 }
+            }
+    }
+    if k.scene == "" { fail Trouble { says: "the look ${k.name} does not name its scene" } }
+    if k.under.len() > 3 { fail Trouble { says: "the look ${k.name} has more than three pictures under its scene" } }
+    if t.step != "" { k.tank = .Some(t) }
+    k
+}

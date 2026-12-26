@@ -4,7 +4,7 @@ A listener for programs that cannot hear. It reads a WAV file and says, in plain
 person would notice in it: how loud it is, what leads, where the beat is lost, what clashes, what surprises, what is too
 much, and where a shiver could come. Written in Blood. The one dependency, `audio`, only decodes WAV files.
 
-It is one of the three parts of [Ichor](../README.md).
+It is one of the four parts of [Ichor](../README.md).
 
 It reports what listeners tend to notice. It does not hear emotion, and it does not know if a tune is good.
 

@@ -1,0 +1,108 @@
+/// The part of the drawing every look shares, in the graphics card's own language: chance, noise, how strong a note is at
+/// a moment, the light that spills round bright things, and how light becomes a picture.
+namespace eye
+
+priv const COMMON: str = r#"
+constexpr sampler smooth(filter::linear, mip_filter::linear, address::clamp_to_edge);
+constexpr sampler again(filter::linear, address::repeat);
+static uint stir(uint x) { x = x * 747796405u + 2891336453u; uint w = ((x >> ((x >> 28u) + 4u)) ^ x) * 277803737u;
+return (w >> 22u) ^ w; }
+static float chance(uint x) { return float(stir(x) >> 8) / 16777216.0; }
+static float chance2(uint2 p) { return chance(p.x + stir(p.y)); }
+static float chance3(uint3 p) { return chance(p.x + stir(p.y + stir(p.z))); }
+static float noise(float2 p) {
+    float2 i = floor(p), f = p - i; f = f * f * f * (f * (f * 6 - 15) + 10); uint2 u = uint2(int2(i));
+    return mix(mix(chance2(u), chance2(u + uint2(1, 0)), f.x), mix(chance2(u + uint2(0, 1)), chance2(u + uint2(1, 1)), f.x), f.y);
+}
+static float noise(float3 p) {
+    float3 i = floor(p), f = p - i; f = f * f * (3 - 2 * f); uint3 u = uint3(int3(i));
+    float a = mix(mix(chance3(u), chance3(u + uint3(1, 0, 0)), f.x), mix(chance3(u + uint3(0, 1, 0)), chance3(u + uint3(1, 1, 0)), f.x),
+        f.y);
+    float b = mix(mix(chance3(u + uint3(0, 0, 1)), chance3(u + uint3(1, 0, 1)), f.x), mix(chance3(u + uint3(0, 1, 1)), chance3(u
+        + uint3(1, 1, 1)), f.x), f.y);
+    return mix(a, b, f.z);
+}
+static float cloud(float2 p, int n) { float s = 0, a = 0.5; for (int i = 0; i < n; i++) { s += a * noise(p);
+p = float2(1.62 * p.x + 1.18 * p.y, -1.18 * p.x + 1.62 * p.y) + 7.3; a *= 0.5; } return s; }
+static float3 cloud_slope(float2 p, int n) {
+    const float e = 0.06; float a = cloud(p, n), b = cloud(p + float2(e, 0), n), c = cloud(p + float2(0, e), n);
+    return float3(a, (b - a) / e, (c - a) / e);
+}
+static float grey(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }
+static float sq(float x) { return x * x; }
+/// The loudness the player asks for `x` of the way through a note.
+static float hand(Strand n, float x) { x = saturate(x); return mix(n.tone.z, n.tone.w, x * x * (3 - 2 * x)); }
+/// How strong a note is `u` seconds after it begins. Struck things die away; blown and bowed things are held.
+static float strength(Strand n, float u) {
+    float long_ = max(n.span.y - n.span.x, 0.01);
+    if (u < 0) return 0;
+    float after = u > long_ ? exp(-(u - long_) * 14) : 1;
+    if (n.kind.x > 2.5 && n.seat.z < 0.5) return n.tone.z * exp(-1.9 * u / max(long_, 0.15)) * after;
+    return hand(n, u / long_) * after;
+}
+struct Lit { float4 at [[position]]; float2 uv; };
+vertex Lit whole(uint i [[vertex_id]]) { float2 p = float2(i == 1 ? 3 : -1, i == 2 ? 3 : -1); return {
+float4(p, 0, 1), float2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5) }; }
+
+/// Halves a picture, with a soft square so nothing flickers.
+kernel void halve(texture2d<float> in [[texture(0)]], texture2d<float, access::write> out [[texture(1)]],
+    uint2 g [[thread_position_in_grid]]) {
+    if (g.x >= out.get_width() || g.y >= out.get_height()) return;
+    float2 px = 1.0 / float2(out.get_width(), out.get_height()), uv = (float2(g) + 0.5) * px, h = px * 0.5;
+    float3 c = in.sample(smooth, uv).rgb * 4;
+    c += in.sample(smooth, uv + float2(h.x, h.y) * 2).rgb + in.sample(smooth, uv + float2(-h.x, h.y) * 2).rgb + in.sample(smooth, uv
+        + float2(h.x, -h.y) * 2).rgb + in.sample(smooth, uv - h * 2).rgb;
+    c += 2 * (in.sample(smooth, uv + float2(h.x, 0) * 2).rgb + in.sample(smooth, uv - float2(h.x, 0) * 2).rgb + in.sample(smooth, uv
+        + float2(0, h.y) * 2).rgb + in.sample(smooth, uv - float2(0, h.y) * 2).rgb);
+    c /= 16; c = min(c, 60.0);
+    out.write(float4(c, 1), g);
+}
+/// Doubles a blurred picture and lays it on the next sharper one.
+kernel void spread(texture2d<float> small [[texture(0)]], texture2d<float> here [[texture(1)]], texture2d<float,
+    access::write> out [[texture(2)]], uint2 g [[thread_position_in_grid]]) {
+    if (g.x >= out.get_width() || g.y >= out.get_height()) return;
+    float2 uv = (float2(g) + 0.5) / float2(out.get_width(), out.get_height()), r = 1.0 / float2(small.get_width(), small.get_height());
+    float3 c = small.sample(smooth, uv).rgb * 4;
+    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) if (x || y) c += small.sample(smooth, uv + float2(x, y) * r).rgb
+        * (x && y ? 1 : 2);
+    out.write(float4(mix(here.read(g).rgb, c / 16, 0.62), 1), g);
+}
+/// Light to picture: bright colours keep their colour as long as film would, then go to white.
+static float3 develop(float3 c) {
+    c = max(c, 0); float l = grey(c);
+    float top = 9.0; float m = l * (1 + l / (top * top)) / (1 + l);
+    float3 whole_ = c * (m / max(l, 1e-5)), each = c * (1 + c / (top * top)) / (1 + c);
+    float3 r = mix(whole_, each, saturate(0.35 + 0.5 * m));
+    float over = max(max(r.r, r.g), r.b); if (over > 1) r = mix(r / over, float3(1), saturate((over - 1) * 0.6));
+    return saturate(r);
+}
+static float3 encode(float3 c) { return select(1.055 * pow(max(c, 1e-6), 1 / 2.4) - 0.055, 12.92 * c, c <= 0.0031308); }
+kernel void finish(constant Frame& f [[buffer(0)]], texture2d<float> in [[texture(0)]], texture2d<float> glow [[texture(1)]],
+    texture2d<float, access::write> out [[texture(2)]], uint2 g [[thread_position_in_grid]]) {
+    float2 size = f.size.xy, uv = (float2(g) + 0.5) / size;
+    float3 c = in.read(g).rgb;
+    float3 b = glow.sample(smooth, uv).rgb;
+    if (!PRINT) c = c + b * 0.16 * f.aim.w;
+    float2 v = (uv - 0.5) * float2(min(f.size.z, 1.0), min(1 / f.size.z, 1.0)); c *= 1 - PAPER_EDGE * dot(v, v);
+    c = encode(PRINT ? saturate(c * EXPOSURE) : develop(c * EXPOSURE)) * f.tune.z;
+    // grain sits in the middle greys, as it does in film, and hides the steps between dark tones
+    uint k = uint(f.clock.w); float n = chance3(uint3(g, k)) + chance3(uint3(g, k + 7919)) - 1;
+    float l = grey(c); c += n * (0.0045 + GRAIN * sqrt(max(l, 0.0)) * (1 - l)) * step(0.001, f.tune.z);
+    out.write(float4(saturate(c), 1), g);
+}
+/// The picture as the encoder wants it: brightness for every pixel, colour for every four.
+kernel void pack_grey(texture2d<float> in [[texture(0)]], texture2d<float, access::write> out [[texture(1)]],
+    uint2 g [[thread_position_in_grid]]) {
+    out.write(float4((16 + 219 * grey(in.read(g).rgb)) / 255), g);
+}
+kernel void pack_tint(texture2d<float> in [[texture(0)]], texture2d<float, access::write> out [[texture(1)]],
+    uint2 g [[thread_position_in_grid]]) {
+    float3 c = 0.25 * (in.read(g * 2).rgb + in.read(g * 2 + uint2(1, 0)).rgb + in.read(g * 2 + uint2(0, 1)).rgb + in.read(g * 2
+        + uint2(1, 1)).rgb);
+    float y = grey(c); out.write(float4((128 + 224 * float2((c.b - y) / 1.8556, (c.r - y) / 1.5748)) / 255, 0, 1), g);
+}
+/// The picture as plain bytes, for a still.
+kernel void pack_still(texture2d<float> in [[texture(0)]], device uchar4* out [[buffer(0)]], uint2 g [[thread_position_in_grid]]) {
+    out[g.y * in.get_width() + g.x] = uchar4(float4(in.read(g).rgb, 1) * 255 + 0.5);
+}
+"#

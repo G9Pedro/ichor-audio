@@ -24,7 +24,8 @@ test "a desk may not say what needs a part above it" {
 }
 
 test "what is typed wrongly gives back 2, and a hall nobody knows 1" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, eye.Mac } {
+        assert serve(["film", "only.song"]) == 2
         assert serve(["play", "only.song"]) == 2
         assert serve(["play", "none.song", "out.wav"]) == 2
         assert serve(["play", "a.song", "b.wav", "--reverb", "2"]) == 2

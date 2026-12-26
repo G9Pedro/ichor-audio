@@ -1,5 +1,5 @@
-/// Ichor: write music as text, have it played by an orchestra worked out from physics, and hear what a listener would say.
+/// Ichor: write music as text, have it played by an orchestra worked out from physics, hear what a listener would say, and see it.
 Workspace {
-    members: ["composer", "orchestra", "ear", "command"]
+    members: ["composer", "orchestra", "ear", "eye", "command"]
     toolchain: "0.0.22"
 }

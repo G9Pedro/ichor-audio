@@ -1,0 +1,238 @@
+/// The iris. An eye that listens. Its flesh is carved once, in layers: strands that braid and part round hollows, a deeper
+/// weave seen through them, a frill about the pupil. One lamp stands above it to the left. Every note is a fibre strung from
+/// the rim of the pupil; it lights up from the rim outward, shivers as a string does, and is then carried out by those that
+/// follow, high notes above and low ones below. Drums raise folds in the flesh. The pupil is a muscle with weight that opens
+/// to the swell of the music. In a silence the eye closes, and there is nothing.
+namespace eye
+
+priv const IRIS: str = r#"
+// look iris
+// scene iris_f
+// under fibre_v fibre_f fine merge copies 2
+// carve flesh 8192 1024
+// exposure 1.55
+// edge 0.20
+// grain 0.010
+
+constant float RIM = 0.95, SLOW = 0.21;
+constexpr sampler ring(filter::linear, mip_filter::linear, s_address::repeat, t_address::clamp_to_edge, max_anisotropy(8));
+static float close_(constant Frame& f) {
+    float s = f.size.z < 0.7 ? 1.26 : f.size.z < 0.95 ? 1.10 : f.size.z < 1.2 ? 1.00 : 1.50;
+        return s * (1 + 0.022 * f.gaze.z + 0.030 * f.aim.z);
+}
+/// Where the eye is on the picture, and where on the eye a point of the picture lies.
+static float2 middle(constant Frame& f) { return float2(0, f.size.z < 0.7 ? 0.17 : f.size.z < 0.95 ? 0.07 : 0.0)
+    + f.gaze.xy * float2(1.0, 0.8); }
+static float2 to_eye(constant Frame& f, float2 ndc) { return (ndc * float2(max(f.size.z, 1.0), max(1 / f.size.z,
+    1.0)) - middle(f)) / close_(f); }
+static float4 from_eye(constant Frame& f, float2 q) { return float4((q * close_(f) + middle(f)) / float2(max(f.size.z, 1.0),
+    max(1 / f.size.z, 1.0)), 0.5, 1); }
+/// The rim of the pupil. No pupil is quite round, or quite in the middle.
+static float rim_at(constant Frame& f, float2 u) { return f.body.w * (1 + 0.020 * u.x * u.y + 0.030 * (noise(u * 1.7 + 9) - 0.5)
+    + 0.012 * (noise(u * 7 + 3) - 0.5)); }
+constant float2 OFF = float2(-0.014, 0.010);
+
+// the flesh, unrolled: across is the angle, down is the way from the pupil to the edge
+/// How far a point is from the nearest strand of a net whose holes are `n` around and `m` along: 0 on the strand.
+static float2 net(float2 p, float n, float m, uint salt) {
+    p *= float2(n, m); float2 i = floor(p), o = p - i; float a = 9, b = 9; uint id = 0;
+    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+        int2 c = int2(i) + int2(x, y); uint k = uint(((c.x % int(n)) + int(n)) % int(n)) * 733u + uint(c.y + 50) * 91u + salt;
+        float2 d = float2(x, y) + float2(chance(k), chance(k + 1)) * 0.92 + 0.04 - o; d.y *= 0.62; float r = dot(d, d);
+        if (r < a) { b = a; a = r; id = k; } else if (r < b) b = r;
+    }
+    return float2(sqrt(b) - sqrt(a), chance(id + 5));
+}
+kernel void flesh(texture2d<float, access::write> out [[texture(0)]], uint2 g [[thread_position_in_grid]]) {
+    float2 size = float2(out.get_width(), out.get_height()), uv = (float2(g) + 0.5) / size; float part = uv.y, turn = uv.x * 6.2831853;
+    float2 u = float2(cos(turn), sin(turn));
+    // strands wander sideways, more the further out, and never the same way twice round
+    float lean = (noise(float3(u * 2.3, part * 2.6)) - 0.5) * 0.026 + (noise(float3(u * 8, part * 3 + 4)) - 0.5) * 0.013;
+        lean *= smoothstep(0.0, 0.5, part) + 0.15;
+    float x = uv.x + lean, x2 = uv.x + lean * 0.62 + 0.003 * sin(part * 9) + 0.013;
+        float2 v = float2(cos(x * 6.2831853), sin(x * 6.2831853)), w = float2(cos(x2 * 6.2831853), sin(x2 * 6.2831853));
+    float frill = 0.255 + 0.085 * (noise(u * 2.2 + 20) - 0.5) + 0.075 * (noise(u * 9 + 31) - 0.5) + 0.030 * (noise(u * 24 + 7) - 0.5);
+    float outside = smoothstep(frill - 0.02, frill + 0.05, part);
+    // the upper weave: a coarse net with hollows in it, drawn out along the strands, and a finer one inside its threads
+    float2 big = net(float2(x + 0.0035 * (noise(float3(u * 40, part * 9)) - 0.5), part + 0.16 * noise(u * 7)), 46, 2.7, 11),
+        mid = net(float2(x2, part), 84, 4.6, 57), low = net(float2(x + 0.4, part * 1.1), 52, 3.0, 91);
+    float thick = 0.07 + 0.22 * noise(float3(v * 3.5, part * 3)), hole = smoothstep(thick, thick + 0.30, big.x) * smoothstep(0.52,
+        0.60, big.y) * outside * smoothstep(1.0, 0.72, part);
+    float hair = 0, amp = 0.5, much = 0; // hairs inside the strands
+    for (int k = 0; k < 4; k++) { float n = 26.0 * exp2(float(k));
+        float h = noise(float3((k & 1 ? w : v) * n, part * (3.5 + 1.5 * k) + 7 * k)); hair += amp * (1 - abs(2 * h - 1)); much += amp;
+        amp *= 0.72; }
+    hair = pow(hair / much, 1.7);
+    float cords = 1 - smoothstep(0.0, 0.34, mid.x), upper = 0.30 + 0.32 * cords + 0.55 * hair;
+    upper *= 1 - 0.80 * hole; upper += 0.30 * (1 - smoothstep(0.0, 0.20, abs(big.x - thick))) * hole;
+    // inside the frill: the ring muscle, fine and straight, and lower
+    float straight = noise(float3(u * 58, part * 3)) * 0.55 + noise(float3(u * 120, part * 4 + 5)) * 0.45;
+    upper = mix(0.12 + 0.55 * straight * straight + 0.15 * part, upper, outside);
+    upper += 0.42 * exp(-sq((part - frill) / 0.030)) * (0.55 + 0.9 * noise(u * 30 + 3)) + 0.20 * exp(-sq((part - frill - 0.06) / 0.05));
+    // folds that run round it, near the edge, broken here and there
+    for (int k = 0; k < 4; k++) { float at = 0.56 + 0.115 * k + 0.07 * (noise(u * 2.1 + 40 * k) - 0.5) + 0.012 * (noise(u * 26
+        + k) - 0.5); upper -= 0.13 * exp(-sq((part - at) / 0.017)) * smoothstep(0.42, 0.62, noise(u * 3.1 + 70 * k)); }
+    float deep = 0.10 + 0.75 * (1 - smoothstep(0.0, 0.42, low.x)) * (0.25 + 0.75 * noise(float3(w * 70,
+        part * 4))) + 0.25 * noise(float3(w * 130, part * 5));
+    // colour lies unevenly, most of it about the frill
+    out.write(float4(upper, hole, 0.75 * smoothstep(frill + 0.20, frill - 0.10, part + 0.25 * (hair - 0.4)), deep), g);
+}
+
+// the notes
+/// A fibre that is let go glows on for a little, so a chord struck again and again does not blink.
+static float ember(Strand n, float u) { float past = u - max(n.span.y - n.span.x, 0.01);
+    return max(strength(n, u), past > 0 ? 0.62 * strength(n, u - past) * exp(-past * 3.6) : 0.0); }
+struct Fibre { float4 at [[position]]; float2 p; uint id [[flat]]; float side [[flat]]; };
+static float out_from(constant Frame& f, float age) { float a = f.body.w; return a + (RIM - a) * (1 - exp(-max(age, 0.0) * SLOW)); }
+/// The angle of a pitch, from straight down to straight up. The two sides are kin, not twins.
+static float turn_of(constant Frame& f, Strand n, float tone, float side) {
+    float2 fan = f.size.z > 1.2 ? float2(0.20, 0.82) : f.size.z > 0.95 ? float2(0.08, 0.93) : float2(0.05, 0.95);
+    float other = side > 0 ? 0 : 0.060 * (noise(float2(tone * 6.0, 3.0)) - 0.5) + 0.030 * (n.seat.y - 0.5) + 0.016;
+    return (mix(fan.x, fan.y, tone) + other) * 3.14159265 + n.lane.x * 0.030;
+}
+vertex Fibre fibre_v(uint v [[vertex_id]], uint id [[instance_id]], constant Frame& f [[buffer(0)]],
+    constant Strand* notes [[buffer(1)]]) {
+    Strand n = notes[id / 2]; Fibre o; o.id = id / 2; o.side = id & 1 ? 1 : -1; bool skin = n.kind.x > 3.5;
+    float r0 = out_from(f, f.clock.y - n.span.w), r1 = out_from(f, f.clock.y - n.span.z), th = turn_of(f, n, n.tone.x, o.side);
+        bool on = f.clock.x < n.span.y + 1.2;
+    if (n.kind.x > 2.5) r0 = r1 - 0.06;
+    r0 = max((on ? f.body.w : r0) - 0.03, 0.02); r1 = min(on ? RIM : r1 + (skin ? 0.05 : 0.22), 1.0);
+    float2 c = float2(v & 1 ? 1 : -1, v & 2 ? 1 : 0); float wide = skin ? 0.75 : 0.16, r = mix(r0 * cos(wide), r1, c.y);
+    float a = th + c.x * wide; o.p = float2(sin(a) * o.side, -cos(a)) * r / cos(wide); o.at = from_eye(f, o.p + OFF * (1 - r));
+    if (n.span.x > f.clock.x) o.at = float4(2, 2, 2, 1);
+    return o;
+}
+fragment float4 fibre_f(Fibre i [[stage_in]], constant Frame& f [[buffer(0)]], constant Strand* notes [[buffer(1)]]) {
+    Strand n = notes[i.id]; float r = length(i.p), a = f.body.w, part = saturate((r - a) / (RIM - a)), age = -log(max(1 - part,
+        1e-4)) / SLOW, way = f.clock.y - age;
+    float len = max(n.span.w - n.span.z, 0.001), x = (way - n.span.z) / len, loud = hand(n, x), u = f.clock.x - n.span.x;
+    float th = turn_of(f, n, n.tone.x, i.side), mine = atan2(i.p.x * i.side, -i.p.y), px = 1.5 / min(f.size.x,
+        f.size.y) * 2 / close_(f);
+    if (abs(mine) > 3.2) return 0;
+    float seed = n.seat.y * 30 + (i.side > 0 ? 0 : 41), r1 = out_from(f, f.clock.y - n.span.z), r0 = out_from(f, f.clock.y - n.span.w);
+    if (n.kind.x > 3.5) {
+        // a drum raises a fold, and the fold rolls outward and flattens
+        float big = n.tone.z * n.tone.z, at = r1 + 0.10 * (1 - exp(-u * 5.0)) * (0.5 + n.tone.z), e = r - at - (noise(float2(mine * 4,
+            seed)) - 0.5) * 0.045, w = 0.010 + 0.030 * (1 - exp(-u * 4.0));
+        float k = exp(-e * e / (w * w)) * smoothstep(0.75, 0.10, abs(mine - th)) * exp(-u * 1.6);
+            return float4(n.light.rgb * k * big * 0.22 * exp(-u * 6.0), k * big);
+    }
+    // the note runs out along its fibre from the rim, quickly, and is gone from it slowly
+    float lag = u - (r - a) * 0.16, now = lag > 0 ? ember(n, lag) * smoothstep(0.0, 0.035 * saturate((r - a) * 8), lag + 1e-4) : 0,
+        reach = exp(-(r - a) * mix(7.0, 1.6, now));
+    // a string: the wave runs along it, wide in the middle, with the vibrato of the player
+    float swing = now * smoothstep(0.0, 0.10, r - a) * smoothstep(RIM, 0.55, r) * n.lane.z * exp(-max(lag,
+        0.0) * 5.0) * 0.016 * sin(lag * 46 - (r - a) * 26);
+    float slow = (n.kind.x < 3 ? n.kind.z * 0.9 * now * sin(6.2831853 * (n.kind.w * lag)) * sin(3.14159 * part) : 0);
+    float wave = ((noise(float2(r * 6 + seed, th * 9)) - 0.5) * 0.085 + (noise(float2(r * 19,
+        seed * 3)) - 0.5) * 0.024) * smoothstep(0.0, 0.30, part);
+    float d = (mine - th - wave - slow) * r - swing, past = max(r - r1, 0.0), before = max(r0 - r, 0.0);
+    bool drop = n.kind.x > 2.5; int m = drop ? 3 : n.kind.x < 0.5 ? (n.kind.y < 2 ? 3 : 8) : n.kind.x < 1.5 ? 5 : 7;
+    float tail = drop ? exp(-abs(r - r1) * 18) : exp(-past * 16) * smoothstep(0.050 * (0.4 + noise(float2(d * 260, seed))), 0.0,
+        before); if (past > 0) loud = n.tone.z;
+    float power_ = max(loud, now), wide = (n.kind.x < 0.5 ? 0.010 : n.kind.x < 1.5 ? 0.013 : 0.020) * (0.35 + 1.7 * power_) * (0.35
+        + 1.1 * part + 0.35 * now), k = 0, hot = 0;
+    for (int j = 0; j < m; j++) {
+        // every hair has a way of its own, crosses its neighbours, and stops where it likes
+        float c = float(j) / float(m - 1) * 2 - 1, own = chance(uint(j) * 7 + i.id * 19 + uint(i.side + 1)),
+            stray = (noise(float2(r * 11 + own * 40, seed + float(j) * 7)) - 0.5) * 2.4;
+        float e = d - (c * 0.8 + stray * smoothstep(0.0, 0.25, part)) * wide,
+            w = max(0.00135 * (0.55 + 1.2 * power_) * (0.6 + 0.8 * own) * (n.kind.x > 1.5 && !drop ? 1.7 : 1.0), px * 0.55);
+        float h = exp(-e * e / (w * w)) * (0.35 + 0.65 * own) * (0.55 + 0.75 * noise(float2(r * 26 + own * 9, float(j) + seed)));
+        k += h * (j < 2 ? 1 : smoothstep(own * 1.1 + 0.25, own * 1.1, past * 6)); hot += h;
+    }
+    float body = exp(-d * d / sq(wide * 1.2)); k = (k * 0.95 + body * 0.13) * tail; hot = hot * 0.9 + body * 0.30;
+    float on = lag > 0 && f.clock.x < n.span.y + 1.2 ? 1 : 0, lead = 0.55 + 0.75 * n.light.w;
+        float3 c = mix(n.light.rgb, f.lit.rgb, 0.3 * on);
+    float past_ = k * (0.05 + 0.85 * loud * loud) * exp(-age * 0.10), live = on * hot * now * now * reach * 4.9;
+    float seam = smoothstep(a - 0.012, a + 0.006, r); c = mix(c, float3(1, 0.95, 0.88), 0.35 * saturate(live * 0.2));
+    return float4(c * (past_ + live) * lead * seam * (i.side > 0 ? 1.0 : 0.84), 0);
+}
+
+static float3 vivid_(float3 c) { float l = grey(c); return max(mix(float3(l), c, 1.6), 0.0); }
+/// Where the edges of the lids are at a place across the eye: above and below. Shut, they meet a little below the middle.
+static float2 lids(constant Frame& f, float x) {
+    float2 open = f.size.z < 0.7 ? float2(0.99, -1.08) : f.size.z < 1.2 ? float2(0.93, -1.02) : float2(0.74, -0.80);
+    float shut = f.body.z, arch = f.size.z > 1.2 ? 0.20 : 0.30,
+        up = open.x - arch * x * x - 0.05 * x + 0.03 * f.gaze.z + f.gaze.y * 0.6, down = open.y + 0.20 * x * x + 0.02 * x;
+        float meet = -0.30 + 0.10 * x * x;
+    return float2(mix(up, meet, shut), mix(down, meet - 0.004, smoothstep(0.35, 1.0, shut)));
+}
+fragment float4 iris_f(Lit i [[stage_in]], constant Frame& f [[buffer(0)]], texture2d<float> none [[texture(0)]],
+    texture2d<float> fibres [[texture(1)]], texture2d<float> flesh_ [[texture(5)]]) {
+    float2 q = to_eye(f, float2(i.uv.x * 2 - 1, 1 - i.uv.y * 2)), flat_ = q; float r0 = length(q); q -= OFF * saturate(1 - r0);
+    float r = length(q); float2 u = q / max(r, 1e-4); float a = rim_at(f, u), part = (r - a) / (RIM - a), px = 2 / min(f.size.x,
+        f.size.y) / close_(f);
+    float2 edge = lids(f, flat_.x); float gap = min(edge.x - flat_.y, flat_.y - edge.y);
+    float3 deep = f.slow.rgb, full = mix(deep, vivid_(deep), 0.55), c = 0; float turn = atan2(u.y, u.x) / 6.2831853;
+    // the lamp: up and to the left, a hand's width before the eye
+    float3 lamp = normalize(float3(-0.52, 0.62, 0.62));
+    if (r < 1.12 && gap > -0.12) {
+        float p = saturate(part);
+        // as the pupil opens the strands are pushed together and buckle; as it closes they are drawn straight
+        float slack = (f.body.w - 0.17) * 0.20 * sin(p * 21 + 5 * noise(u * 7)) * p * (1 - p) * noise(u * 11 + 5);
+        float2 uv = float2(turn + slack, p), t = float2(1.0 / 8192, 1.0 / 1024);
+            float lod = max(log2(px / (6.2831853 * max(r, 0.05)) * 8192), 0.0);
+        float4 me = flesh_.sample(ring, uv, level(lod)), under = flesh_.sample(ring, uv + float2(dot(f.gaze.xy, float2(-u.y,
+            u.x)) * 0.05 / max(r, 0.2), dot(f.gaze.xy, u) * 0.4), level(lod + 0.5));
+        float s = max(exp2(lod), 1.0), fold = fibres.sample(smooth, i.uv, level(1)).a; float2 k = 2.0 / f.size.xy;
+        float2 du = float2(t.x * s * 1.5, 0), dv = float2(0, max(t.y * s, 0.0012));
+        // the slope across the strands, and along them
+        float across = (flesh_.sample(ring, uv + du, level(lod)).r - flesh_.sample(ring, uv - du,
+            level(lod)).r) / (2 * du.x * 6.2831853 * max(r, 0.1)), along = (flesh_.sample(ring, uv + dv,
+            level(lod)).r - flesh_.sample(ring, uv - dv, level(lod)).r) / (2 * dv.y * (RIM - a));
+        float2 rise = (float2(-u.y, u.x) * across + u * along) * 0.020;
+        rise += float2(fibres.sample(smooth, i.uv + float2(k.x, 0) * 2, level(2)).a - fibres.sample(smooth, i.uv - float2(k.x, 0) * 2,
+            level(2)).a, fibres.sample(smooth, i.uv - float2(0, k.y) * 2, level(2)).a - fibres.sample(smooth, i.uv + float2(0,
+            k.y) * 2, level(2)).a) * 2.2;
+        float3 n = normalize(float3(-rise, 1)); float lit = saturate(dot(n, lamp)) * 1.35;
+        // what stands between a point and the lamp keeps the light from it
+        float shade = 0, step_ = 0.011; float2 to = normalize(lamp.xy);
+        for (int j = 1; j <= 5; j++) { float2 z = q + to * step_ * float(j); float zr = length(z);
+            float h = flesh_.sample(ring, float2(atan2(z.y, z.x) / 6.2831853 + slack, saturate((zr - a) / (RIM - a))), level(max(lod,
+            1.0))).r; shade = max(shade, (h - me.r - 0.10 * float(j)) * 1.5); }
+        lit *= 1 - 0.80 * saturate(shade);
+        // a lens in front of it gathers the lamp on the far side
+        float2 far = q - float2(0.30, -0.36); float pool = 0.42 + 1.25 * exp(-dot(far,
+            far) * 3.2) + 0.25 * exp(-sq((r - 0.80) / 0.10)) * saturate(dot(u, float2(0.64, -0.77)));
+        float3 outer = mix(full, deep, 0.25) * float3(0.80, 0.95, 1.10), inner = mix(vivid_(f.edge.rgb), full, 0.45) * float3(1.15,
+            0.92, 0.62);
+        float3 skin = mix(outer, inner, me.b), below = full * float3(0.55, 0.75, 1.0) * 0.30;
+        float awake = (0.22 + 0.78 * f.edge.w + 0.35 * f.gaze.w + 0.45 * f.body.y) * (1 - 0.35 * f.form.z);
+        c = mix(skin * (0.05 + 0.95 * sq(me.r)) * lit, below * (0.05 + 1.5 * sq(under.a)) * (0.4 + 0.6 * lit),
+            saturate(me.g * 0.92)) * pool * awake * 0.62;
+        // the wet on every strand
+        c += float3(1, 0.96, 0.9) * pow(saturate(dot(n, normalize(lamp + float3(0, 0, 1)))), 48.0) * 0.085 * (1 - me.g) * pool * awake;
+        // the fibres that have sounded, lying in the weave: some strands pass over them. their light goes on through the flesh
+        float3 l0 = fibres.sample(smooth, i.uv, level(0)).rgb, l2 = fibres.sample(smooth, i.uv, level(2)).rgb,
+            l4 = fibres.sample(smooth, i.uv, level(4)).rgb, l6 = fibres.sample(smooth, i.uv, level(6)).rgb;
+        c *= 1 - 0.45 * saturate(grey(l2)); c += l0 * (0.45 + 0.85 * me.r) * (0.75 + 0.45 * lit);
+        c += (l2 * 0.10 + l4 * 0.34) * (0.25 + 1.1 * me.r + 0.9 * me.g * under.a) + l6 * 0.55 * (0.15 + sq(me.r)
+            + 0.8 * me.g * under.a);
+        // the ruff at the very edge of the pupil, and the dark into which it falls
+        c *= smoothstep(-0.004, 0.012, r - a) * (0.35 + 0.65 * smoothstep(0.0, 0.075, r - a));
+            c += inner * 0.05 * exp(-sq((r - a - 0.007) / 0.006)) * noise(u * 90) * pool;
+        // the edge of the iris goes under the white, and the white is in the dark
+        float limb = smoothstep(RIM + 0.035, RIM - 0.13, r + 0.02 * (noise(u * 6) - 0.5)); c *= limb * limb;
+        c += (float3(0.008, 0.007, 0.007) + deep * 0.010 + l6 * 0.03) * smoothstep(RIM - 0.03, RIM + 0.08, r) * exp(-max(r - RIM,
+            0.0) * 16.0) * smoothstep(1.12, 1.03, r) * pool;
+        // the shadow of the upper lid lies across it
+        c *= 0.10 + 0.90 * smoothstep(0.0, 0.34, edge.x - flat_.y); c *= 0.45 + 0.55 * smoothstep(0.0, 0.14, flat_.y - edge.y);
+        // and the lamp stands in the wet of the eye, small, bent by it, and stays where it is when the eye turns
+        float2 w = (flat_ + f.gaze.xy * 0.55 / close_(f) - float2(-0.150, 0.190)) * (1 + 1.4 * dot(flat_, flat_));
+            w = float2(w.x * 0.93 + w.y * 0.37, -w.x * 0.37 + w.y * 0.93); w.x += 2.2 * w.y * w.y;
+        float2 b = abs(w) - float2(0.014, 0.034); float box = length(max(b, 0.0)) + min(max(b.x, b.y), 0.0) - 0.007, soft = 0.0022 + px;
+        c += float3(1.0, 0.96, 0.90) * (smoothstep(soft, -soft, box) * mix(0.50, 2.6, smoothstep(-0.035, 0.040,
+            w.y)) + 0.030 * exp(-max(box, 0.0) * 26)) * (0.6 + 0.4 * awake);
+        // and once more, faint and upside down, from the back of the lens
+        float2 z = flat_ - f.gaze.xy * 0.4 / close_(f) - float2(0.075, -0.095);
+            c += float3(0.75, 0.85, 1.0) * 0.045 * smoothstep(0.020, 0.004, length(z * float2(1.5, 1.0))) * smoothstep(a, a - 0.02, r);
+    } 
+    // the lids: skin in the dark, and one wet line where the lower one meets the eye
+    float open = smoothstep(-0.004, 0.010, gap); float3 light_ = fibres.sample(smooth, i.uv, level(6)).rgb;
+    c *= open; c += (light_ * 0.030 + deep * 0.010) * exp(-max(-gap, 0.0) * 9) * 0.6 * (1 - open) * (1 - 0.8 * f.body.z);
+    c += (float3(1, 0.95, 0.9) * 0.030 + light_ * 0.10) * exp(-sq((flat_.y - edge.y - 0.004) / 0.0045)) * smoothstep(0.9, 0.2,
+        abs(flat_.x)) * (1 - f.body.z);
+    return float4(c, 1);
+}
+"#

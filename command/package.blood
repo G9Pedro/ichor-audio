@@ -1,4 +1,4 @@
-/// The one command in front of the composer, the orchestra and the ear.
+/// The one command in front of the composer, the orchestra, the ear and the eye.
 Package {
     name: "ichor"
     entry: "ichor.main"
@@ -7,5 +7,6 @@ Package {
         Dep { name: "composer", source: .Path { path: "../composer" }, caps: [.Fs, .Env, .Stdio] }
         Dep { name: "orchestra", source: .Path { path: "../orchestra" }, caps: [.Fs, .Env, .Stdio, .Clock, .Scheduler] }
         Dep { name: "ear", source: .Path { path: "../ear" }, caps: [.Fs, .Env, .Stdio, .Clock, .Scheduler] }
+        Dep { name: "eye", source: .Path { path: "../eye" }, caps: [.Fs, .Env, .Stdio, .Clock, .Scheduler], allow_ffi: true }
     ]
 }

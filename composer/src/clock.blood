@@ -208,7 +208,7 @@ pub fn Song.strong_ticks(s: Song) -> Vec<i64> {
 
 /// A phrase, from tick to tick.
 @derive(Copy)
-priv struct Phrase { priv from: i64, priv to: i64, priv sec: u64 }
+pub struct Phrase { pub from: i64, pub to: i64, priv sec: u64 }
 
 /// The phrases: as the author gives them, or where the tune breathes, or every four bars.
 pub fn Song.phrases(s: Song) -> Vec<Phrase> {

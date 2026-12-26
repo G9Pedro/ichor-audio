@@ -1,0 +1,39 @@
+/// The shapes a film can have, and how a look should fill each. Every shape is composed for itself: how much the lens sees,
+/// where the horizon or the brush stands, and which part stays clear of the words and buttons that apps lay over a film.
+namespace eye
+
+/// One shape.
+pub struct Shape {
+    priv name: str
+    /// Width and height, as a proportion.
+    priv wide: u64
+    priv high: u64
+    /// Half the height the lens sees at a distance of one.
+    priv lens: f64
+    /// Where the horizon stands, from -1 at the bottom to 1 at the top.
+    priv horizon: f64
+    /// The part nobody covers: left, right, bottom, top, from -1 to 1.
+    priv clear: (f64, f64, f64, f64)
+}
+/// All of them.
+priv fn shapes() -> Vec<Shape> {
+    [
+        Shape { name: "vertical", wide: 9, high: 16, lens: 0.60, horizon: 0.10, clear: (-0.90, 0.76, -0.60, 0.78) }
+        Shape { name: "portrait", wide: 4, high: 5, lens: 0.50, horizon: 0.10, clear: (-0.90, 0.84, -0.70, 0.84) }
+        Shape { name: "square", wide: 1, high: 1, lens: 0.46, horizon: 0.16, clear: (-0.90, 0.90, -0.80, 0.86) }
+        Shape { name: "landscape", wide: 16, high: 9, lens: 0.36, horizon: 0.24, clear: (-0.90, 0.90, -0.84, 0.86) }
+    ]
+}
+/// Finds a shape by name.
+priv fn find_shape(name: str) -> Shape fails { Trouble } {
+    for x in shapes() { if x.name == name { return x.clone() } }
+    fail Trouble { says: "there is no format called $name; there is ${listed([x.name.clone() for x in shapes()])} and all" }
+}
+/// Width and height in pixels when the short side has `short`.
+pub fn Shape.pixels(s: Shape, short: u64) -> (u64, u64) {
+    if s.wide <= s.high { (short, short * s.high / s.wide / 2 * 2) } else { (short * s.wide / s.high / 2 * 2, short) }
+}
+/// Whether a film in this shape is asked for by a `format`: one shape, several with spaces between, or `all`.
+priv fn wanted(format: str, name: str) -> bool { format == "all" || words_in(format).contains(name) }
+/// Whether that is more than one film.
+priv fn several(format: str) -> bool { format == "all" || format.contains(" ") }

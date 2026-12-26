@@ -1,0 +1,304 @@
+/// What must stay true: colour means harmony, light comes with the sound, a frame is always the same frame, nothing flashes.
+namespace eye
+
+priv const SONG: str = r#"title "t"
+key C major
+metre 4/4
+tempo 60
+seed 4
+part tune = violin 8 octave 5 as tune
+part low = cello 6 octave 3 as bass
+part harp = harp octave 4 as engine
+part drum = snare as drum
+section a bars 4
+chords | C | G7 | C | Fm |
+tune: | f 1q rq 3q rq | 5q rq 4q rq | 1h rh | R |
+harp: | f rq 1q rq 5q | rq 1q rq 5q | rh 1h | R |
+"#
+priv const ONCE: str = r#"title "t"
+key C major
+metre 4/4
+tempo 60
+seed 4
+part tune = violin 1 octave 5 as tune
+section a bars 2
+chords | C | G7 |
+tune: | f 1w | R |
+"#
+priv const ALONE: str = r#"title "t"
+key C major
+metre 4/4
+tempo 60
+seed 4
+part tune = violin 8 octave 5 as tune
+section a bars 2
+chords | C | Fm |
+tune: | f 1q rq 3q rq | 4q rq 1q rq |
+"#
+priv const RAIN: str = r#"// look rain
+// scene s
+// under a b fine merge
+// over c d copies 3 ringing
+// push e f
+// tank vertical 10 20 square 30 40
+// step g 120 5
+// settle h
+// states 2
+// exposure 1.5
+
+// not a setting: scene z
+"#
+priv fn small(look: str) -> Style { Style { look: look.clone(), format: "vertical", width: 90, height: 160, grain: 1.0 } }
+priv fn chord(name: str) -> composer.Chord {
+    let head = "title \"t\"\nkey C major\nmetre 4/4\ntempo 60\npart tune = violin 1 octave 4 as tune\nsection a bars 1\n"
+    let s = composer.read_song("${head}chords | $name |\ntune: | 1w |\n")
+    s.chords[0].chord.clone()
+}
+priv fn shade(name: str) -> Hue { let c = chord(name); colour_of(brightness(c, 0), 0.0) }
+/// How far apart two colours are, on the plane where equal steps look equal.
+priv fn apart(a: Hue, b: Hue) -> f64 {
+    let (s0, c0) = std.f64.sin_cos(a.h * PI / 180.0)
+    let (s1, c1) = std.f64.sin_cos(b.h * PI / 180.0)
+    let (u, v, l) = (a.c * c0 - b.c * c1, a.c * s0 - b.c * s1, a.l - b.l)
+    std.f64.sqrt(u * u + v * v + l * l)
+}
+priv fn warm(h: Hue) -> bool { h.h > 20.0 && h.h < 110.0 }
+
+test "major is warm and light, minor is cold and dark" {
+    for n in ["C", "G", "D"] { assert warm(shade(n)) }
+    for n in ["Cm", "Fm", "Gm"] { let h = shade(n); assert !warm(h) && h.h > 200.0 && h.h < 290.0 }
+    assert shade("C").l > shade("Cm").l
+}
+test "chords that share notes share colour" {
+    assert apart(shade("C"), shade("G")) < apart(shade("C"), shade("Fm"))
+    assert apart(shade("Fm"), shade("Cm")) < apart(shade("Fm"), shade("G"))
+}
+test "a dominant pulls, home rests" {
+    assert tension(chord("C"), 0) < 0.05
+    assert tension(chord("G7"), 0) > tension(chord("G"), 0)
+    assert tension(chord("G"), 0) > tension(chord("C"), 0)
+}
+test "a dominant that falls home is felt as a homecoming" {
+    let s = tell(composer.read_song(SONG), "")
+    assert s.chords[2].cadence > 0.3
+    assert s.chords[1].cadence < s.chords[2].cadence && s.chords[3].cadence < s.chords[2].cadence
+}
+test "flashes are counted as WCAG counts them" {
+    let still: Vec<f64> = Vec.filled(120, 0.4)
+    assert flashes(still, 60.0) == 0
+    let (fast, slow, faint): (Vec<f64>, Vec<f64>, Vec<f64>) = ([], [], [])
+    for i in 0..120u64 {
+        fast.push(if i / 6 % 2 == 0 { 0.1 } else { 0.6 })
+        slow.push(if i / 30 % 2 == 0 { 0.1 } else { 0.6 })
+        faint.push(if i / 6 % 2 == 0 { 0.30 } else { 0.36 })
+    }
+    assert flashes(fast, 60.0) >= 4
+    assert flashes(slow, 60.0) == 1
+    assert flashes(faint, 60.0) == 0
+}
+/// The most flashes a quarter of a tile sees in a second when every point of a picture is one of two colours by its place and the frame.
+priv fn seen_by_points(red: bool, on: [f32; 3], off: [f32; 3], lit: (u64, u64, u64) -> bool) -> Vec<u64> {
+    let (w, h): (u64, u64) = (120, 160)
+    let p = Points.new(red, w, h, TILES, 60.0)
+    for i in 0..120u64 {
+        let l: Vec<[f32; 3]> = []
+        for k in 0..w * h { l.push(if lit(k % w / FINE, k / w / FINE, i) { on } else { off }) }
+        p.see(l)
+    }
+    p.finish()
+    p.worst
+}
+/// Everything on and off five times a second.
+priv fn fast(_: u64, _: u64, i: u64) -> bool { i / 6 % 2 == 0 }
+priv const LIT: [f32; 3] = [0.6, 0.6, 0.6]
+priv const DIM: [f32; 3] = [0.1, 0.1, 0.1]
+test "saturated red has a limit of its own" {
+    let (red, grey): ([f32; 3], [f32; 3]) = ([0.8, 0.0, 0.0], [0.17, 0.17, 0.17])
+    // the same brightness, so only the colour tells them apart
+    for n in seen_by_points(false, red, grey, fast) { assert n == 0 }
+    for n in seen_by_points(true, red, grey, fast) { assert n >= 4 }
+    // no red in it, a red that stays red, and a red that comes and goes once a second
+    for n in seen_by_points(true, LIT, DIM, fast) { assert n == 0 }
+    for n in seen_by_points(true, red, [0.4, 0.0, 0.0], fast) { assert n == 0 }
+    let slow = seen_by_points(true, red, grey) { (_: u64, _: u64, i: u64) -> bool => i / 30 % 2 == 0 }
+    for n in slow { assert n == 1 }
+}
+/// The stretch that some settings ask for.
+priv fn asked(s: Story, words: str, sound: Option<f64>) -> Reach fails { Trouble } {
+    let w = Wish { all: [] }
+    w.read(words)?
+    w.reach(s, sound)?
+}
+test "a film and its check cover the same stretch" {
+    let s = tell(composer.read_song(SONG), "")
+    let whole = asked(s, "look water", .Some(s.length + 3.0))?
+    assert whole.from == -1.2 && whole.to == s.length + 3.0 && whole.up == 0.6
+    let early = asked(s, "lead 4\nup 0", .None)?
+    assert early.from == -4.0 && early.up == 0.0 && early.to == s.last + 2.0
+    // a cut that begins when everything is over
+    let failed = try { let _ = asked(s, "from ${s.length}", .Some(1.0))?; s.last + 0.05 > s.length } catch { Trouble { .. } => true }
+    assert failed
+}
+test "a piece with one note keeps its time" {
+    let s = tell(composer.read_song(ONCE), "")
+    assert s.notes.len() == 1 && s.chords.len() == 2
+    assert s.chords[1].at > 3.5 && s.chords[1].until > s.chords[1].at + 3.5
+    assert s.notes[0].chord == 0
+}
+test "flashes that only trade places are counted too" {
+    // halves of every tile swap their light ten times a second, so no mean ever changes
+    let swap = seen_by_points(false, LIT, DIM) { (x: u64, _: u64, i: u64) -> bool => (x / 4 + i / 6) % 2 == 0 }
+    for n in swap { assert n >= 4 }
+    // the same swap once a second is calm, and what flashes in less than a quarter of a tile does not count
+    let slow = seen_by_points(false, LIT, DIM) { (x: u64, _: u64, i: u64) -> bool => (x / 4 + i / 30) % 2 == 0 }
+    let small = seen_by_points(false, LIT, DIM) { (x: u64, _: u64, i: u64) -> bool => x % 8 == 0 && i / 6 % 2 == 0 }
+    for n in slow { assert n == 1 }
+    for n in small { assert n == 0 }
+    // broad stripes that pass five times a second count; the same in a third of the rows, a few at a time, do not
+    let stripes = seen_by_points(false, LIT, DIM) { (x: u64, _: u64, i: u64) -> bool => (x * 12 + i * 8) % 96 < 48 }
+    let marks = seen_by_points(false, LIT, DIM) { (x: u64, y: u64, i: u64) -> bool => y % 3 == 0 && (x * 12 + i * 8) % 96 < 48 }
+    for n in stripes { assert n >= 4 }
+    for n in marks { assert n == 0 }
+}
+test "a long film at any rate stays with its sound" {
+    for rate in [23.976f64, 29.97, 59.94, 60.0, 119.88] {
+        let n = (rate * 600.0).to_u64()
+        assert std.f64.abs(tick_of(n, rate).to_f64() / TICKS.to_f64() - n.to_f64() / rate) < 0.0001
+    }
+}
+test "the beginning of a sound is found to a hundredth of a second" {
+    let b = audio.Buffer.silent(48000, 48000)
+    for i in 24000..40000u64 { let x = (0.5 * std.f64.sin(i.to_f64() * 0.06)).to_f32(); b.samples[i * 2] = x; b.samples[i * 2 + 1] = x }
+    let t = onset(b, 0.49) ?? 9.0
+    assert std.f64.abs(t - 0.5) < 0.01
+    assert onset(b, 0.7) is .None
+}
+test "settings say what is wrong with them" {
+    let w = Wish { all: [] }
+    w.read("look ink // paper\n\nformat landscape\nsize 720\n")?
+    let s = w.style()?
+    assert s.look == "ink" && s.width == 1280 && s.height == 720
+    for bad in ["colour red", "size", "size big", "rate 900", "format wide"] {
+        let x = Wish { all: [] }
+        let failed = try { x.read(bad)?; let _ = x.style()?; false } catch { Trouble { .. } => true }
+        assert failed
+    }
+}
+/// What a mistake is answered with.
+priv fn answer(look: str, format: str) -> str needs { std.sys.Fs } {
+    try { let _ = find_look(look)?; let _ = find_shape(format)?; "" } catch { Trouble { says } => says }
+}
+test "a look or a shape that does not exist is answered with those that do" {
+    provide { std.sys.Host } {
+        for x in ["water", "ink", "iris"] { assert answer("fire", "square").contains(x) }
+        for x in ["vertical", "portrait", "square", "landscape"] { assert answer("water", "round").contains(x) }
+        assert answer("no-such-file.metal", "square").contains("no-such-file.metal")
+        assert answer("iris", "landscape") == ""
+    }
+}
+test "a look is read from the lines at its top" {
+    let k = read_look(RAIN)?
+    assert k.name == "rain" && k.scene == "s" && k.exposure == 1.5
+    assert k.under.len() == 1 && k.under[0].fine && k.under[0].merge && !k.under[0].single
+    assert k.over[0].copies == 3 && k.over[0].ringing
+    let t = k.tank ?? Tank { cells: [], step: "", settle: "", rate: 0.0, warm: 0.0, states: 0, push: [] }
+    assert t.rate == 120.0 && t.states == 2 && t.cells.len() == 2 && t.push.len() == 1
+    let failed = try { let _ = read_look("// look rain\n")?; false } catch { Trouble { .. } => true }
+    assert failed
+}
+test "a spring arrives, late, and stays" {
+    let s = Spring { at: 0.0 }
+    for _ in 0..3u64 { s.pull(1.0, 8.0, 1.0) }
+    assert s.at < 0.2
+    for _ in 0..300u64 { s.pull(1.0, 8.0, 1.0) }
+    assert std.f64.abs(s.at - 1.0) < 0.001
+}
+test "the eye is shut in a silence and open on the note that ends it" {
+    let s = tell(composer.read_song(ALONE), "")
+    let g = s.stage(small("iris"))
+    let (from, to) = s.silences(0.75)[0]
+    let f = s.frames(g, small("iris"), 0.0, 480, (0.0, 0.0))
+    let lid: Vec<f64> = [std.simd.f32x4.to_array(x.body)[2].to_f64() for x in f]
+    assert to - from > 0.75 && lid[((to - 0.25) * 60.0).to_u64()] > 0.9
+    assert lid[(to * 60.0).to_u64()] < 0.35
+}
+/// How much brighter one spot has become from one picture to the next, at most.
+priv fn rise(a: Vec<u8>, b: Vec<u8>) -> f64 {
+    let m: f64 = 0.0
+    for i in 0..a.len() / 4 {
+        let d: f64 = 0.0
+        for k in 0..3u64 { d += b[i * 4 + k].to_f64() - a[i * 4 + k].to_f64() }
+        m = std.num.max(m, d)
+    }
+    m
+}
+/// How far two pictures are apart, on average, of 255.
+priv fn between(a: Vec<u8>, b: Vec<u8>) -> f64 {
+    let sum: f64 = 0.0
+    for i in 0..a.len() { sum += std.f64.abs(a[i].to_f64() - b[i].to_f64()) }
+    sum / a.len().to_f64()
+}
+/// Whether this computer can draw. Without a graphics card there is nothing to look at, and the tests that draw have nothing to say.
+priv fn draws() -> bool needs { Mac } {
+    if !(std.os.target() is .MacOs) { return false }
+    Mac.device() is .Some(_)
+}
+test "a note lights up in the frame it sounds in, not one before and not one after" {
+    provide { std.sys.Host, Mac } {
+        if !(std.os.target() is .MacOs) || !draws() { return }
+        let s = tell(composer.read_song(ALONE), "")
+        let style = Style { look: "water", format: "vertical", width: 180, height: 320, grain: 0.0 }
+        let g = s.stage(style)
+        let seen: u64 = 0
+        for k in 1..s.notes.len() {
+            let n = s.notes[k]
+            // only a held note that begins when everything else has gone quiet can be told apart
+            if n.matter != .Hair || s.notes[k - 1].at + s.notes[k - 1].long > n.at - 0.2 { continue }
+            let first = std.f64.ceil(n.at * 60.0 - 0.5).to_i64()
+            let f = s.frames(g, style, (first - 2).to_f64() / 60.0, 5, (0.0, 0.0))
+            let p = Painter.new(card()?, find_look("water")?, style, s, g, f)?
+            defer p.close()
+            let px: Vec<Vec<u8>> = [p.bytes(i, f[i].reach)? for i in 0..5u64]
+            let (before, then, after) = (rise(px[0], px[1]), rise(px[1], px[2]), rise(px[2], px[3]))
+            assert then > 60.0
+            assert then > 2.0 * before
+            assert then > after
+            seen += 1
+        }
+        assert seen >= 2
+    }
+}
+/// Asked twice, a film is the same to the last bit, and a frame alone is the frame in the film.
+priv fn same(look: str) -> bool needs { std.sys.Fs, Mac } fails { Trouble } {
+    if !(std.os.target() is .MacOs) || !draws() { return true }
+    let s = tell(composer.read_song(SONG), "")
+    let style = small(look)
+    let g = s.stage(style)
+    let film = s.frames(g, style, 11.0, 13, (0.0, 0.0))
+    let one = s.frames(g, style, 11.2, 1, (0.0, 0.0))
+    let p = Painter.new(card()?, find_look(look)?, style, s, g, film)?
+    let again = Painter.new(card()?, find_look(look)?, style, s, g, film)?
+    let q = Painter.new(card()?, find_look(look)?, style, s, g, one)?
+    defer { p.close(); again.close(); q.close() }
+    for i in 0..12u64 { let _ = p.bytes(i, film[i].reach)?; let _ = again.bytes(i, film[i].reach)? }
+    let a = p.bytes(12, film[12].reach)?
+    // what is simulated began a moment earlier in the film, and has all but forgotten it
+    a == again.bytes(12, film[12].reach)? && between(a, q.bytes(0, one[0].reach)?) < 0.5
+}
+test "water is the same film every time" { provide { std.sys.Host, std.tasks.PoolTasks, Mac } { assert same("water")? } }
+test "ink is the same film every time" { provide { std.sys.Host, std.tasks.PoolTasks, Mac } { assert same("ink")? } }
+test "iris is the same film every time" { provide { std.sys.Host, std.tasks.PoolTasks, Mac } { assert same("iris")? } }
+/// Counts the flashes of a look over a short piece, in the tallest shape and in the widest; `eye check` does all of them.
+priv fn calm(look: str) -> bool needs { std.sys.Fs, std.sys.Stdio, Mac } fails { Trouble } {
+    if !(std.os.target() is .MacOs) || !draws() { return true }
+    let s = tell(composer.read_song(SONG), "")
+    let good = true
+    for format in ["vertical", "landscape"] {
+        let style = Style { look: look.clone(), format: format.clone(), width: 90, height: 160 }
+        if !safe(s, find_look(look)?, style, Reach { from: 0.0, to: 5.0, up: 0.0, down: 0.0 })? { good = false }
+    }
+    good
+}
+test "water never flashes more than three times a second" { provide { std.sys.Host, std.tasks.PoolTasks, Mac } { assert calm("water")? } }
+test "ink never flashes more than three times a second" { provide { std.sys.Host, std.tasks.PoolTasks, Mac } { assert calm("ink")? } }
+test "iris never flashes more than three times a second" { provide { std.sys.Host, std.tasks.PoolTasks, Mac } { assert calm("iris")? } }

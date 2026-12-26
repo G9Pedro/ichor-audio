@@ -1,0 +1,159 @@
+/// What the eye asks of the Mac: Metal to draw, CoreVideo to share pictures without copying them, AVFoundation to write
+/// the film. Every call goes straight from Blood to the system; there is no C and no Objective-C in this package.
+namespace eye
+
+/// An object the system owns. Zero never appears: a call that can fail answers with an `Option`.
+@derive(Copy) @repr(transparent) pub struct Obj { priv raw: u64 }
+/// Width, height and depth, as Metal wants them.
+@derive(Copy) @repr(C) pub struct Size { pub w: u64, pub h: u64, pub d: u64 }
+/// The four parts of a colour to clear with.
+@derive(Copy) @repr(C) pub struct Clear { pub r: f64, pub g: f64, pub b: f64, pub a: f64 }
+/// A moment in a film: `value / scale` seconds. `flags` is 1 when it means something.
+@derive(Copy) @repr(C) pub struct Moment { pub value: i64, pub scale: i32, pub flags: u32 = 1, pub epoch: i64 = 0 }
+
+pub extern service Mac {
+    fn device() -> Option<Obj> = "MTLCreateSystemDefaultDevice"
+    fn string(alloc: Option<Obj>, bytes: [u8], code: u32, external: bool) -> Option<Obj> = "CFStringCreateWithBytes"
+    fn spell(s: Obj, mut out: [u8], code: u32) -> bool = "CFStringGetCString"
+    fn release(o: Obj) = "CFRelease"
+    fn copy_out(@ptr mut to: [u8], from: std.ffi.Ptr<u8>, n: u64) -> std.ffi.Ptr<u8> = "memcpy"
+    fn pool() -> Obj = "objc_autoreleasePoolPush"
+    fn drain(p: Obj) = "objc_autoreleasePoolPop"
+
+    @objc("name") fn name(d: Obj) -> Obj
+    @objc("newCommandQueue") fn queue(d: Obj) -> Option<Obj>
+    @objc("newLibraryWithSource:options:error:") fn library(d: Obj, source: Obj, how: Option<Obj>, mut wrong: Option<Obj>) -> Option<Obj>
+    @objc("localizedDescription") fn describe(e: Obj) -> Obj
+    @objc("newFunctionWithName:") fn function(l: Obj, name: Obj) -> Option<Obj>
+    @objc("newComputePipelineStateWithFunction:error:") fn compute(d: Obj, f: Obj, mut wrong: Option<Obj>) -> Option<Obj>
+    @objc("newRenderPipelineStateWithDescriptor:error:") fn render(d: Obj, how: Obj, mut wrong: Option<Obj>) -> Option<Obj>
+    @objc("newBufferWithLength:options:") fn buffer(d: Obj, n: u64, how: u64) -> Option<Obj>
+    @objc("newBufferWithBytes:length:options:") fn buffer_of_notes(d: Obj, @ptr all: [Strand], n: u64, how: u64) -> Option<Obj>
+    @objc("newBufferWithBytes:length:options:") fn buffer_of_frames(d: Obj, @ptr all: [Frame], n: u64, how: u64) -> Option<Obj>
+    @objc("newTextureWithDescriptor:") fn texture(d: Obj, how: Obj) -> Option<Obj>
+    @objc("newTextureWithDescriptor:iosurface:plane:") fn plane(d: Obj, how: Obj, surface: Obj, plane: u64) -> Option<Obj>
+    @objc("contents") fn contents(b: Obj) -> std.ffi.Ptr<u8>
+
+    @objc_class("MTLTextureDescriptor") fn texture_class() -> Obj
+    @objc("texture2DDescriptorWithPixelFormat:width:height:mipmapped:") fn flat(c: Obj, format: u64, w: u64, h: u64, small: bool) -> Obj
+    @objc("setUsage:") fn set_usage(o: Obj, v: u64)
+    @objc("setStorageMode:") fn set_storage(o: Obj, v: u64)
+    @objc("setMipmapLevelCount:") fn set_levels(o: Obj, v: u64)
+
+    @objc_class("MTLRenderPipelineDescriptor") fn render_class() -> Obj
+    @objc("new") fn make(c: Obj) -> Obj
+    @objc("setVertexFunction:") fn set_vertex(o: Obj, f: Obj)
+    @objc("setFragmentFunction:") fn set_fragment(o: Obj, f: Obj)
+    @objc("colorAttachments") fn colours(o: Obj) -> Obj
+    @objc("objectAtIndexedSubscript:") fn at(o: Obj, i: u64) -> Obj
+    @objc("setPixelFormat:") fn set_format(o: Obj, v: u64)
+    @objc("setBlendingEnabled:") fn set_blending(o: Obj, on: bool)
+    @objc("setRgbBlendOperation:") fn set_blend_how(o: Obj, v: u64)
+    @objc("setSourceRGBBlendFactor:") fn set_from(o: Obj, v: u64)
+    @objc("setDestinationRGBBlendFactor:") fn set_onto(o: Obj, v: u64)
+    @objc("setSourceAlphaBlendFactor:") fn set_from_alpha(o: Obj, v: u64)
+    @objc("setDestinationAlphaBlendFactor:") fn set_onto_alpha(o: Obj, v: u64)
+    @objc_class("MTLRenderPassDescriptor") fn pass_class() -> Obj
+    @objc("renderPassDescriptor") fn pass(c: Obj) -> Obj
+    @objc("setTexture:") fn set_target(o: Obj, t: Obj)
+    @objc("setLoadAction:") fn set_load(o: Obj, v: u64)
+    @objc("setStoreAction:") fn set_store(o: Obj, v: u64)
+    @objc("setClearColor:") fn set_clear(o: Obj, move c: Clear)
+
+    @objc("commandBuffer") fn commands(q: Obj) -> Obj
+    @objc("retain") fn keep(o: Obj) -> Obj
+    @objc("commit") fn commit(c: Obj)
+    @objc("waitUntilCompleted") fn wait(c: Obj)
+    @objc("status") fn status(c: Obj) -> i64
+    @objc("GPUStartTime") fn began(c: Obj) -> f64
+    @objc("GPUEndTime") fn ended(c: Obj) -> f64
+    @objc("computeCommandEncoder") fn compute_encoder(c: Obj) -> Obj
+    @objc("renderCommandEncoderWithDescriptor:") fn render_encoder(c: Obj, how: Obj) -> Obj
+    @objc("blitCommandEncoder") fn blit_encoder(c: Obj) -> Obj
+    @objc("generateMipmapsForTexture:") fn shrink(e: Obj, t: Obj)
+    @objc("endEncoding") fn end(e: Obj)
+    @objc("setComputePipelineState:") fn set_compute(e: Obj, p: Obj)
+    @objc("setRenderPipelineState:") fn set_render(e: Obj, p: Obj)
+    @objc("setBuffer:offset:atIndex:") fn set_buffer(e: Obj, b: Obj, from: u64, at: u64)
+    @objc("setVertexBuffer:offset:atIndex:") fn set_vertex_buffer(e: Obj, b: Obj, from: u64, at: u64)
+    @objc("setFragmentBuffer:offset:atIndex:") fn set_fragment_buffer(e: Obj, b: Obj, from: u64, at: u64)
+    @objc("setTexture:atIndex:") fn set_texture(e: Obj, t: Obj, at: u64)
+    @objc("setFragmentTexture:atIndex:") fn set_fragment_texture(e: Obj, t: Obj, at: u64)
+    @objc("dispatchThreads:threadsPerThreadgroup:") fn dispatch(e: Obj, move all: Size, move group: Size)
+    @objc("drawPrimitives:vertexStart:vertexCount:instanceCount:baseInstance:")
+    fn draw(e: Obj, kind: u64, first: u64, n: u64, copies: u64, base: u64)
+
+    @objc_class("NSMutableDictionary") fn dictionary_class() -> Obj
+    @objc("setObject:forKey:") fn put(d: Obj, v: Obj, k: Obj)
+    @objc_class("NSNumber") fn number_class() -> Obj
+    @objc("numberWithLongLong:") fn number(c: Obj, v: i64) -> Obj
+    @objc_class("NSURL") fn url_class() -> Obj
+    @objc("fileURLWithPath:") fn url(c: Obj, path: Obj) -> Obj
+
+    @objc("pixelBufferPool") fn pixel_pool(a: Obj) -> Option<Obj>
+    fn pixels(alloc: Option<Obj>, pool: Obj, mut out: Option<Obj>) -> i32 = "CVPixelBufferPoolCreatePixelBuffer"
+    fn surface(p: Obj) -> Option<Obj> = "CVPixelBufferGetIOSurface"
+    fn tag(p: Obj, key: Obj, value: Obj, mode: u32) = "CVBufferSetAttachment"
+
+    @objc_class("AVAssetWriter") fn writer_class() -> Obj
+    @objc("assetWriterWithURL:fileType:error:") fn writer(c: Obj, url: Obj, kind: Obj, mut wrong: Option<Obj>) -> Option<Obj>
+    @objc_class("AVAssetWriterInput") fn input_class() -> Obj
+    @objc("assetWriterInputWithMediaType:outputSettings:") fn input(c: Obj, media: Obj, how: Option<Obj>) -> Obj
+    @objc("setExpectsMediaDataInRealTime:") fn set_live(i: Obj, on: bool)
+    @objc_class("AVAssetWriterInputPixelBufferAdaptor") fn adaptor_class() -> Obj
+    @objc("assetWriterInputPixelBufferAdaptorWithAssetWriterInput:sourcePixelBufferAttributes:")
+    fn adaptor(c: Obj, i: Obj, how: Option<Obj>) -> Obj
+    @objc("addInput:") fn add_input(w: Obj, i: Obj)
+    @objc("setShouldOptimizeForNetworkUse:") fn set_quick(w: Obj, on: bool)
+    @objc("setMovieTimeScale:") fn set_movie_scale(w: Obj, v: i32)
+    @objc("setMediaTimeScale:") fn set_media_scale(i: Obj, v: i32)
+    @objc("startWriting") fn start(w: Obj) -> bool
+    @objc("startSessionAtSourceTime:") fn session(w: Obj, move t: Moment)
+    @objc("endSessionAtSourceTime:") fn end_session(w: Obj, move t: Moment)
+    @objc("isReadyForMoreMediaData") fn ready(i: Obj) -> bool
+    @objc("appendPixelBuffer:withPresentationTime:") fn append(a: Obj, p: Obj, move t: Moment) -> bool
+    @objc("appendSampleBuffer:") fn append_sound(i: Obj, s: Obj) -> bool
+    @objc("markAsFinished") fn finish_input(i: Obj)
+    @objc("performSelectorInBackground:withObject:") fn aside(w: Obj, what: Obj, with: Option<Obj>)
+    fn selector(name: Obj) -> Obj = "NSSelectorFromString"
+    @objc("error") fn trouble(w: Obj) -> Option<Obj>
+
+    @objc_class("AVURLAsset") fn asset_class() -> Obj
+    @objc("URLAssetWithURL:options:") fn asset(c: Obj, url: Obj, how: Option<Obj>) -> Obj
+    @objc("tracksWithMediaType:") fn tracks(a: Obj, media: Obj) -> Obj
+    @objc("firstObject") fn first(a: Obj) -> Option<Obj>
+    @objc_class("AVAssetReader") fn reader_class() -> Obj
+    @objc("assetReaderWithAsset:error:") fn reader(c: Obj, a: Obj, mut wrong: Option<Obj>) -> Option<Obj>
+    @objc_class("AVAssetReaderTrackOutput") fn output_class() -> Obj
+    @objc("assetReaderTrackOutputWithTrack:outputSettings:") fn output(c: Obj, t: Obj, how: Option<Obj>) -> Obj
+    @objc("addOutput:") fn add_output(r: Obj, o: Obj)
+    @objc("startReading") fn start_reading(r: Obj) -> bool
+    @objc("copyNextSampleBuffer") fn next_sound(o: Obj) -> Option<Obj>
+}
+
+/// Something went wrong that the person at the keyboard should hear about.
+@derive(Show) pub struct Trouble { pub says: str }
+
+const UTF8: u32 = 0x08000100
+
+/// A string the system can read. It lives until the pool it was made in is drained or it is released.
+priv fn text(t: str) -> Obj needs { Mac } fails { Trouble } {
+    match Mac.string(.None, std.bytes.of_str(t), UTF8, false) {
+        .Some(s) => s
+        .None => fail Trouble { says: "the system could not read \"$t\"" }
+    }
+}
+/// The words of a system string.
+priv fn words_of(s: Obj) -> str needs { Mac } {
+    let room: Vec<u8> = Vec.filled(8192, 0)
+    if !Mac.spell(s, mut room, UTF8) { return "?" }
+    let n: u64 = 0
+    while n < room.len() && room[n] != 0 { n += 1 }
+    std.text.from_utf8_slice(room[0..n]) ?? "?"
+}
+/// Turns a missing object into a failure that says what was wanted, and what the system had to say about it.
+priv fn need(o: Option<Obj>, wrong: Option<Obj>, what: str) -> Obj needs { Mac } fails { Trouble } {
+    if o is .Some(x) { return x }
+    let why = if wrong is .Some(e) { words_of(Mac.describe(e)) } else { "no reason given" }
+    fail Trouble { says: "$what: $why" }
+}
