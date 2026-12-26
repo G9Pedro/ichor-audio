@@ -241,7 +241,7 @@ priv fn Part.strung(p: Part, notes: Vec<Note>, long: f32) -> Row {
 
 /// How much stands between a stroke at 0.8 and the level its channel is made for.
 fn trim(who: str) -> f32 { for (w, g) in TRIMS { if w == who { return g } }; 1.0 }
-const TRIMS: [(str, f32); 23] = [("kick", 0.7593766), ("backbeat", 1.6797153), ("crossstick", 2.2456114), ("hat", 0.017834553), ("halfhat", 0.02355422), ("openhat", 0.01576177), ("foothat", 0.03262659), ("ride", 0.0040879683), ("ridebell", 0.010765966), ("crash", 0.07881779), ("lowtom", 0.23506036), ("hightom", 0.10236845), ("claps", 0.45359862), ("snaps", 1.1237963), ("shaker", 0.6132106), ("ebass", 0.510006), ("guitar", 0.8586754), ("epiano", 0.5504331), ("synthbass", 0.95414746), ("synthpluck", 1.0823885), ("synthpad", 1.2232726), ("synthbrass", 0.7315103), ("synthlead", 0.6984594)]
+const TRIMS: [(str, f32); 23] = [("kick", 0.7593766), ("backbeat", 1.6797153), ("crossstick", 2.2456114), ("hat", 0.017834553), ("halfhat", 0.02355422), ("openhat", 0.01576177), ("foothat", 0.03262659), ("ride", 0.0040879683), ("ridebell", 0.010765966), ("crash", 0.07881779), ("lowtom", 0.23506036), ("hightom", 0.10236845), ("claps", 0.45359862), ("snaps", 1.1237963), ("shaker", 0.59058994), ("ebass", 0.510006), ("guitar", 0.8586754), ("epiano", 0.5504331), ("synthbass", 0.95414746), ("synthpluck", 1.0823885), ("synthpad", 1.2232726), ("synthbrass", 0.7315103), ("synthlead", 0.6984594)]
 
 /// One part through its channel: what goes to the speakers.
 fn Score.channel(s: Score, i: u64, long: f32, kicks: Vec<(f32, f32)>, stops: Vec<f32>) -> Row needs { std.tasks.Tasks } {

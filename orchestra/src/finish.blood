@@ -65,6 +65,8 @@ pub fn toll(raw: [f32], done: [f32]) -> Toll {
 
 /// The tallest a sample may stand, a little under full so that nothing between the samples pokes out.
 const ROOF: f32 = 0.84
+/// The tallest anything may stand between the samples, in decibels.
+const CEILING: f32 = -1.0
 /// The most a peak may be leaned on, in decibels. Past this a drum starts to push the orchestra around.
 const LEAN: f32 = 3.0
 
@@ -127,6 +129,9 @@ pub fn Hall.print(h: Hall, loudness: f32, shine: f32) -> (audio.Buffer, Toll) {
     }
     let raw = out.samples.clone()
     settle(mut out.samples, loudness, 0.09)
+    // what a loudspeaker draws between two samples can stand taller than both; a shop or a feed that squeezes the file adds a little more
+    let over = audio.measure_lufs(out.samples.view_of(), 48000u32).true_peak_dbtp - CEILING
+    if over > 0.0 { let g = std.f32.exp(-over * 0.11512925); for x in mut out.samples { x *= g } }
     let t = toll(raw.view_of(), out.samples.view_of())
     (out, t)
 }

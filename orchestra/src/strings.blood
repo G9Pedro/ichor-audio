@@ -79,7 +79,7 @@ pub struct Fiddle { pub dull: f32, pub ring: f32, pub reach: f32, pub press: f32
 pub const VIOLIN: Fiddle = Fiddle { dull: 0.015, ring: 0.9955, reach: 0.115, press: 0.34, rate: 5.9, deep: 0.14, touch: 0.0558, grip: 0.922, haste: 1.722, lean: 0.65, ease_: 1.2, die: 109.0, low: 55.0, hand: 0.01696, hiss: 0.527, thump: 0.147, box: VIOLIN_BOX, first: 0.685, rasp: 0.7, bloom: 0.52, burst: 0.55, dawn: 0.7, sing: 0.5, dark: 2.0, climb: 0.45 }
 pub const VIOLA: Fiddle = Fiddle { dull: 0.017, ring: 0.9950, reach: 0.120, press: 0.34, rate: 5.6, deep: 0.16, touch: 0.0841, grip: 0.8865, haste: 2.869, lean: 0.95, ease_: 1.0, die: 63.3, low: 48.0, hand: 0.0307, hiss: 0.291, thump: 0.846, box: VIOLA_BOX, first: 0.615, rasp: 0.55, bloom: 0.48, burst: 0.95, dawn: 0.57, sing: 0.5, dark: 2.0, climb: 0.45, rises: -0.1 }
 pub const CELLO: Fiddle = Fiddle { dull: 0.02, ring: 0.9945, reach: 0.125, press: 0.36, rate: 5.3, deep: 0.17, touch: 0.03998, grip: 0.5685, haste: 1.221, lean: 0.9, ease_: 0.8, die: 51.8, low: 36.0, hand: 0.00606, hiss: 0.987, thump: 0.087, box: CELLO_BOX, first: 0.482, rasp: 0.45, bloom: 0.48, burst: 0.9, dawn: 0.6, flesh: 3000.0, sing: 0.5, dark: 2.0, climb: 0.25, rises: -0.15 }
-pub const BASS: Fiddle = Fiddle { dull: 0.02, ring: 0.9930, reach: 0.130, press: 0.38, rate: 4.8, deep: 0.035, touch: 0.163, grip: 0.914, haste: 2.47, lean: 0.85, ease_: 1.2, die: 47.4, low: 28.0, hand: 0.02417, hiss: 0.3043, thump: 1.0, box: BASS_BOX, first: 0.011, rasp: 0.9, bloom: 0.35, burst: 0.5, dawn: 0.53, pull: 0.14, sing: 0.5, dark: 2.0, climb: 0.4 }
+pub const BASS: Fiddle = Fiddle { dull: 0.025, ring: 0.9930, reach: 0.130, press: 0.38, rate: 4.8, deep: 0.035, touch: 0.163, grip: 0.914, haste: 2.47, lean: 0.85, ease_: 1.2, die: 47.4, low: 28.0, hand: 0.02417, hiss: 0.3043, thump: 1.0, box: BASS_BOX, first: 0.011, rasp: 0.9, bloom: 0.15, burst: 0.5, dawn: 0.8, pull: 0.14, sing: 0.5, dark: 2.0, climb: 0.4 }
 
 const HOLD: u64 = 4096
 /// How easily the string twists, against how easily it moves sideways.
@@ -87,6 +87,10 @@ const TWIST: f32 = 0.35
 /// How much the hair hisses.
 const ROSIN: f32 = 0.10
 
+/// The heaviest a bow can press before the string chokes grows with its speed and as it nears the bridge (Schelleng 1973).
+/// Players begin at the same share of that, soft or loud: held notes, and strokes off the string. Once a held note is
+/// running round the string they lean in, the more the louder, so that its corner stays one corner.
+const SHARE: [f32; 2] = [0.78, 0.75]
 /// How much of its weight a bow has before it moves, how hard it rests on the string between two strokes that are close,
 /// and how many seconds a string rings on once the finger leaves it.
 const HEEL: f32 = 0.30
@@ -220,7 +224,7 @@ fn Fiddle.player(f: Fiddle, line: Vec<Note>, seat: u32, seats: u32, off: bool, l
             let grow = if note.slur { 0.0f32 } else { std.num.clamp(f.burst * (std.num.max(loud, 0.35) - 0.35) - f.bloom, -0.6, 0.25) * std.num.clamp((note.long - 0.3) / 0.7, 0.0, 1.0) * std.f32.exp(-u / 0.32) }
             want_v = if on { dir * (0.035 + 0.40 * loud * loud + 0.10 * loud) * (1.0 + grow) } else { 0.0 }
             let bite = if note.slur { 1.0f32 } else { 1.0 + 0.5 * std.f32.exp(-u * 18.0) }
-            want_p = if on { press * f.lean * (0.62 + 0.62 * loud) * bite * (if note.slur && !crossed { 1.0f32 } else { 1.0 - (1.0 - f.dawn) * std.f32.exp(-100.0 * u * u) }) * std.f32.abs(want_v) / (reach * 0.5) } else { 0.0 }
+            want_p = if on { press * f.lean * mix(SHARE[0], 0.62 + 0.62 * loud, if note.slur && !crossed { 1.0f32 } else { 1.0 - std.f32.exp(-20.0 * u * u) }) * bite * (if note.slur && !crossed { 1.0f32 } else { 1.0 - (1.0 - f.dawn) * std.f32.exp(-100.0 * u * u) }) * std.f32.abs(want_v) / (reach * 0.5) } else { 0.0 }
             // with the next note close by, the bow stops on the string and quiets it
             let rests = !on && !off && u > 0.0 && idx + 1 < line.len() && line[idx + 1].at - note.at - note.long < 0.25
             if rests { want_p = REST }
@@ -232,7 +236,7 @@ fn Fiddle.player(f: Fiddle, line: Vec<Note>, seat: u32, seats: u32, off: bool, l
                 going = t >= 0.0 && t < 1.0
                 let full = 0.05 + 0.34 * loud * loud + 0.14 * loud
                 want_v = if going { dir * full * f.haste * std.f32.sin(PI * (t - 0.14) / 1.16) } else { 0.0 }
-                want_p = if going { press * f.grip * (0.90 + 0.30 * loud) * full / (reach * 0.5) * std.f32.sin(PI * t) } else { 0.0 }
+                want_p = if going { press * f.grip * SHARE[1] * full / (reach * 0.5) * std.f32.sin(PI * t) } else { 0.0 }
             }
             hold = if off { if going { f.ring } else { std.f32.exp(-0.11512925 * f.die / hz(now)) } } else if on { f.ring } else { f.ring - 0.030 }
         }

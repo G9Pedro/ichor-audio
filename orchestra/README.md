@@ -19,7 +19,7 @@ ichor orchestra play cup.full.notes cup.wav
 - **A band**: drums, cymbals, hands, electric bass and guitar with their amplifiers, an electric piano and five synthesisers, each on a channel of a mixing desk. [BAND.md](BAND.md) says who is in it and what the desk can do.
 - **Players**: wind players practise a note until it speaks quickly and in tune, and keep what they learned in `habits/`, in the folder `ICHOR` names or the one you are in. Delete a file there and that player practises again.
 - **The hall**: a building of walls, balconies, steps and people. The first echoes, the tail and the lowest octave all come from the same walls, for every chair. Main, side and close microphones. No instrument can send out a wave its body is too small to push. [HALL.md](HALL.md) shows how to choose a hall, change it, build one, and make a part warmer or brighter.
-- **Things that are not instruments**: big drums, something thrown past, glass, a ratchet, a coin, a switch, a crate, a stone, a door, a bowed cymbal. [SOUNDS.md](SOUNDS.md) says how to ask for them.
+- **Things that are not instruments**: big drums, something thrown past, glass, a ratchet, a coin, a switch, a crate, a stone, a door, a bowed cymbal, a cymbal swell. [SOUNDS.md](SOUNDS.md) says how to ask for them.
 - **Playing together**: every desk hears the others through the hall and tunes, times and balances a little to them, and free strings and drums ring along. Both are on unless the page says `together 0` or `ringing 0`.
 
 ## The page it reads
