@@ -1,0 +1,64 @@
+// Nobody has anywhere to be. The flute hums what the kettle is about to say.
+title  "Nowhere To Be"
+key    Eb major
+metre  4/4
+tempo  84
+hall   ROOM
+feel   pocket
+swing  59
+style  groove
+allow U04 "the same evening, somebody else talks"
+seed   4
+
+cell hum = Bb4e C5e Eb5q. F5e G5e
+
+part tune  = flute 1 as tune
+part clar  = clarinet 1 as counter
+part keys  = epiano 1 as pad
+part low   = bass 1 as bass
+part chop  = guitar 1 as engine
+part kick  = kick 1 as drum
+part stick = crossstick 1 as drum
+part back  = backbeat 1 as drum
+part hat   = hat 1 as drum
+part foot  = foothat 1 as drum
+part snap  = snaps 3 as drum
+part shake = shaker 1 as drum
+part ride  = ride 1 as drum
+
+section kettle bars 4 "two chords and a kettle"
+  chords | Abmaj9 | Gm7 | Fm9 | Bb13sus4 |
+  keys: | mf [s: G3+Bb3+C4+Eb4 _ _ _ _ _ . G3+Bb3+C4+Eb4 _ . . . Eb4 . F4 .] | [s: F3+Bb3+D4 _ _ _ _ _ . F3+Bb3+D4 _ . . . D4 . C4 .] | [s: Eb3+G3+Ab3+C4 _ _ _ _ _ . Eb3+G3+Ab3+C4 _ . . . C4 . D4 .] | [s: Eb3+G3+Ab3+C4 _ _ _ _ _ _ _ . . . . . . . .] |
+  clar: | R*2 | p < re Ab3e C4q. D4e Eb4q | mp C4h. rq |
+  tune: | R*3 | rq p (hum[1..3]) re |
+  snap: | mp rq xq rq xq | %*3 |
+  foot: | R*2 | mp rq xq rq xq | % |
+
+section hum bars 8 phrases 4+4 "somebody starts to hum"
+  lead tune
+  peak 6:3
+  chords | Abmaj9 | Gm7 | Fm9 | Bb13sus4 Bb7 | Abmaj9 | Gm7 C7 | Fm9 | Bb7sus4 |
+  tune: | mf re (hum) | [s: F5 _ _ _ D5 _ _ _ Bb4 _ _ _ . . . .] | re C5e Eb5q. F5e Ab5q | G5q F5q D5q rq | re (hum) | [s: Bb5 _ _ _ _ _ G5 _ E5! _ _ _ G5 _ _ _] | f Ab5e G5e F5q. Eb5e C5q | Eb5q. D5s C5s Bb4h |
+  keys: | mp [s: G3+Bb3+C4+Eb4 _ _ _ _ _ . G3+Bb3+C4+Eb4 _ . . . . . . .] | [s: F3+Bb3+D4 _ _ _ _ _ . F3+Bb3+D4 _ . . . . . . .] | [s: Eb3+G3+Ab3+C4 _ _ _ _ _ . Eb3+G3+Ab3+C4 _ . . . . . . .] | [s: Eb3+G3+Ab3+C4 _ _ _ _ _ . D3+F3+Ab3+C4 _ _ _ _ . . . .] | [s: G3+Bb3+C4+Eb4 _ _ _ _ _ . G3+Bb3+C4+Eb4 _ . . . . . . .] | [s: F3+Bb3+D4 _ _ _ _ _ . . E3+Bb3+C4! _ _ _ _ _ . .] | [s: Eb3+G3+Ab3+C4 _ _ _ _ _ . Eb3+G3+Ab3+C4 _ . . . . . . .] | [s: Eb3+Ab3+Bb3 _ _ _ _ _ . D3+F3+Ab3 _ _ _ _ . . . .] |
+  low:  | pizz mf [s: Ab1 _ _ . . . . Ab1 _ . Eb2 _ . . G1 _] | [s: G1 _ _ . . . . G1 _ . D2 _ . . F#1! _] | [s: F1 _ _ . . . . F1 _ . C2 _ . . A1! _] | [s: Bb1 _ _ . . . . Bb1 _ . F1 _ . . G1 _] | [s: Ab1 _ _ . . . . Ab1 _ . Eb2 _ . . G1 _] | [s: G1 _ _ . . . . . C2 _ . . G1 _ E1! _] | [s: F1 _ _ . . . . F1 _ . C2 _ . . A1! _] | [s: Bb1 _ _ . . . . Bb1 _ . F1 _ . . G1 _] |
+  kick: | mf [s: X . . . . . . x . . X . . . . .] | % | % | [s: X . . . . . . x . . X . . x . .] | [s: X . . . . . . x . . X . . . . .] | % | % | [s: X . . . . . . x . . X . . x . .] |
+  stick: | mf [s: . . . . X . . . . . . . X . . .] | %*7 |
+  hat:  | mp [s: x . x o x . x . x . x o x . x o] | %*7 |
+  shake: | R*4 | p [s: x o x o x o x o x o x o x o x o] | %*3 |
+
+section talk bars 8 phrases 4+4 "and somebody hums back"
+  lead clar
+  peak 5:3
+  chords | Abmaj9 | Gm7 | Fm9 | Bb13sus4 Bb7 | Abmaj9 | Gm7 C7 | Fm9 Bb7 | Ebmaj9 |
+  tune: | mf R | rh re Bb5e C6e D6e | Eb6q. C6e Ab5q rq | rh rs Ab5s G5s F5s D5q | f re (hum) | [s: Bb5 _ _ _ _ _ G5 _ E5! _ _ _ G5 _ _ _] | Ab5q. G5e F5q D5q | mp > Eb5h. rq |
+  clar: | f re Bb3e C4e Eb4q. F4e G4e | [s: F4 _ _ _ D4 _ _ _ . . . . . . . .] | re C4e Eb4q. F4e Ab4q | G4q F4q rh | mf Eb4q. G4e Bb4q Ab4q | G4h E4h! | F4q. Eb4e D4q Ab3q | mp > G3h. rq |
+  chop: | mp [s: . . . . Eb4+G4+C5 . . . . . . . Eb4+G4+C5 . . .] | [s: . . . . D4+F4+Bb4 . . . . . . . D4+F4+Bb4 . . .] | [s: . . . . Eb4+Ab4+C5 . . . . . . . Eb4+Ab4+C5 . . .] | [s: . . . . Eb4+Ab4+C5 . . . . . . . D4+Ab4+C5 . . .] | [s: . . . . Eb4+G4+C5 . . . . . . . Eb4+G4+C5 . . .] | [s: . . . . D4+F4+Bb4 . . . . . . . E4+G4+Bb4! . . .] | [s: . . . . Eb4+Ab4+C5 . . . . . . . D4+F4+Ab4 . . .] | [s: Eb4+G4+D5 _ _ _ _ _ _ _ . . . . . . . .] |
+  low:  | mf [s: Ab1 _ _ . . . . Ab1 _ . Eb2 _ . . G1 _] | [s: G1 _ _ . . . . G1 _ . D2 _ . . F#1! _] | [s: F1 _ _ . . . . F1 _ . C2 _ . . A1! _] | [s: Bb1 _ _ . . . . Bb1 _ . F1 _ . . G1 _] | [s: Ab1 _ _ . . . . Ab1 _ . Eb2 _ . . G1 _] | [s: G1 _ _ . . . . . C2 _ . . G1 _ E1! _] | [s: F1 _ _ . . . . . Bb1 _ . . D2 _ . .] | Eb2h. rq |
+  keys: | mp [s: G3+Bb3+C4+Eb4 _ _ _ _ _ . G3+Bb3+C4+Eb4 _ . . . . . . .] | [s: F3+Bb3+D4 _ _ _ _ _ . F3+Bb3+D4 _ . . . . . . .] | [s: Eb3+G3+Ab3+C4 _ _ _ _ _ . Eb3+G3+Ab3+C4 _ . . . . . . .] | [s: Eb3+G3+Ab3+C4 _ _ _ _ _ . D3+F3+Ab3+C4 _ _ _ _ . . . .] | [s: G3+Bb3+C4+Eb4 _ _ _ _ _ . G3+Bb3+C4+Eb4 _ . . . . . . .] | [s: F3+Bb3+D4 _ _ _ _ _ . . E3+Bb3+C4! _ _ _ _ _ . .] | [s: Eb3+G3+Ab3+C4 _ _ _ _ _ . . D3+F3+Ab3+C4 _ _ _ _ _ . .] | F3+G3+Bb3+D4w |
+  kick: | mf [s: X . . . . . . x . . X . . . . .] | % | % | [s: X . . . . . . x . . X . . x . .] | [s: X . . . . . . x . . X . . . . .] | % | [s: X . . . . . . x X . . . . . . .] | Xq rh. |
+  stick: | R*8 |
+  back: | mf [s: . . . . X . . o . o . . X . . .] | %*6 | R |
+  snap: | mp rq xq rq xq | %*6 | R |
+  hat:  | mp [s: x . x o x . x . x . x o x . x o] | %*6 | R |
+  shake: | p [s: x o x o x o x o x o x o x o x o] | %*6 | R |
+  ride: | R*7 | mp xw |

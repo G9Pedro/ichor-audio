@@ -1,0 +1,124 @@
+// The launcher film. "Good Hands", cut to the picture: a bass and somebody snapping while the boxes come down, a stop,
+// a groove that grows with every click, and the whole tune at once when Play is pressed.
+title  "Press Play"
+key    D major
+metre  4/4
+tempo  108
+hall   SMALL
+feel   pocket
+swing  54
+style  groove
+allow U01 "the bass has its own idea; the brass answers it later"
+allow D01 "it starts loud on purpose"
+seed   5
+
+cell call = [s: F#4 . . E4 . . D4 . . . A3 . B3 . D4 .]
+
+part trump  = trumpet 2 octave 4 as tune
+part bone   = trombone 1 octave 3 as tune
+part chop   = guitar 1 as engine
+part keys   = epiano 1 as pad
+part low    = ebass 1 as bass
+part kick   = kick 1 as drum
+part back   = backbeat 1 as drum
+part hat    = hat 1 as drum
+part open   = openhat 1 as drum
+part ghost  = shaker 1 as drum
+part clap   = claps 6 as drum
+part snap   = snaps 3 as drum
+part toms   = lowtom 1 as drum
+part tomh   = hightom 1 as drum
+part crash  = crash 1 as drum
+
+section mess bars 2 "it is all coming down and nobody minds"
+  chords | Em7 | A7sus4 A7 |
+  low:  | mf [s: E1 . . E1 . E2 . . D2 . . B1 . D2 E2 .] | [s: A1 . . A1 . A2 . . G2 . . E2 . C#2 D2 .] |
+  snap: | mf rq xq rq xq | rq xq rh |
+  kick: | mf [s: X . . . . . . . X . . . . . . .] | [s: X . . . . . . . X . x . X . . .] |
+  toms: | R | f rh rq [s: . . x X] |
+  tomh: | R | f rh rq [s: x x . .] |
+
+section app bars 1 "wait"
+  chords | Gmaj9 |
+  others rest
+  keys: | mf < F#3+A3+B3+D4w |
+  low: | mf G1e* rq. rh |
+  snap: | mf rq xq rq xq |
+
+section pick bars 2 phrases 1+1 "one of those, and one of those"
+  chords | Gmaj7 | F#m7 |
+  low:  | mf [s: G1 . . G1 . . G2 . G1 . B1 . D2 . F#1 .] | f [s: F#1 . . F#1 . . F#2 . F#1 . A1 . C#2 . E2 .] |
+  kick: | mf [s: X . . x . . x . . . X . . x . .] | f [s: X . . x . . x . X . . . X . X .] |
+  back: | mf [s: . . . . X . . o . o . . X . . o] | f [s: . . . . X . . o x . x . X X X X] |
+  hat:  | mf [s: x . x o x . x . x . x o x . x .] | [s: x . x o x . x . x x x x X x X x] |
+  chop: | mf [s: . . . A3+B3+F#4 . . A3+B3+F#4 . . . . A3+B3+F#4 . . A3+B3+F#4 .] | [s: . . . A3+C#4+E4 . . A3+C#4+E4 . . . . A3+C#4+E4 . . A3+C#4+E4 .] |
+  keys: | mp F#3+A3+B3+D4h. rq | mf < E3+A3+C#4w |
+
+section play bars 2 phrases 1+1 "there"
+  chords | Gmaj9 | F#m7 |
+  crash: | f Xw | R |
+  kick: | f [s: X . . . X . . . X . . . X . x .] | [s: X . . . X . . . X . . . X . . x] |
+  back: | f [s: . . . . X . . o . o . . X . . o] | % |
+  clap: | f rq Xq rq Xq | % |
+  hat:  | mf [s: x o . o x o . o x o . o x o . o] | % |
+  open: | mf [s: . . X . . . X . . . X . . . X .] | % |
+  ghost: | mp [s: x x X x x x X x x x X x x x X x] | % |
+  low:  | f [s: G1 . . G1 . . G2 . G1 . B1 . D2 . F#1 .] | [s: F#1 . . F#1 . . F#2 . F#1 . A1 . C#2 . A#1! .] |
+  chop: | mf [s: . . . A3+B3+F#4 . . A3+B3+F#4 . . . . A3+B3+F#4 . . A3+B3+F#4 .] | [s: . . . A3+C#4+E4 . . A3+C#4+E4 . . . . A3+C#4+E4 . . A3+C#4+E4 .] |
+  trump: | f [s: F#5 . . E5 . . D5 . . . A4 . B4 . D5 .] | [s: E5 _ _ _ _ . . C#5 _ . . . A4 . C#5 .] |
+  bone:  | f [s: F#4 . . E4 . . D4 . . . A3 . B3 . D4 .] | [s: E4 _ _ _ _ . . C#4 _ . . . A3 . C#4 .] |
+  keys: | mf F#3+A3+B3+D4h. rq | E3+A3+C#4h. rq |
+
+section own bars 2 phrases 1+1 "come and look at this"
+  chords | Bm9 | Em7 A7 |
+  low:  | mf [s: B1 . . B1 . . B2 . A1 . B1 . D2 . E2 .] | mf [s: E1 . . E1 . E2 . . A1 . . . A1 . . .] |
+  kick: | mf [s: X . . . . . . . X . . . . . x .] | mf [s: X . . . . . . . X . . . X . . .] |
+  snap: | mf rq xq rq xq | rq xq rh |
+  hat:  | mp [s: x . x o x . x . x . x o x . x .] | R |
+  chop: | p (call-2) | R |
+  keys: | mp F#3+A3+C#4+D4h. rq | mf < E3+G3+B3+D4h E3+G3+C#4h |
+  back: | R | rh mf < [s: . . . . x x X X] |
+
+section sheep bars 2 phrases 1+1 "bigger"
+  peak 1:1
+  chords | Gmaj9 . Gmaj9 . | F#m7 . Bm7 . |
+  crash: | ff Xw | R |
+  kick: | f [s: X . . . X . . . X . . . X . x .] | [s: X . . . X . . . X . . . X . x .] |
+  back: | f [s: . . . . X . . X X . . . X . . o] | [s: . . . . X . . o . o . . X . . o] |
+  clap: | f rq Xq rq Xq | % |
+  hat:  | mf [s: x o . o x o . o x o . o x o . o] | % |
+  open: | mf [s: . . X . . . X . . . X . . . X .] | % |
+  ghost: | mf [s: x x X x x x X x x x X x x x X x] | % |
+  low:  | f [s: G1 . . G1 . . G2 . G1 . B1 . D2 . F#1 .] | [s: F#1 . . F#1 . . F#2 . B1 . B1 . D2 . E2 .] |
+  chop: | f [s: . . . A3+B3+F#4 . . A3+B3+F#4 . . . . A3+B3+F#4 . . A3+B3+F#4 .] | [s: . . . A3+C#4+E4 . . A3+C#4+E4 . . . . A3+D4+F#4 . . A3+D4+F#4 .] |
+  trump: | ff [s: D5 . . C#5 . . B4 . . . F#4 . A4 . B4 .] | [s: E5 _ _ _ . . C#5 _ D5 _ _ _ . . B4 .] |
+  bone:  | ff [s: D4 . . C#4 . . B3 . . . F#3 . A3 . B3 .] | [s: E4 _ _ _ . . C#4 _ D4 _ _ _ . . B3 .] |
+  keys: | mf F#3+A3+B3+D4h. rq | E3+A3+C#4h F#3+A3+D4h |
+
+section again bars 1 "and everybody"
+  chords | Em7 A7 |
+  kick: | f [s: X . . . X . . x X . . . X . X .] |
+  back: | f [s: . . . . X . . o . o . . X . X X] |
+  clap: | f rq Xq rq Xq |
+  hat:  | f [s: x o . o x o . o x o . o x o . o] |
+  open: | f [s: . . X . . . X . . . X . . . X .] |
+  ghost: | mf [s: x x X x x x X x x x X x x x X x] |
+  low:  | f [s: E1 . . E1 . E2 . . A1 . . A1 . C#2 D2 C#2] |
+  chop: | f [s: . . . G3+B3+D4 . . G3+B3+D4 . . . . G3+C#4+E4 . . G3+C#4+E4 .] |
+  trump: | f [s: G4 . B4 . D5 . E5 _ _ _ . C#5 _ _ . .] |
+  bone:  | f [s: G3 . B3 . D4 . E4 _ _ _ . C#4 _ _ . .] |
+  keys: | mf E3+G3+B3+D4h E3+G3+C#4h |
+
+section out bars 2 phrases 1+1 "good night"
+  chords | D6 | D6 |
+  others rest
+  crash: | f Xw | R |
+  kick: | f Xq rh. | R |
+  back: | f Xq rh. | R |
+  clap: | f Xq rh. | R |
+  trump: | f D5e* rq. rh | R |
+  bone: | f F#3e* rq. rh | R |
+  low: | f D1e* rq. mf [s: . . . . . . A1 B1] | D2q rh. |
+  chop: | f A3+D4+F#4e* rq. rh | R |
+  keys: | mf F#3+A3+D4w | p F#3+A3+D4w |
+  snap: | mf rq rq rq xq | rq mp xq rh |

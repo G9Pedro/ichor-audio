@@ -1,0 +1,176 @@
+// Something opens faster than you thought, and then, for a moment, you mean it.
+// The cell is C Eb Ab G. In the dark the A flat frowns; after the breath the same two notes, at the same pitch, smile.
+title  "Launcher"
+key    C minor
+metre  4/4
+tempo  120
+hall   ROOM
+feel   driving
+seed   9
+length 29
+cue 0 hit "start"
+cue 2 cut "window"
+cue 4 hit "play"
+cue 6 cut "blocks"
+cue 8 hit "drop"
+cue 10 cut "field"
+cue 12 hit "slow tick"
+cue 14 hit "tick 1"
+cue 16 cut "island"
+cue 17 hit "first light"
+cue 17.75 hit "second light"
+cue 18.5 light "light"
+cue 20.5 cut "shaders"
+cue 22.5 hit "flip"
+cue 24.5 hit "arrival"
+
+cell four = C5e. Eb5e. Ab5q. G5q
+allow C04 "the picture ends on the last note"
+allow V02 "sections double at the octave on purpose"
+allow L01 "in the island the tune gets two notes, one for each light, and the third light brings all of it"
+
+part first   = violin 12 long as tune
+part second  = violin 10 long as inner
+part violas  = viola 8 long as inner
+part cellos  = cello 8 long as inner
+part basses  = bass 4 pluck as bass
+part fiddle  = violin 1 long as tune
+part flute   = flute 1 long as tune
+part clar    = clarinet 1 long as tune
+part oboe    = oboe 1 long as inner
+part horns   = horn 3 long as tune
+part horntwo = horn 1 long as inner
+part trump   = trumpet 1 long as tune
+part bonea   = trombone 2 long as inner
+part boneb   = trombone 1 long as bass
+part tuba    = tuba 1 long as bass
+part keys    = piano 1 hit as tune
+part left    = piano 1 hit as bass
+part harp    = harp 1 as colour
+part kettle  = timpani 1 hit as drum
+part side    = snare 1 hit as drum
+part pizz    = viola 6 pluck as engine
+part pizzlow = cello 6 pluck as bass
+
+section open bars 3 "a hand opens; a window; play is pressed"
+  lead fiddle clar
+  chords | Fm9 | Dbmaj9 | Cm |
+  harp:   | f [s: C5 . Ab5 .] rq rh | mp Db3+Ab3+F4h$ rh | R*1 |
+  keys:   | f [s: . Eb5 . G5] rq rh | p [s: . C5> . . . Eb5> . . C5> . . F5> . Ab4> . .] | mp [s: . C5 . . . Eb5 . . C5 . . G4 . Eb4 . .] |
+  basses: | mf rs F2e. rh. | mp Db3q. Ab2q. Db3q | mf C3q. G2q. C3q |
+  pizz:   | mf rs Ab3+C4e. rh. | mp [s: . . . Ab3> . . F4> . . . Ab3> . Eb4> . . .] | mp [s: . . . G3> . . Eb4> . . . G3> . C4> . . .] |
+  fiddle: | [s: . . .] pp < G5s _h. p | > _q ppp rq rh | R*1 |
+  clar:   | R*2 | re mf < C4e Eb4e. (Ab4e.~ > G4q.) mp |
+  second: | R*1 | pp (F4w | p < Eb4h. D4q) mp |
+  violas: | R*1 | pp (Ab3w | p < C4h. B3q!) mp |
+  cellos: | R*1 | pp Db3w | p < C3h. G2q mp |
+  kettle: | R*2 | mf C3e re rh. |
+
+section fall bars 2 "a chain of falling thirds, each half as long; then the drop"
+  lead first horns
+  chords | Fm7:h. G7:q | Fm7:w |
+  lift 2:1
+  flute:  | mf < Eb5q rq rh | R*1 |
+  clar:   | rq mf C5q rh | R*1 |
+  first:  | short mp < rh [s: Ab4> . F4> .] rq f | long f Ab5+C6q > rh. |
+  violas: | short mp < rh. [s: D4> B3>! G3> .] f | long f > F4w mp |
+  second: | long mp < (C5h Ab4q G4q) f | f > C5w mp |
+  cellos: | long mp < (C3q D3q) (Eb3e F3e G3e) re f | f F2h. > Eb3q mf |
+  basses: | arco mp < (C3q D3q) (Eb3e F3e G3e) re f | f F2h. > Eb2q mf |
+  horns:  | rh. mp < G3e B3e! f | ff C4e Eb4e Ab4q. G4q.~ |
+  trump:  | R*1 | f C4e Eb4e Ab4q. G4q.~ |
+  bonea:  | R*1 | f > Ab3h. mf C4q |
+  boneb:  | R*1 | f > F3h. mf Eb3q |
+  kettle: | rh rq mp < C3e C3e f | f C3e re rh. |
+  side:   | R*1 | f xe re re xe rh |
+  keys:   | mf Eb5q C5q Ab4e F4e [s: D4 B3! G3 .] | ff F3+C4+Ab4q rh. |
+  left:   | mf C3q D3q Eb3e F3e G3e re | ff F2+C3q rh. |
+
+section field bars 3 "quiet; one slow tick; then five"
+  lead clar first
+  chords | Dbmaj7 | C5:h. Gm7:q | Ab:e. Cm/G:e. Fm:e. Cm/Eb:e. Dm7b5:q |
+  others rest
+  horns:  | mf F4q > _h. p | R*1 | rq. mf < Ab4e.> G4e.> C5e.> f rs |
+  first: | pp Ab5w | pp G5h. rq | short mp < C5e.> Eb5e.> Ab5e.> G5e.> C6e.> f rs |
+  second: | pp Ab4w | R*1 | short mp < [s: Ab4> C5 Eb5 G4> C5 Eb5 F4> Ab4 C5 G4> C5 Eb5 F4> Ab4 D5 .] f |
+  violas: | pp F4w | rh. short mp [s: F4> G4 Bb4 .] | short mp < [s: Eb4> Ab3 C4 Eb4> G3 C4 Ab3> C4 F4 G3> C4 Eb4 Ab3> D4 F4 .] f |
+  cellos: | p < Db3h > Ab3h pp | R*1 | short mf < Ab2e.> G2e.> F2e.> Eb3e.> D3e.> f rs |
+  basses: | pizz mp Db3q rh. | f C3q rh. | pizz mf Ab2e.> G2e.> F2e.> Eb2e.> D2e.> f rs |
+  pizz: | mf [s: . . . F3> . . Ab3> . . . F3> . C4> . . .] | mp [s: C4> . . G3> . . C4> . . G3> . . . . . .] | R*1 |
+  trump: | mp F4q > _q rh | R*1 | rh rs mf < G4e.> C5e.> f rs |
+  keys:   | R*2 | mf C5e. Eb5e. Ab5e. G5e. C6e. rs |
+  left: | R*1 | f C2+C3q rh. | mf Ab2e. G2e. F2e. Eb2e. D2e. rs |
+  kettle: | R*1 | mf C3q rh. | mp < C3e. C3e. F3e. C3e. D3e. f rs |
+  clar: | mf < (F4e. Ab4e. Db5q.~ > C5q) mp | > C5h. pp rq | mp < C5e.> Eb5e.> Ab5e.> G5e.> C6e.> f rs |
+
+section island bars 1 "a note for each light"
+  metre 5/4
+  lead keys
+  chords | Cm:h Cm:q. Ab/C:q. |
+  others rest
+  keys: | hit rq rq mf C4+C5q.^ f Eb4+Eb5q.^ |
+  left: | felt p C3h hit mf C3q.^ f C3q.^ |
+  pizz: | mp [s: G3> . . Eb4> . . G3> .] rq rq rq |
+  cellos: | rq rq pizz mf C3q.^ f C3q.^ |
+  violas: | rq rq long pp < G4q. Ab4q. mp |
+  second: | rq rq rq. ppp < C5q. mp |
+  harp: | rq rq mf C4+G4+C5q.^ f C4+Ab4+Eb5q.^ |
+  basses: | rq rq pizz mf C3q.^ f C3q.^ |
+
+section light bars 3 "the same tune. The floor has changed"
+  metre 4/4
+  key Eb major
+  lead first
+  chords | Ab/Eb:h. Eb:q | Eb/Bb:h. Bb:q | Ab Cb F9/A Bb7sus4 |
+  lift 1:1
+  first: | warm mf < four mf | p Eb6h. > D6q | < Eb5h. mf (C5e Eb5e) f |
+  cellos: | long f > (C4e. Eb4e. Ab4q. > G4q) mp | mf < (G3e. Bb3e. Eb4q. > D4q) mp | mp < Ab3q Gb3q! F3q Ab3q f |
+  second: | long f > C5h. > Bb4q p | pp Bb4w | mp < C5q Cb5q! C5q Bb4q f |
+  violas: | long f > Ab4h. > G4q p | pp G4h. F4q | mp < Eb4w f |
+  basses: | arco f > Eb3w p | p Bb2w | mp < Ab2q Cb3q! A2q! Bb2q f |
+  harp: | f Eb2+C3+Ab3h.$ mp Bb3+G4q$ | R*1 | mf Ab2+Eb3+C4q$ Cb3+Gb3+Eb4q!$ A2+F3+C4q!$ Bb2+Ab3+Eb4q$ |
+  horntwo: | R*2 | mp < Eb4q Eb4q Eb4q F4q f |
+  pizz: | R*1 | mp [s: . . . Bb3> . . Eb4> . . . Bb3> . Bb3> . . .] | mp < [s: Ab3> . Eb4 Ab3> . Eb4 Cb4>! . A3>! C4 . Eb4 Bb3> D4 F4 Ab4] f |
+  keys: | R*2 | mp < [s: Ab5 . . Eb5 Gb5! . Eb5 . A5! . F5 . Bb5 . Ab5 F5] f |
+  flute:  | R*2 | mp < rq rq F5q Ab5q f |
+  oboe:   | R*2 | mp < rq rq C5q Eb5q f |
+  clar:   | R*2 | mp < rq rq A4q! Bb4q f |
+  horns:  | R*2 | mp < rq Gb4q! C4q F4q f |
+  bonea:  | R*2 | p < rh C4q Bb3q mf |
+  boneb:  | R*2 | p < rh F3q F3q mf |
+  side:   | R*2 | rh. roll pp < xq f |
+
+section home bars 2 "everyone, and the lean at last on the downbeat"
+  lead first
+  peak 1:1
+  chords | Eb:h. Bb:q | Eb |
+  first:  | ff (Ab5q~ G5h) > (F5e D5e) mf | f Eb5h > (C5e Eb5e) (Ab5e~ G5e) mp |
+  second: | ff (Ab4q~ G4h) > (F4e D4e) mf | mf > Eb4+G4h. rq p |
+  violas: | ff [s: Eb4> Bb3 Eb4 G4> Bb3 Eb4 G4> Bb3 Eb4 G4> Bb3 Eb4 D4> F4 Bb3 D4] mf | mf > Bb3+Eb4h. rq p |
+  cellos: | ff Eb3h. Bb2q mf | mf > Eb3h. rq p |
+  basses: | ff Eb3h. Bb2q mf | mf > Eb2h. rq p |
+  horns:  | f Eb4q. mf (C4e Eb4e) Ab4e~ F4q | mf > G4h. rq p |
+  horntwo: | f Bb3h. > Bb3q | mp > Bb3h. rq p |
+  trump:  | f (Ab4q~ G4h) > (F4e D4e) mf | mf > Eb4h rh p |
+  bonea:  | f > Bb3h. mf Bb3q | mp > Bb3h rh p |
+  boneb:  | f > Eb3h. mf F3q | mp > Eb3h rh p |
+  tuba:   | f > Eb2h. mf Bb2q | mp > Eb2h rh p |
+  flute: | f (Ab5q~ G5h) > (F5e D5e) mf | mf > Eb5h (C5e Eb5e) (Ab5e~ G5e) mp |
+  clar: | f Bb4h. > Bb4q mf | mp Eb4h (C4e Eb4e) (Ab4e~ G4e) mp |
+  oboe:   | f (Ab4q~ G4h) > (F4e D4e) mf | mp > Eb4h rh p |
+  kettle: | ff Eb3q. f Eb3q. Bb2q | f Eb3e re rh. |
+  side:   | f xe re rq rh | R*1 |
+  pizz: | f [s: G3> . . Bb3> . . Eb4> . . Bb3> . . F4> . D4> .] | R*1 |
+  keys:   | f G4+Bb4+Eb5q. mf Bb4+Eb5q. F4+Bb4q | mf G4+Eb5h rh |
+  left:   | f Eb2+Eb3q. Bb2q. Bb2q | mf Eb2+Eb3h rh |
+  harp:   | f Eb3+Bb3+G4+Eb5h$ rh | mf Eb3+Bb3+G4h$ rh |
+
+section wink bars 1 "a full stop"
+  metre 2/4
+  lead first
+  chords | Eb |
+  others rest
+  basses: | pizz mf Eb3q rq |
+  pizz:   | mf G3+Bb3q rq |
+  first:  | pizz mf Eb5q rq |
+  keys:   | mp Eb5q rq |

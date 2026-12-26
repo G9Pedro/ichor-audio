@@ -1,0 +1,69 @@
+// A small light goes on in a dark house, then the next one, until the whole street is awake.
+// Six notes go round in threes over a pulse in fours, so the pattern never lands in the same place twice in a bar.
+title  "First Light On"
+key    F major
+metre  4/4
+tempo  100
+hall   HALL
+feel   pocket
+style  minimal
+seed   9
+
+part tune   = piano 1 octave 5 as tune
+part high   = violin 12 octave 5 as counter
+part cel    = cello 8 octave 3 as inner
+part arp    = synthpluck 1 as engine
+part bed    = synthpad 1 octave 4 as pad
+part low    = synthbass 1 as bass
+part kick   = kick 1 as drum
+part stick  = crossstick 1 as drum
+part back   = backbeat 1 as drum
+part hat    = hat 1 as drum
+part open   = openhat 1 as drum
+part shake  = shaker 1 as drum
+part clap   = claps 8 as drum
+part crash  = crash 1 as drum
+
+section dark bars 4 "one lamp"
+  chords | Bbmaj9 | F/A | Gm9 | C7sus4 |
+  arp: | pp < [s: D4 F4 A4 C5 F4 A4 D4 F4 A4 C5 F4 A4 D4 F4 A4 C5] | [s: C4 F4 A4 C5 F4 A4 C4 F4 A4 C5 F4 A4 C4 F4 A4 C5] | p < [s: D4 F4 A4 Bb4 F4 A4 D4 F4 A4 Bb4 F4 A4 D4 F4 A4 Bb4] | mp [s: C4 F4 G4 Bb4 F4 G4 C4 F4 G4 Bb4 F4 G4 C4 F4 G4 Bb4] |
+
+section street bars 8 phrases 4+4 "and the next, and the next"
+  lead tune
+  chords | Bbmaj9 | F/A | Gm9 | C7sus4 | Bbmaj9 | F/A | Dm7 | C |
+  tune: | mp rq C5q F5q. G5e | A5h. rq | rq Bb4q F5q. A5e | G5h. rq | mf rq D5q A5q. C6e | C6h A5h | rq A5q F5q. E5e | G5h. rq |
+  arp: | mp [s: D4 F4 A4 C5 F4 A4 D4 F4 A4 C5 F4 A4 D4 F4 A4 C5] | [s: C4 F4 A4 C5 F4 A4 C4 F4 A4 C5 F4 A4 C4 F4 A4 C5] | [s: D4 F4 A4 Bb4 F4 A4 D4 F4 A4 Bb4 F4 A4 D4 F4 A4 Bb4] | [s: C4 F4 G4 Bb4 F4 G4 C4 F4 G4 Bb4 F4 G4 C4 F4 G4 Bb4] | mf [s: D4 F4 A4 C5 F4 A4 D4 F4 A4 C5 F4 A4 D4 F4 A4 C5] | [s: C4 F4 A4 C5 F4 A4 C4 F4 A4 C5 F4 A4 C4 F4 A4 C5] | [s: D4 F4 A4 C5 F4 A4 D4 F4 A4 C5 F4 A4 D4 F4 A4 C5] | [s: C4 E4 G4 C5 E4 G4 C4 E4 G4 C5 E4 G4 C4 E4 G4 C5] |
+  bed: | p F3+A3+C4+D4w | F3+A3+C4w | F3+A3+Bb3+D4w | F3+G3+Bb3+C4w | mp F3+A3+C4+D4w | F3+A3+C4w | F3+A3+C4+D4w | E3+G3+C4w |
+  low:  | R*3 | mp rh. C2q | mf Bb1h. Bb1q | A1h. A1q | D2h. D2q | C2h. C2q |
+  kick: | mp [s: X . . . X . . . X . . . X . . .] | % | % | % | mf [s: X . . . X . . . X . . . X . . .] | % | % | % |
+  stick: | R*4 | mp [s: . . . . x . . . . . . x . . . .] | % | % | % |
+  shake: | R*4 | p [s: x o X o x o X o x o X o x o X o] | % | % | % |
+
+section awake bars 8 phrases 4+4 "every window"
+  sound swell 1:1 0.6 long 4 ring 2.5
+  lead tune
+  peak 7:1
+  chords | Bbmaj9 | F/A | Gm9 | C7sus4 . C . | Bbmaj9 | F/A | Dm9 | C . C/E . |
+  crash: | f Xw | R*3 | Xw | R*3 |
+  tune: | f F5+F6q C6q F6q. G6e | A6h. C6q | Bb5+Bb6q F6q D6q. A5e | G5+G6h. rq | ff D6+D7q A6q D7q. C7e | C6+C7h A5+A6h | F6q. A6e C7q. A6e | G5+G6h. rq |
+  high: | mf < D5w | C5w | mf < D5h F5h | f G5h E5h | f < A5h Bb5h | A5h C6h | ff D6h. C6q | C6h G5h |
+  cel:  | R*4 | f < Bb3h D4h | C4h A3h | ff D4h. E4q | G4h E4h |
+  arp: | f [s: D4 F4 A4 C5 F4 A4 D4 F4 A4 C5 F4 A4 D4 F4 A4 C5] | [s: C4 F4 A4 C5 F4 A4 C4 F4 A4 C5 F4 A4 C4 F4 A4 C5] | [s: D4 F4 A4 Bb4 F4 A4 D4 F4 A4 Bb4 F4 A4 D4 F4 A4 Bb4] | [s: C4 F4 G4 Bb4 F4 G4 C4 F4 G4 C5 E4 G4 C4 E4 G4 C5] | [s: D4 F4 A4 C5 F4 A4 D4 F4 A4 C5 F4 A4 D4 F4 A4 C5] | [s: C4 F4 A4 C5 F4 A4 C4 F4 A4 C5 F4 A4 C4 F4 A4 C5] | [s: D4 F4 A4 C5 F4 A4 D4 F4 A4 C5 F4 A4 D4 F4 A4 E5] | [s: C4 E4 G4 C5 E4 G4 C4 E4 G4 C5 E4 G4 C4 E4 G4 C5] |
+  bed: | f F3+A3+C4+D4w | F3+A3+C4w | F3+A3+Bb3+D4w | F3+G3+Bb3+C4h E3+G3+C4h | F3+A3+C4+D4w | F3+A3+C4w | F3+A3+C4+E4w | E3+G3+C4w |
+  low:  | f [s: Bb1 _ _ . Bb1 _ . Bb1 _ _ . . Bb1 _ C2 _] | [s: A1 _ _ . A1 _ . A1 _ _ . . A1 _ G1 _] | [s: G1 _ _ . G1 _ . G1 _ _ . . G1 _ Bb1 _] | [s: C2 _ _ . C2 _ . C2 _ _ . . C2 _ C2 _] | [s: Bb1 _ _ . Bb1 _ . Bb1 _ _ . . Bb1 _ C2 _] | [s: A1 _ _ . A1 _ . A1 _ _ . . A1 _ C2 _] | [s: D2 _ _ . D2 _ . D2 _ _ . . D2 _ D2 _] | [s: C2 _ _ . C2 _ . E2 _ _ . . E2 _ C2 _] |
+  kick: | f [s: X . . . X . . . X . . . X . . .] | %*6 | [s: X . . . X . . . X . . . X . X .] |
+  back: | f [s: . . . . X . . . . . . . X . . .] | %*7 |
+  clap: | mf rq Xq rq Xq | %*7 |
+  hat:  | mf [s: x o . o x o . o x o . o x o . o] | %*7 |
+  open: | mf [s: . . X . . . X . . . X . . . X .] | %*7 |
+  shake: | mf [s: x o X o x o X o x o X o x o X o] | %*7 |
+
+section morning bars 4 "and it is just morning"
+  sound swell 1:1 0.35 long 2.2 ring 3
+  lead tune
+  chords | Bbmaj9 | F/A | Gm9 | Fadd9 |
+  others rest
+  tune: | mf > F5q C5q F5q. G5e | mp > A5h. rq | p Bb4q F5q D5q. C5e | pp A4+C5+F5w |
+  arp:  | mp > [s: D4 F4 A4 C5 F4 A4 D4 F4 A4 C5 F4 A4 D4 F4 A4 C5] | p > [s: C4 F4 A4 C5 F4 A4 C4 F4 A4 C5 F4 A4 C4 F4 A4 C5] | pp > [s: D4 F4 A4 Bb4 F4 A4 D4 F4 A4 Bb4 F4 A4 D4 . . .] | R |
+  bed:  | mp F3+A3+C4+D4w | p F3+A3+C4w | F3+A3+Bb3+D4w | pp F3+G3+A3+C4w |
+  cel:  | mp > Bb2w | A2w | p > G2w | pp F2w |

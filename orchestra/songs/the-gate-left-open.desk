@@ -1,0 +1,23 @@
+steady 0.32
+mix vsolo 6 -6
+mix csolo 6 -6
+mix clar 4 -6
+mix oboe 3 -7
+mix flute 3 -7
+mix harp 4 -6
+mix lone 3 -8
+ride 0 0
+ride 39 0
+ride 42 -1.5
+ride 57.5 -1.5
+ride 60 0
+mix tuba.tuba 2.5
+mix lone.horn -3
+mix flute.flute 5
+mix csolo.cello 3.5
+mix basses.bass -3
+mix cellos.cello -3
+mix trump.trumpet -4
+mix boneb.trombone -3
+mix second.violin.pluck -4.5
+mix cellos.cello.pluck 3

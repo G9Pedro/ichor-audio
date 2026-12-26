@@ -1,0 +1,17 @@
+loudness -13.5
+ringing 0
+together 0
+kit open
+mix tune 13 -2
+mix clar 9 -2
+mix low 20 2
+mix kick -3
+mix stick -4
+mix snap 1
+mix hat 3
+mix foot 3
+mix shake 3
+mix ride 8
+mix keys 1
+mix chop -4
+cut chop 240 6500

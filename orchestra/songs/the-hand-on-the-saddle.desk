@@ -1,0 +1,27 @@
+steady 0.3
+mix vsolo 5 -6
+mix csolo 5 -6
+mix flute 5 -5
+mix cellos -2 -99
+mix basses -2 -99
+mix clar 3 -6
+mix harp 5 -5
+mix wood 5 -8
+mix block 4 -8
+mix shake 3 -5
+ride 0 4
+ride 11 4
+ride 12.39 2.5
+ride 17.89 2
+ride 20.89 0
+ride 23.99 0
+ride 24.34 -1.8
+ride 24.99 -1.8
+ride 26.39 0
+ride 27.39 4
+ride 31.39 3
+ride 33.89 0
+ride 48.39 0
+ride 50.89 4
+equaliser first 3300 -4
+equaliser second 3300 -3

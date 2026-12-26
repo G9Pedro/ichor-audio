@@ -1,0 +1,17 @@
+steady 0.23
+tone tune warm
+tone brass warm
+tone horn warm
+mix tune -8.5 -6
+mix step -14 -9
+mix step.cello 10 -7
+mix step.cello.long -10 -7
+mix glint -5 -7
+mix reins 2 -9
+mix hoof -12 -13
+mix hearth -15 -12
+mix horn -8 -11
+mix brass -9 -14
+mix harp -3 -8
+equaliser tune 3400 -2
+equaliser brass 3000 -3

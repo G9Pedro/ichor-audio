@@ -1,0 +1,177 @@
+// One engine, A D E in threes, starts with the first word and does not really stop until the last. One voice leads: a cello.
+// Everything beats 3+3+3+3+4, the rhythm of the five ticks on the screen.
+// Somebody tries to say a thing and gets three words out. Then someone else finishes the sentence.
+// The cell is A D E F. The F is nowhere, in no part, until the light at 20 seconds. At 30 it is F sharp.
+title  "Marrow"
+key    D minor
+metre  4/4
+tempo  120
+hall   HALL
+feel   driving
+seed   5
+length 34
+cue 0 hit "one"
+cue 1 hit "two"
+cue 2 hit "three"
+cue 4 cut "race"
+cue 6 hit "drop"
+cue 8 cut "field"
+cue 10 hit "slow tick"
+cue 12 hit "tick 1"
+cue 14 hit "crash 1"
+cue 14.5 hit "crash 2"
+cue 15 hit "crash 3"
+cue 18.5 hit "first light"
+cue 19.25 hit "second light"
+cue 20 light "light"
+cue 24 cut "mods"
+cue 30 hit "arrival"
+
+cell call = A3e D4e E4h
+allow C04 "the picture ends on the last note"
+allow L01 "the E is a question; F answers it at 20 seconds and F sharp at 30"
+allow V02 "the strings double at the octave on purpose, as a section does"
+allow H04 "a passing eighth over a pedal an octave away"
+
+part first   = violin 12 long as tune
+part second  = violin 10 long as inner
+part violas  = viola 8 short as engine
+part cellos  = cello 8 long as inner
+part basses  = bass 4 long as bass
+part solo    = cello 1 long as tune
+part horns   = horn 4 long as tune
+part horntwo = horn 1 long as inner
+part trumpa  = trumpet 1 long as inner
+part trumpb  = trumpet 1 long as inner
+part bonea   = trombone 2 long as inner
+part boneb   = trombone 1 long as bass
+part tuba    = tuba 1 long as bass
+part keys    = piano 1 hit as tune
+part beat    = piano 1 hit as bass
+part kettle  = timpani 1 hit as drum
+part skin    = bassdrum 1 hit as drum
+part side    = snare 1 roll as drum
+
+section words bars 2 "three words"
+  lead keys
+  chords | D5:h Csus2:h | Bbmaj7(no5):w |
+  keys:   | f A3+A4h D4+D5h | E4+E5w~ |
+  basses: | pizz mf D3h C3h | Bb2h rh |
+  cellos: | pizz mf A3h G3h | D3h rh |
+  kettle: | mp D3h rh | p Bb2h rh |
+  second: | R*1 | rh ppp < E5h mp |
+  violas: | pp [s: . . . D4> . . E4> . . A3> . . D4> . E4 .] | p < [s: A3> D4 E4 A3> D4 E4 A3> D4 E4 A3> D4 E4 A3> D4 E4 D4] f |
+  solo: | mf A3h D4h | E4w~ |
+  beat: | R*1 | p < D3e.> D3e. D3e. D3e. D3q f |
+
+section race bars 2 "3+3+3+3+4"
+  lead horns
+  pulse 3+3+3+3+4
+  lift 2:1
+  chords | D5:q. Bb(no5):q. A7:q | D5:q. Cadd9:q. Bbmaj7(no5):q |
+  violas: | f [s: A3> D4 E4 A3> D4 E4 Bb3> D4 E4 Bb3> D4 E4 C#4>! E4 G4 A4] | ff [s: A3> D4 E4 A3> D4 E4 G3> D4 E4 G3> D4 E4 Bb3> D4 E4 A4] |
+  second: | short mf [s: . . . . . . Bb4> D5 E5 Bb4> D5 E5 C#5>! E5 G5 A5] | long ff A5q.> rq rq. |
+  cellos: | short f [e: D3^ D3 D3> D3 Bb2^ Bb2 A2> A2] | long ff (D3q. E3q. A3q) |
+  basses: | short f [e: D3^ D3 D3> D3 Bb2^ Bb2 A2> A2] | f [e: D3^ D3 D3> C3 C3^ C3 Bb2> Bb2] |
+  horns:  | rh. pp < A3q | ff (D4q. E4q. A4q) |
+  bonea:  | R*1 | f A3q. G3q. A3q |
+  boneb:  | R*1 | f D3q. C3q. Bb2q |
+  first: | R*1 | ff D6q.> rq rq. |
+  keys:   | mf [s: D3 . . D3 . . Bb2 . . Bb2 . . A2 . . A2] | ff D2+D3q. C3q. Bb2q |
+  kettle: | mf D3q> D3q Bb2q> A2e A2e | ff D3q> f D3e C3e C3q> Bb2q |
+  skin:   | R*1 | f xq rh. |
+  beat: | R*1 | f D3e.> D3e. C3e.> C3e. Bb2q> |
+
+section field bars 2 "very quiet; one slow tick"
+  lead solo
+  pulse 3+3+3+3+4
+  chords | D5/A:w | D5:h. A7:q |
+  others rest
+  violas: | arco mp > [s: A3> D4 E4 A3> D4 E4 A3> D4 E4 A3> D4 E4 A3> D4 E4 D4] p | p < [s: A3> D4 E4 A3> D4 E4 A3> D4 E4 A3> D4 E4 C#4>! E4 G4 A4] mf |
+  basses: | pizz p A2h rh | f D3h rh |
+  keys: | R*1 | f D2+D3e rq. rh |
+  solo: | mf (Bb4h~ > A4h) p | rq mf call |
+  horns: | > _h pp rh | R*1 |
+  beat: | mp A2e.> A2e. A2e. A2e. A2q | mp < D3e.> D3e. D3e. D3e. A2q mf |
+
+section ticks bars 2 "five in the time of one; then it falls over"
+  lead first
+  pulse 3+3+3+3+4
+  chords | D5:e. Csus2:e. Bbmaj7(no5):e. Em7b5:e. A7:q | Eb7#11:q A7:q Eb7#11:q D5:q |
+  first:  | mp < (A4e.> D5e.> E5e.> G5e.> A5e.>) ff rs | G5+Eb6e> re f E5+C#6e> re ff Bb4+G5s> rs re rq |
+  second: | rq. mp < short [s: Bb4> D5 A5 Bb4> E5 G5 C#5>! E5 A5 .] ff | Bb4+Eb5e> re f A4+E5e> re ff G3+Eb4s> rs re rq |
+  violas: | short mp < [s: A3> D4 E4 G3> C4 D4 Bb3> D4 A4 Bb3> E4 G4 C#4>! E4 A4 .] ff | G3+Eb4e> mp [s: A3 Eb4] f A3+G4e> mp [s: A3 E4] ff Bb3+Eb4e> mp [s: A3 Eb4] p [s: A3> D4 E4 D4] |
+  cellos: | short f D3e.> C3e.> Bb2e.> E3e.> A2e.> rs | ff Eb3e> re f A2e> re ff Bb2s> rs re rq |
+  basses: | short f D3e.> C3e.> Bb2e.> E3e.> A2e.> rs | ff Eb3e> re f A2e> re ff Eb2s> rs re rq |
+  horns:  | rh rs mf < G4e.> A4e.> f rs | ff Eb4e> re rh. |
+  trumpa: | rh. f A4e.> rs | ff G4e> re rh. |
+  bonea:  | R*1 | rh mf Bb3e> re rq |
+  boneb:  | R*1 | rh ff G3e> re rq |
+  tuba:   | R*1 | rh ff Eb3e> re rq |
+  keys:   | f D3+A4e. C3+D5e. Bb2+E5e. E3+G5e. A2+A5e. rs | ff Eb2+Eb3e re f A2+A3e re ff Eb2e re rq |
+  kettle: | p < D3e. C3e. Bb2e. D3e. A2e. ff rs | ff Eb3e> re f A2e> re ff Eb3e> re rq |
+  skin:   | R*1 | f xe re rq xe re rq |
+  solo: | R*1 | rq f A3h. |
+
+section alone bars 2 "one voice, then three words again, a light for each"
+  lead solo
+  chords | Bb(no5):h. A5:q | A5:q D5:q. A7sus4:q. |
+  others rest
+  solo: | mf (E4h~ > D4q) re mp A3e | < _q D4q. E4q. f |
+  cellos: | pizz mp Bb2e.> Bb2e. Bb2e. Bb2e. A2q | rq mf D3q.^ f A2q.^ |
+  violas: | p [s: Bb3> D4 E4 Bb3> D4 E4 Bb3> D4 E4 Bb3> D4 E4 A3> D4 E4 .] | R*1 |
+  beat: | mp Bb2e.> Bb2e. Bb2e. Bb2e. A2q | R*1 |
+  keys: | rh. re mf A3+A4e^ | < _q D3+D4+D5q.^ E3+E4+E5q.^ f |
+  basses: | pizz mp Bb2q. rq. rq | rq mf D3q.^ f A2q.^ |
+  second: | R*1 | rq pp < A4q. A4q. mp |
+  first: | R*1 | rq rq. ppp < D5q. mp |
+  kettle: | R*1 | rq rq. roll ppp < A2q. mp |
+
+section light bars 4 "and here is the note that was missing"
+  lead solo second
+  pulse 3+3+3+3+4
+  chords | Bb | F/A | Gm7 | F:h C/E:h |
+  solo: | warm f > (F4h. mf E4e D4e) | mp < (C4h f F4q > Bb4q) | mf < (C5h~ f D5q. > Bb4e) | mf > (A4h G4q) < C5q |
+  first: | warm f > (F5h. mf E5e D5e) | mp < (C5h f F5q > Bb4q) | mf < (C6h~ f D6q. > Bb5e) | mf (A5h G5q) < C6q |
+  violas: | f > [s: Bb3> D4 F4 Bb3> D4 F4 Bb3> D4 F4 Bb3> D4 F4 Bb3> D4 F4 D4] | mp [s: A3> C4 F4 A3> C4 F4 A3> C4 F4 A3> C4 F4 A3> C4 F4 C4] | mp [s: Bb3> D4 F4 Bb3> D4 F4 Bb3> D4 F4 Bb3> D4 F4 G3> Bb3 D4 F4] | mf < [s: A3> C4 F4 A3> C4 F4 A3> C4 G3> C4 E4 G3> C4 E4 G3> C4] f |
+  basses: | pizz f Bb2h^ rh | pizz mp A2e.> A2e. A2e. A2e. A2q | mf G2e.> G2e. G2e. G2e. G2q | < F2e.> F2e. F2e E2e.> E2e. E2e mf |
+  horntwo: | R*3 | R*1 |
+  kettle: | f Bb2q^ rh. | R*2 | pp < C3e. C3e. C3e C3e. C3e. C3e mp |
+  beat: | p Bb2e. Bb2e. Bb2e. Bb2e. Bb2q | mp A2e.> A2e. A2e. A2e. A2q | mp G3e.> G3e. G3e. G3e. G3q | mp < F3e.> F3e. F3e E3e.> E3e. E3e mf |
+  keys: | hit ff Bb1+Bb2+F3+D4h^ rh | R*3 |
+
+section rise bars 1 "three plain words, and a breath"
+  lead first
+  pulse 3+3+3+3+4
+  chords | Eb:h A7sus4:q A7:q |
+  first: | mf < (D6q~ Eb6q) , A5e> D6e> E6q> ff |
+  second: | mf < (D5q~ Eb5q) , A4e> D5e> E5q> ff |
+  violas: | mf < [s: G3> Bb3 Eb4 G3> Bb3 Eb4 G3> Bb3 A3> D4 E4 G4 A3> C#4! E4 G4] f |
+  basses: | mf < Eb2e.> Eb2e. Eb2e A2e.> A2e. A2e ff |
+  horns: | mf < Bb3h D4q C#4q! f |
+  trumpa: | mp < Bb4h D5q C#5q! f |
+  bonea: | R*1 |
+  kettle: | mf < Eb3e.> Eb3e. Eb3e A2e.> A2e. A2e ff |
+  side:   | rh roll pp < xh f |
+  keys: | hit mf < Eb3e.> Eb3e. Eb3e A2e.> A2e. A2e f |
+  solo:   | R*1 |
+
+section home bars 2 "F sharp"
+  lead first solo
+  key D major
+  pulse 3+3+3+3+4
+  peak 1:1
+  chords | D:h Gm6/D:q D:q | D:w |
+  others rest
+  first: | ff (F#6h E6q~ > D6q) mp | > _h pp rh |
+  second: | ff (F#5h E5q~ > D5q) mp | > _h pp rh |
+  violas: | f [s: A3> D4 F#4 A3> D4 F#4 A3> D4 Bb3>! D4 G4 Bb3! A3> D4 F#4 D4] | mp > [s: A3> D4 F#4 A3> D4 F#4 A3> D4 F#4 A3> . . . . . .] pp |
+  basses: | ff D3e.> D3e. D3e. D3e. D3q | pizz mp D3h rh |
+  horns:  | ff (F#4h E4q~ > D4q) mf | R*1 |
+  boneb: | mf > D3h. D3q mp | R*1 |
+  tuba:   | f > D3h. D3q mf | R*1 |
+  kettle: | ff D3e.> f D3e. D3e. D3e. D3q> | R*1 |
+  skin:   | f xq rh. | R*1 |
+  keys:   | f D2+D3h rq felt mp A4q | D5q E5q~ rh |
+  solo:   | R*1 | rh p < F#4q mf > _q pp |
+  beat: | f D3e.> D3e. D3e. D3e. D3q | mp > D3e.> D3e. D3e. D3e. D3q p |

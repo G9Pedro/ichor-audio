@@ -1,0 +1,19 @@
+steady 0.25
+early 0.02
+mix horns -3
+mix first 6 -8
+mix first.violin.1of2 -2
+mix trump -3
+mix vsolo 9 -4
+mix spin 0
+mix cellos.cello.pluck 9 -6
+mix basses.bass.pluck 8 -8
+mix violas.viola.pluck 12 -6
+mix kettle 3
+mix drum -2
+mix sing -6
+mix swell -7
+mix glass 9
+mix switch 3
+mix crate 2
+mix stone 3

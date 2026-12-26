@@ -1,0 +1,142 @@
+// A coin is thrown. A switch, a crate and a ratchet find a rhythm, and the orchestra picks it up from them.
+// The idea is E B F# G in threes: 3+3+2, then a long lean. Everywhere the third is G. When the coin stops it is G sharp.
+// The same switch that starts it ends it.
+title  "Call It"
+key    E minor
+metre  4/4
+tempo  120
+hall   HALL ring 1.4
+feel   driving
+style  minimal
+seed   11
+length 27
+cue 2.3 cut "in"
+cue 6.3 cut "wound"
+cue 10.3 hit "thrown"
+cue 16.3 hit "pane"
+cue 20.3 hit "heads"
+
+cell call = E5e. B4e. F#5e G5q.~ F#5e
+
+part vsolo  = violin 1 long as tune
+part first  = violin 14 long as tune
+part second = violin 12 long as inner
+part horns  = horn 4 long as tune
+part trump  = trumpet 2 long as counter
+part violas = viola 10 long as engine
+part cellos = cello 8 long as engine
+part basses = bass 4 long as bass
+part bonea  = trombone 2 long as inner
+part boneb  = trombone 1 long as bass
+part kettle = timpani 1 hit as drum
+part clash  = cymbals 1 hit as drum
+
+section small bars 1 at 0.3 "nobody plays; things do"
+  chords | E(no3) |
+  sound switch 1:1 1:3 0.9
+  sound switch 1:1.75 1:2.5 1:3.75 1:4.5 0.6 size 0.8
+  sound crate 1:4 0.7
+
+section found bars 2 at 2.3 "plucked strings have heard it"
+  chords | E(no3) | E(no3) |
+  sound switch 1:1 1:3 2:1 2:3 0.9
+  sound switch 1:1.75 1:2.5 1:3.75 1:4.5 2:1.75 2:2.5 2:3.75 2:4.5 0.6 size 0.8
+  sound crate 1:2 1:4 2:2 2:4 0.8
+  sound stone 1:1 1:3 2:1 2:3 0.7
+  cellos: | pizz mf E3e. E3e. B2e rq E3q | E3e. E3e. B2e D3q E3q |
+  basses: | pizz mf E2e. rs rq rq E2q | E2e. rs rq D2q E2q |
+  violas: | pizz mp rh. B3e. rs | rh. D4e. rs |
+
+section wound bars 2 at 6.3 "a ratchet, and the first bows"
+  lead horns
+  chords | E(no3) | E(no3) |
+  sound switch 1:1 1:3 2:1 2:3 0.9
+  sound switch 1:1.75 1:2.5 1:3.75 1:4.5 2:1.75 2:2.5 2:3.75 2:4.5 0.6 size 0.8
+  sound crate 1:2 1:4 2:2 2:4 0.9
+  sound stone 1:1 1:3 2:1 2:3 0.8
+  sound wind 2:4.9 0.8 long 3.6 from 5 to 48
+  sound drum 2:4 0.4 count 2 tune 98
+  sound drum 2:4.5 0.55 count 3 tune 98
+  sound drum 2:4.75 0.7 count 3 tune 98
+  sound pass 3:1 0.6 before 0.7
+  sound swell 3:1 0.75 long 2.6 ring 0.1
+  violas: | arco short p < [s: E4> B3 B3 E4> B3 B3 F#4> B3 E4> B3 B3 E4> B3 B3 F#4> B3] | [s: E4> B3 B3 E4> B3 B3 F#4> B3 E4> B3 E4 F#4> B3 F#4 B4> F#4] f |
+  cellos: | pizz mf E3e. E3e. B2e rq E3q | arco short mf < E3e.> E3e.> B2e> E3e.> E3e.> D3e> f |
+  basses: | pizz mf E2e. rs rq rq E2q | arco short mf < E2e.> E2e.> B2e> E2e.> E2e.> D3e> f |
+  horns: | long pp < E4e. B3e. F#4e E4h , | p < E4e. B3e. F#4e B4h f |
+  kettle: | R*1 | rh roll pp < E3h f |
+
+section thrown bars 3 at 10.3 "everybody"
+  lead first horns
+  chords | Em | C | G . D/F# . |
+  sound drum 1:1 1:1.75 1:2.5 1:3 2:1 2:1.75 2:2.5 2:3 3:1 3:1.75 3:2.5 3:3 0.92 count 5
+  sound drum 1:3.75 1:4.5 2:3.75 2:4.5 0.6 count 3 tune 98
+  sound drum 2:4.75 0.5 count 3 tune 122
+  sound drum 3:4 0.55 count 3 tune 122
+  sound drum 3:4.25 0.65 count 3 tune 122
+  sound drum 3:4.5 0.75 count 4 tune 98
+  sound drum 3:4.75 0.88 count 5 tune 98
+  sound crate 1:2 1:4 2:2 2:4 3:2 1.0 wide 0.7
+  sound switch 1:1 1:1.75 1:2.5 1:3 1:3.75 1:4.5 2:1 2:1.75 2:2.5 2:3 2:3.75 2:4.5 0.8
+  sound pass 2:1 0.7 way -1 thick 0.06 speed 50
+  sound pass 3:3 0.8 thick 0.06 speed 55
+  sound sing 3:4.9 0.8 long 2.6
+  first: | arco long f (E5e. B4e. F#5e) G5q. F#5e | (E5e. C5e. G5e) A5q.~ G5e | < (D5e. B4e. G5e) A5q. F#5e f |
+  horns: | long f E4e.> B3e.> F#4e> G4q. F#4e | E4e.> C4e.> G4e> A4q.~ G4e | < D4e.> B3e.> G4e> A4q. F#4e f |
+  second: | arco short f B4+G4e. B4+G4e. B4+G4e B4+G4e. B4+G4e. B4+G4e | C5+G4e. C5+G4e. C5+G4e C5+G4e. C5+G4e. C5+G4e | < B4+G4e. B4+G4e. B4+G4e A4+F#4e. A4+F#4e. D5+A4e ff |
+  violas: | arco short f [s: E4> B3 B3 E4> B3 B3 E4> B3 E4> B3 B3 E4> B3 B3 E4> B3] | [s: E4> C4 C4 E4> C4 C4 E4> C4 E4> C4 C4 E4> C4 C4 E4> C4] | < [s: D4> B3 B3 D4> B3 B3 D4> B3 D4> A3 A3 D4> A3 A3 D4> F#4] ff |
+  cellos: | arco short f E3e.> E3e.> E3e> E3e.> E3e.> E3e> | C3e.> C3e.> C3e> C3e.> C3e.> C3e> | < G3e.> G3e.> G3e> F#3e.> F#3e.> F#3e> ff |
+  basses: | arco short f E2e.> E2e.> E2e> E2e.> E2e.> E2e> | C3e.> C3e.> C3e> C3e.> C3e.> C3e> | < G2e.> G2e.> G2e> F#2e.> F#2e.> F#2e> ff |
+  bonea: | long mf > G3h. mp rq | mf > G3h. mp rq | mf < B3h A3h f |
+  boneb: | long mf > E3h. mp rq | mf > C3h. mp rq | mf < G3h F#3h f |
+  trump: | R*1 | rh p < E5h mf | mf < D5h D5h f |
+  clash: | f xq rh. | R*2 |
+  kettle: | hit f E3q> rh. | f C3q> rh. | hit f G2q> rq roll mf < D3h ff |
+
+section pane bars 2 at 16.3 "it breaks; then one voice, and the coin on the table"
+  lead vsolo
+  allow S01 "the hole after the blow is the point"
+  allow unresolved "the question hangs until the coin stops"
+  chords | Am(add9) | Em |
+  others rest
+  sound glass 1:1 0.95
+  sound drum 1:1 1.0 count 6
+  sound spin 2:4.7 0.8 long 3.1
+  first: | ff B5e^ re rh. | R*1 |
+  second: | ff C5+E5e^ re rh. | R*1 |
+  violas: | ff E4+B4e^ re rh. | R*1 |
+  cellos: | ff A2+E3e^ re rh. | R*1 |
+  basses: | ff A2e^ re rh. | R*1 |
+  horns: | ff E4e^ re rh. | R*1 |
+  bonea: | ff C4e^ re rh. | R*1 |
+  boneb: | ff A2e^ re rh. | R*1 |
+  vsolo: | rh pp < B4h | mp < (E5q. B4q. F#5q) mf |
+
+section heads bars 3 at 20.3 "heads"
+  lead first
+  peak 2:1
+  lift 1:1
+  allow U01 "the idea opens out and goes on up"
+  chords | C . D . | E | E |
+  sound drum 1:1 1:1.75 1:2.5 1:3 1:3.75 1:4.5 2:1 2:1.75 2:2.5 2:3 0.95 count 6
+  sound drum 3:1 1.0 count 6
+  sound drum 2:3.75 0.6 count 3 tune 122
+  sound drum 2:4.25 0.7 count 3 tune 122
+  sound drum 2:4.5 0.8 count 4 tune 98
+  sound drum 2:4.75 0.92 count 5 tune 98
+  sound crate 1:2 1:4 2:2 2:4 1.0 wide 0.7
+  sound pass 2:1 0.85 thick 0.08 speed 55
+  sound swell 2:1 0.85 long 1.9 ring 3
+  sound switch 3:3.5 0.85
+  vsolo: rest
+  first: | long ff (E5e. G5e. B5e) (A5e. D6e. F#6e) | G#6h. rq | B5+G#6e^ re rh. |
+  second: | long ff (E4e. G4e. B4e) (A4e. D5e. F#5e) | G#5h. rq | E5+G#5e^ re rh. |
+  horns: | long ff E4e.> G4e.> G4e> F#4e.> A4e.> D5e> | B4h. rq | E4+B4e^ re rh. |
+  trump: | long f R*1 | ff E5e.> E5e.> G#5e> B5q rq | G#4+E5e^ re rh. |
+  violas: | short ff [s: G4> C4 C4 G4> C4 C4 G4> C4 F#4> D4 D4 F#4> D4 D4 F#4> D4] | [s: G#4> E4 B3 G#4> E4 B3 G#4> E4 G#4> E4 B3 G#4> E4 B3 G#4> E4] | B3+G#4e^ re rh. |
+  cellos: | short ff C3e.> C3e.> C3e> D3e.> D3e.> D3e> | E3e.> E3e.> B2e> E3e.> E3e.> B2e> | E3e^ re rh. |
+  basses: | short ff C3e.> C3e.> C3e> D3e.> D3e.> D3e> | E2e.> E2e.> B2e> E2e.> E2e.> B2e> | E2e^ re rh. |
+  bonea: | long f C4h D4h | ff B3h. rq | G#3+B3e^ re rh. |
+  boneb: | long f C3h D3h | ff E3h. rq | E3e^ re rh. |
+  clash: | f xq rh. | ff xq rh. | f xq rh. |
+  kettle: | hit f C3q> D3q> rh | ff E3q> rq roll mf < E3h ff | hit ff E3q> rh. |

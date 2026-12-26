@@ -1,0 +1,76 @@
+// Boots on boards, hands in the air. One riff, and everyone in the building knows it by the second time.
+title  "Front Row"
+key    E minor
+metre  4/4
+tempo  92
+hall   HALL
+feel   pocket
+style  groove
+allow U01 "the bass has its own idea; the brass answers it later"
+allow D01 "it starts loud on purpose"
+seed   8
+
+
+part gtr   = guitar 1 as tune
+part gtrb  = guitar 1 as tune
+part low   = ebass 1 as bass
+part brass = synthbrass 1 as counter
+part bone  = trombone 3 octave 3 as counter
+part trump = trumpet 3 octave 4 as counter
+part kick  = kick 1 as drum
+part back  = backbeat 1 as drum
+part clap  = claps 12 as drum
+part hat   = halfhat 1 as drum
+part toms  = lowtom 1 as drum
+part tomh  = hightom 1 as drum
+part crash = crash 1 as drum
+part boom  = bassdrum 1 as drum
+
+section boots bars 4 "boots and hands"
+  chords | E(no3) | E(no3) | E(no3) | E(no3) |
+  boom: | p < [s: X . X . . . . . X . X . . . . .] | mp < % | mf < % | f [s: X . X . . . . . X . X . . . . .] |
+  toms: | p < [s: X . X . . . . . X . X . . . . .] | mp < % | mf < % | f [s: X . X . . . . . X . . . . . X X] |
+  kick: | p < [s: X . X . . . . . X . X . . . . .] | mp < % | mf < % | f [s: X . X . . . . . X . X . . . . .] |
+  clap: | p < [s: . . . . X . . . . . . . X . . .] | mp < % | mf < % | f % |
+  tomh: | R*3 | f [s: . . . . . . . . . . X X X X . .] |
+
+section riff bars 4 "one riff"
+  lead gtr
+  chords | E(no3) | E(no3) | E(no3) | G(no3) A(no3) |
+  gtr:  | f [s: E2+B2 . . E2+B2 . G2+D3 _ . A2+E3 _ G2+D3 . E2+B2 _ D3 .] | [s: E2+B2 . . E2+B2 . G2+D3 _ . B2+F#3 _ A2+E3 . G2+D3 _ _ .] | [s: E2+B2 . . E2+B2 . G2+D3 _ . A2+E3 _ G2+D3 . E2+B2 _ D3 .] | [s: G2+D3 _ _ _ _ _ . . A2+E3 _ _ _ _ _ . .] |
+  toms: | f [s: X . X . . . . . X . X . . . . .] | %*2 | [s: X . X . . . . . X . . . X . X X] |
+  boom: | f [s: X . X . . . . . X . X . . . . .] | %*3 |
+  kick: | f [s: X . X . . . . . X . X . . . . .] | %*3 |
+  clap: | ff [s: . . . . X . . . . . . . X . . .] | %*3 |
+
+section all bars 8 phrases 4+4 "all of us"
+  sound swell 1:1 0.8 long 2.6 ring 2
+  lead gtr
+  peak 5:1
+  chords | E(no3) | E(no3) | E(no3) | G(no3) A(no3) | E(no3) | E(no3) | C | D |
+  crash: | ff Xw | R*3 | Xw | R*3 |
+  gtr:  | ff [s: E2+B2 . . E2+B2 . G2+D3 _ . A2+E3 _ G2+D3 . E2+B2 _ D3 .] | [s: E2+B2 . . E2+B2 . G2+D3 _ . B2+F#3 _ A2+E3 . G2+D3 _ _ .] | [s: E2+B2 . . E2+B2 . G2+D3 _ . A2+E3 _ G2+D3 . E2+B2 _ D3 .] | [s: G2+D3 _ _ _ _ _ . . A2+E3 _ _ _ _ _ . .] | [s: E2+B2 . . E2+B2 . G2+D3 _ . A2+E3 _ G2+D3 . E2+B2 _ D3 .] | [s: E2+B2 . . E2+B2 . G2+D3 _ . B2+F#3 _ A2+E3 . G2+D3 _ _ .] | [s: C3+G3 _ _ _ _ _ _ _ _ _ _ _ . . C3+G3 .] | [s: D3+A3 _ _ _ _ _ _ _ _ _ _ _ _ _ . .] |
+  gtrb: | ff [s: E3+B3 . . E3+B3 . G3+D4 _ . A3+E4 _ G3+D4 . E3+B3 _ D4 .] | [s: E3+B3 . . E3+B3 . G3+D4 _ . B3+F#4 _ A3+E4 . G3+D4 _ _ .] | [s: E3+B3 . . E3+B3 . G3+D4 _ . A3+E4 _ G3+D4 . E3+B3 _ D4 .] | [s: G3+D4 _ _ _ _ _ . . A3+E4 _ _ _ _ _ . .] | [s: E3+B3 . . E3+B3 . G3+D4 _ . A3+E4 _ G3+D4 . E3+B3 _ D4 .] | [s: E3+B3 . . E3+B3 . G3+D4 _ . B3+F#4 _ A3+E4 . G3+D4 _ _ .] | [s: C3+G3+E4 _ _ _ _ _ _ _ _ _ _ _ . . C3+G3+E4 .] | [s: D3+A3+F#4 _ _ _ _ _ _ _ _ _ _ _ _ _ . .] |
+  low:  | f [s: E1 . . E1 . G1 _ . A1 _ G1 . E1 _ D2 .] | [s: E1 . . E1 . G1 _ . B1 _ A1 . G1 _ _ .] | [s: E1 . . E1 . G1 _ . A1 _ G1 . E1 _ D2 .] | [s: G1 _ _ _ _ _ . . A1 _ _ _ _ _ . .] | [s: E1 . . E1 . G1 _ . A1 _ G1 . E1 _ D2 .] | [s: E1 . . E1 . G1 _ . B1 _ A1 . G1 _ _ .] | [s: C2 . C2 . C2 . C2 . C2 . C2 . C2 . C2 .] | [s: D2 . D2 . D2 . D2 . D2 . D2 . D2 . D2 .] |
+  trump: | R*3 | ff rh rq B4q* | B4q* rq rh | re E5e* rq rh | E5h. rq | F#5h. rq |
+  bone:  | R*3 | ff rh rq B3q* | E3q* rq rh | re G3e* rq rh | G3h. rq | A3h. rq |
+  brass: | R*4 | f E4+B4q* rq rh | re E4+G4e* rq rh | E4+G4+C5h. rq | F#4+A4+D5h. rq |
+  kick: | ff [s: X . X . . . . X . . X . . . . .] | %*2 | [s: X . . . . . X . X . . . . . X .] | [s: X . X . . . . X . . X . . . . .] | % | [s: X . . . . . X . X . . . . . X .] | [s: X . X . X . X . X . X . X X X X] |
+  back: | ff [s: . . . . X . . . . . . o X . . .] | %*6 | [s: . . . . X . . . . . x x X X X X] |
+  clap: | ff [s: . . . . X . . . . . . . X . . .] | %*7 |
+  hat:  | f [s: X . x . X . x . X . x . X . x .] | %*7 |
+
+section last bars 3 "once more, then lights out"
+  lead gtr
+  chords | E(no3) | E(no3) | E(no3) |
+  others rest
+  crash: | ff Xw | R | Xw |
+  gtr:  | ff [s: E2+B2 . . E2+B2 . G2+D3 _ . A2+E3 _ G2+D3 . E2+B2 _ D3 .] | [s: E2+B2 . . E2+B2 . G2+D3 _ . B2+F#3 _ A2+E3 . G2+D3 . . .] | E2+B2+E3w |
+  gtrb: | ff [s: E3+B3 . . E3+B3 . G3+D4 _ . A3+E4 _ G3+D4 . E3+B3 _ D4 .] | [s: E3+B3 . . E3+B3 . G3+D4 _ . B3+F#4 _ A3+E4 . G3+D4 . . .] | E3+B3+E4w |
+  low:  | ff [s: E1 . . E1 . G1 _ . A1 _ G1 . E1 _ D2 .] | [s: E1 . . E1 . G1 _ . B1 _ A1 . G1 . . .] | E1w |
+  trump: | R | R | ff E5h rh |
+  bone:  | R | R | ff E3h rh |
+  boom: | ff [s: X . X . . . . . X . X . . . . .] | % | Xw |
+  kick: | ff [s: X . X . . . . X . . X . . . . .] | [s: X . X . . . . X . . X . . . . .] | Xw |
+  back: | ff [s: . . . . X . . . . . . . X . . .] | [s: . . . . X . . . . . . . X . . .] | Xw |
+  clap: | ff [s: . . . . X . . . . . . . X . . .] | % | Xw |
