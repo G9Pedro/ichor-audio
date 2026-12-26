@@ -10,9 +10,9 @@ priv const EARLY_RAYS: u32 = 5000
 priv const TAIL_RAYS: u32 = 9000
 
 /// What the first tenth of a second and the lowest octave are for one chair, left and right.
-priv struct Answer { key: str, left: Vec<f32>, right: Vec<f32>, low_left: Vec<f32>, low_right: Vec<f32> }
+priv struct Answer { priv key: str, priv left: Vec<f32>, priv right: Vec<f32>, priv low_left: Vec<f32>, priv low_right: Vec<f32> }
 /// The tail four chairs share.
-priv struct Tail { key: str, left: Vec<f32>, right: Vec<f32> }
+priv struct Tail { priv key: str, priv left: Vec<f32>, priv right: Vec<f32> }
 
 /// Two chairs side by side, or one player's two hands, and the microphone that stands near them.
 pub struct Desk { pub one: Chair, pub two: Chair, pub close: f32, pub from: Place
@@ -380,7 +380,9 @@ priv fn folded(voice: Vec<f32>, left: Vec<f32>, right: Vec<f32>) -> (Vec<f32>, V
 }
 
 /// The last few blocks somebody played, as spectra: as they are, mirrored, and whether there was anything in them.
-priv struct Recent { size: u64, re: Vec<f32>, im: Vec<f32>, back_re: Vec<f32>, back_im: Vec<f32>, sounding: Vec<bool> }
+priv struct Recent {
+    priv size: u64, priv re: Vec<f32>, priv im: Vec<f32>, priv back_re: Vec<f32>, priv back_im: Vec<f32>, priv sounding: Vec<bool>
+}
 /// Puts one more block in a slot.
 priv fn Recent.hears(mut q: Recent, plan: Spectrum, slot: u64, re: Vec<f32>, im: Vec<f32>) {
     let (a, b): (Vec<f32>, Vec<f32>) = (Vec.filled(q.size, 0.0), Vec.filled(q.size, 0.0))

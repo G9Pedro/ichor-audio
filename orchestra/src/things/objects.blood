@@ -26,7 +26,7 @@ pub struct Shape { pub f: f32, pub long: f32, pub give: f32, pub out: f32, pub s
 pub struct Object { pub shapes: Vec<Shape> }
 
 /// How well something `wide` metres across sends out a pitch: air slips round it when the wave is longer than it is.
-fn sends_out(f: f32, wide: f32) -> f32 { let x = f * wide / 110.0; x * x / (1.0 + x * x) }
+priv fn sends_out(f: f32, wide: f32) -> f32 { let x = f * wide / 110.0; x * x / (1.0 + x * x) }
 
 /// A plate `a` by `b` metres and `thick`, touched at a random place away from its middle. `most` shapes at the most.
 pub fn plate_of(s: Stuff, a: f32, b: f32, thick: f32, most: u64, seed: u32) -> Object {
@@ -72,11 +72,12 @@ pub fn Object.with(t: Object, other: Object, share: f32) -> Object {
 pub fn Object.held(t: Object, by: f32) -> Object { Object { shapes: [{ let y = x; y.long *= by; y } for x in t.shapes] } }
 
 /// A thing while it moves: for each shape how far it is out and how fast, in units that make a turn a plain rotation.
-struct Moving { shapes: Vec<Shape>, far: Vec<f32>, fast: Vec<f32>, turn: Vec<(f32, f32)>, step: f32 }
+pub struct Moving { priv shapes: Vec<Shape>, priv far: Vec<f32>, priv fast: Vec<f32>, priv turn: Vec<(f32, f32)>, priv step: f32 }
 /// Steps taken for each sample while something touches it: a hard contact is over in a few of them.
 priv const FINE: u64 = 4
 
-fn Object.moving(t: Object, each: u64) -> Moving {
+/// The object set moving, worked out `each` moments at a time.
+pub fn Object.moving(t: Object, each: u64) -> Moving {
     let step = 1.0 / (RATE * each.to_f32())
     let turn: Vec<(f32, f32)> = []
     for s in t.shapes {
@@ -87,7 +88,7 @@ fn Object.moving(t: Object, each: u64) -> Moving {
 }
 /// Lets it swing for one step.
 @inline
-fn Moving.swing(mut m: Moving) {
+pub fn Moving.swing(mut m: Moving) {
     for i in 0..m.far.len() {
         let (c, s) = m.turn[i]
         let (x, v) = (m.far[i], m.fast[i])
@@ -96,16 +97,20 @@ fn Moving.swing(mut m: Moving) {
 }
 /// How fast the place that is touched moves.
 @inline
-fn Moving.speed(m: Moving) -> f32 { let v: f32 = 0.0; for i in 0..m.far.len() { v += m.shapes[i].give * m.fast[i] }; v }
+pub fn Moving.speed(m: Moving) -> f32 { let v: f32 = 0.0; for i in 0..m.far.len() { v += m.shapes[i].give * m.fast[i] }; v }
 /// How far that place is from where it rests.
 @inline
-fn Moving.place(m: Moving) -> f32 { let x: f32 = 0.0; for i in 0..m.far.len() { x += m.shapes[i].give * m.far[i] / (TAU * m.shapes[i].f) }; x }
+priv fn Moving.place(m: Moving) -> f32 {
+    let x: f32 = 0.0
+    for i in 0..m.far.len() { x += m.shapes[i].give * m.far[i] / (TAU * m.shapes[i].f) }
+    x
+}
 /// Pushes it for one step.
 @inline
-fn Moving.pushed(mut m: Moving, force: f32) { for i in 0..m.far.len() { m.fast[i] += m.shapes[i].give * force * m.step } }
+pub fn Moving.pushed(mut m: Moving, force: f32) { for i in 0..m.far.len() { m.fast[i] += m.shapes[i].give * force * m.step } }
 /// What it gives to the air on both sides.
 @inline
-fn Moving.heard(m: Moving) -> (f32, f32) {
+pub fn Moving.heard(m: Moving) -> (f32, f32) {
     let (a, b): (f32, f32) = (0.0, 0.0)
     for i in 0..m.far.len() { let x = m.fast[i] * m.shapes[i].out; a += x * (1.0 - m.shapes[i].side); b += x * m.shapes[i].side }
     (a, b)
@@ -140,7 +145,7 @@ pub fn Row.struck(mut t: Row, at: f32, thing: Object, by: Striker, fast: f32, lo
     t.rings_on(m, start + i, loud, side)
 }
 /// Whatever is left in it dies away by itself, each shape for as long as it can be heard.
-fn Row.rings_on(mut t: Row, m: Moving, from: u64, loud: f32, side: f32) {
+pub fn Row.rings_on(mut t: Row, m: Moving, from: u64, loud: f32, side: f32) {
     for j in 0..m.far.len() {
         let s = m.shapes[j]
         let size = std.f32.sqrt(m.far[j] * m.far[j] + m.fast[j] * m.fast[j]) * s.out * loud
@@ -149,7 +154,9 @@ fn Row.rings_on(mut t: Row, m: Moving, from: u64, loud: f32, side: f32) {
         let (c, d) = (std.f32.cos(w) * fade, std.f32.sin(w) * fade)
         let (x, v) = (m.far[j] * s.out * loud * 2.0, m.fast[j] * s.out * loud * 2.0)
         let (l, r) = ((1.0 - s.side) * (1.0 - side), s.side * side)
-        let n = std.num.min(frame(s.long * std.num.clamp(std.f32.ln(size / 0.0000005) / 6.9078, 0.0, 1.6)), std.num.max(t.a.len(), from) - from)
+        let n = std.num.min(
+            frame(s.long * std.num.clamp(std.f32.ln(size / 0.0000005) / 6.9078, 0.0, 1.6)), std.num.max(t.a.len(), from) - from
+        )
         for i in 0..n {
             let y = x * c + v * d
             v = v * c - x * d; x = y
@@ -162,10 +169,12 @@ fn Row.rings_on(mut t: Row, m: Moving, from: u64, loud: f32, side: f32) {
 /// it (N/m); a loose hold sticks, loads and lets go, which is a creak, and a stiff one keeps a plate singing, which is a bowed cymbal.
 pub struct Rub { pub fast: Vec<(f32, f32)>, pub press: Vec<(f32, f32)>, pub spring: f32, pub heavy: f32, pub grip: f32, pub slide: f32 }
 /// Reads a line drawn through points.
-fn along(points: Vec<(f32, f32)>, x: f32) -> f32 {
+priv fn along(points: Vec<(f32, f32)>, x: f32) -> f32 {
     if points.len() == 0 { return 0.0 }
     if x <= points[0].0 { return points[0].1 }
-    for i in 1..points.len() { if x < points[i].0 { return mix(points[i - 1].1, points[i].1, (x - points[i - 1].0) / (points[i].0 - points[i - 1].0)) } }
+    for i in 1..points.len() {
+        if x < points[i].0 { return mix(points[i - 1].1, points[i].1, (x - points[i - 1].0) / (points[i].0 - points[i - 1].0)) }
+    }
     points[points.len() - 1].1
 }
 /// Rubs it from `at` for `long` seconds.

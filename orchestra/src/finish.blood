@@ -4,6 +4,7 @@
 namespace orchestra
 
 /// What the finishing did to the music, so that nobody has to guess.
+@derive(Copy)
 pub struct Toll {
     /// Decibels taken off at the worst moment, and on average while anything sounds.
     pub worst: f32, pub usual: f32, pub at: f32
@@ -40,7 +41,9 @@ pub fn toll(raw: [f32], done: [f32]) -> Toll {
         if off > out.worst { out.worst = off; out.at = k.to_f32() * 0.01 }
         out.usual += std.num.max(off, 0.0); count += 1.0
         let (lo, hi) = (gains[k], gains[k])
-        for d in 1..20u64 { if k + d < n && loud[k + d] > top * 0.0001 { lo = std.num.min(lo, gains[k + d]); hi = std.num.max(hi, gains[k + d]) } }
+        for d in 1..20u64 {
+            if k + d < n && loud[k + d] > top * 0.0001 { lo = std.num.min(lo, gains[k + d]); hi = std.num.max(hi, gains[k + d]) }
+        }
         swings.push(hi - lo)
     }
     out.usual /= std.num.max(count, 1.0)
@@ -64,15 +67,15 @@ pub fn toll(raw: [f32], done: [f32]) -> Toll {
 }
 
 /// The tallest a sample may stand, a little under full so that nothing between the samples pokes out.
-const ROOF: f32 = 0.84
+priv const ROOF: f32 = 0.84
 /// The tallest anything may stand between the samples, in decibels.
-const CEILING: f32 = -1.0
+priv const CEILING: f32 = -1.0
 /// The most a peak may be leaned on, in decibels. Past this a drum starts to push the orchestra around.
-const LEAN: f32 = 3.0
+priv const LEAN: f32 = 3.0
 
 /// Turns the music up to `loudness`, or as near as it gets without leaning on any peak by more than `LEAN`. The gain
 /// sees `reach` seconds both ways and moves on a slow curve, so it has no edge to hear and nothing to let go of.
-fn settle(mut x: Vec<f32>, loudness: f32, reach: f32) {
+priv fn settle(mut x: Vec<f32>, loudness: f32, reach: f32) {
     let hop: u64 = 48
     let n = (x.len() / 2 + hop - 1) / hop
     let tall: Vec<f32> = []
@@ -85,7 +88,11 @@ fn settle(mut x: Vec<f32>, loudness: f32, reach: f32) {
     let w = (reach * 1000.0).to_u64()
     let bell: Vec<f32> = []
     let area: f32 = 0.0
-    for d in 0..(2 * w + 1) { let b = 0.5 + 0.5 * std.f32.cos(PI * (d.to_f32() - w.to_f32()) / (w.to_f32() + 1.0)); bell.push(b); area += b }
+    for d in 0..(2 * w + 1) {
+        let b = 0.5 + 0.5 * std.f32.cos(PI * (d.to_f32() - w.to_f32()) / (w.to_f32() + 1.0))
+        bell.push(b)
+        area += b
+    }
     let now = audio.measure_lufs(x.view_of(), 48000u32).integrated_lufs
     let most = ROOF * std.f32.exp(LEAN * 0.11512925) / top
     let drive = std.f32.exp((loudness - now) * 0.11512925)
@@ -97,9 +104,17 @@ fn settle(mut x: Vec<f32>, loudness: f32, reach: f32) {
         let need: Vec<f32> = []
         for k in 0..n { need.push(std.num.min(1.0, ROOF / std.num.max(tall[k] * drive, 0.000001))) }
         let low: Vec<f32> = []
-        for k in 0..n { let m: f32 = 1.0; for j in (if k > w { k - w } else { 0 })..std.num.min(k + w + 1, n) { m = std.num.min(m, need[j]) }; low.push(m) }
+        for k in 0..n {
+            let m: f32 = 1.0
+            for j in (if k > w { k - w } else { 0 })..std.num.min(k + w + 1, n) { m = std.num.min(m, need[j]) }
+            low.push(m)
+        }
         gain = []
-        for k in 0..n { let s: f32 = 0.0; for d in 0..(2 * w + 1) { let j = if k + d < w { 0 } else { std.num.min(k + d - w, n - 1) }; s += low[j] * bell[d] }; gain.push(s / area) }
+        for k in 0..n {
+            let s: f32 = 0.0
+            for d in 0..(2 * w + 1) { let j = if k + d < w { 0 } else { std.num.min(k + d - w, n - 1) }; s += low[j] * bell[d] }
+            gain.push(s / area)
+        }
         if look == 2 { break }
         let y: Vec<f32> = Vec.with_capacity(x.len())
         for i in 0..x.len() { y.push(x[i] * drive * gain[i / 2 / hop]) }
@@ -115,6 +130,7 @@ fn settle(mut x: Vec<f32>, loudness: f32, reach: f32) {
     }
 }
 
+/// The finished recording at the loudness that was asked for, and what the finishing did to it.
 pub fn Hall.print(h: Hall, loudness: f32, shine: f32) -> (audio.Buffer, Toll) {
     let n = h.out.a.len()
     let out = audio.Buffer.silent(48000, n)

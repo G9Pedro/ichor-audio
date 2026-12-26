@@ -24,25 +24,43 @@ pub struct Electric {
     pub near: f32
 }
 /// A bass guitar played with the fingers.
-pub const EBASS: Electric = Electric { pluck: 0.1413, magnet: 0.05486, soft: 469.1, hard: 30000.0, ring: 3.377, dull: 0.4442, fret: 0.5374, stiff: 0.0004425, coil: 5426.0, peak: 1.6, cross: 0.1554, bend: 0.2048, tick: 0.02793, near: 0.1076 }
+pub const EBASS: Electric = Electric {
+    pluck: 0.1413, magnet: 0.05486, soft: 469.1, hard: 30000.0, ring: 3.377, dull: 0.4442, fret: 0.5374, stiff: 0.0004425, coil: 5426.0,
+    peak: 1.6, cross: 0.1554, bend: 0.2048, tick: 0.02793, near: 0.1076
+}
 /// A guitar with a single coil, played with a pick.
-pub const EGUITAR: Electric = Electric { pluck: 0.2713, magnet: 0.02664, soft: 2035.0, hard: 5791.0, ring: 2.447, dull: 0.4194, fret: 0.02668, stiff: 0.0001343, coil: 9000.0, peak: 1.302, cross: 0.4035, bend: 0.03236, tick: 0.05119, near: 0.03157 }
+pub const EGUITAR: Electric = Electric {
+    pluck: 0.2713, magnet: 0.02664, soft: 2035.0, hard: 5791.0, ring: 2.447, dull: 0.4194, fret: 0.02668, stiff: 0.0001343, coil: 9000.0,
+    peak: 1.302, cross: 0.4035, bend: 0.03236, tick: 0.05119, near: 0.03157
+}
 
-fn electric_knobs(e: Electric) -> Vec<f32> { [e.pluck, e.magnet, e.soft, e.hard, e.ring, e.dull, e.fret, e.stiff, e.coil, e.peak, e.cross, e.bend, e.tick, e.near] }
-fn electric_of(k: Vec<f32>) -> Electric { Electric { pluck: std.num.min(k[0], 0.5), magnet: std.num.min(k[1], 0.5), soft: k[2], hard: k[3], ring: k[4], dull: k[5], fret: k[6], stiff: k[7], coil: std.num.min(k[8], 12000.0), peak: std.num.clamp(k[9], 0.4, 4.0), cross: k[10], bend: std.num.min(k[11], 0.6), tick: k[12], near: std.num.min(k[13], 0.9) } }
+priv fn electric_knobs(e: Electric) -> Vec<f32> {
+    [e.pluck, e.magnet, e.soft, e.hard, e.ring, e.dull, e.fret, e.stiff, e.coil, e.peak, e.cross, e.bend, e.tick, e.near]
+}
+priv fn electric_of(k: Vec<f32>) -> Electric {
+    Electric {
+        pluck: std.num.min(k[0], 0.5), magnet: std.num.min(k[1], 0.5), soft: k[2], hard: k[3], ring: k[4], dull: k[5], fret: k[6],
+        stiff: k[7], coil: std.num.min(k[8], 12000.0), peak: std.num.clamp(k[9], 0.4, 4.0), cross: k[10], bend: std.num.min(k[11], 0.6),
+        tick: k[12], near: std.num.min(k[13], 0.9)
+    }
+}
 
 /// The open strings each of them has. The hand takes the highest one that reaches the note without going far up the neck.
-const BASS_STRINGS: [f32; 5] = [23.0, 28.0, 33.0, 38.0, 43.0]
-const GUITAR_STRINGS: [f32; 6] = [40.0, 45.0, 50.0, 55.0, 59.0, 64.0]
-fn string_under(midi: f32, low: bool) -> f32 {
+priv const BASS_STRINGS: [f32; 5] = [23.0, 28.0, 33.0, 38.0, 43.0]
+priv const GUITAR_STRINGS: [f32; 6] = [40.0, 45.0, 50.0, 55.0, 59.0, 64.0]
+priv fn string_under(midi: f32, low: bool) -> f32 {
     let best = if low { BASS_STRINGS[0] } else { GUITAR_STRINGS[0] }
-    if low { for s in BASS_STRINGS { if s <= midi + 0.01 { best = s } } } else { for s in GUITAR_STRINGS { if s <= midi + 0.01 { best = s } } }
+    if low {
+        for s in BASS_STRINGS { if s <= midi + 0.01 { best = s } }
+    } else {
+        for s in GUITAR_STRINGS { if s <= midi + 0.01 { best = s } }
+    }
     best
 }
 
 /// One note. `long` is until the hand stops it; `palm` is how much of the hand lies on the bridge, 0 to 1; with `from` above zero
 /// the finger slides in from that note. What it gives is a mono wave, before any amplifier.
-fn Electric.note(e: Electric, mut out: Vec<f32>, at: f32, midi: f32, long: f32, v: f32, palm: f32 = 0.0, from: f32 = -1.0, open: f32 = -1.0) {
+pub fn Electric.note(e: Electric, mut out: Vec<f32>, at: f32, midi: f32, long: f32, v: f32, palm: f32 = 0.0, from: f32 = -1.0, open: f32 = -1.0) {
     let k = luck(at, midi, 64)
     let low = e.coil < 0.0 || (open < 0.0 && midi < 40.0)
     let string = if open >= 0.0 { open } else { string_under(midi, low) }

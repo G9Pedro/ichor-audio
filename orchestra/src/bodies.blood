@@ -11,19 +11,18 @@ namespace orchestra
 
 /// A plank: weight (kg/m3), stiffness along and across the grain (Pa), and the share of its motion it eats every radian.
 @derive(Copy)
-struct Plank { heavy: f32, along: f32, across: f32, loss: f32 }
-const SPRUCE: Plank = Plank { heavy: 420.0, along: 12.0e9, across: 0.80e9, loss: 0.020 }
-const MAPLE: Plank = Plank { heavy: 620.0, along: 10.5e9, across: 1.50e9, loss: 0.018 }
+pub struct Plank { priv heavy: f32, priv along: f32, priv across: f32, priv loss: f32 }
+priv const SPRUCE: Plank = Plank { heavy: 420.0, along: 12.0e9, across: 0.80e9, loss: 0.020 }
+priv const MAPLE: Plank = Plank { heavy: 620.0, along: 10.5e9, across: 1.50e9, loss: 0.018 }
 
 /// How many notes a plate of `area` square metres, `thick` metres, has in every hertz.
-fn Plank.crowd(p: Plank, area: f32, thick: f32) -> f32 {
+pub fn Plank.crowd(p: Plank, area: f32, thick: f32) -> f32 {
     let stiff = std.f32.sqrt(p.along * p.across) * thick * thick * thick / 11.8
     0.5 * area * std.f32.sqrt(p.heavy * thick / stiff)
 }
 
 /// A box: one plate's area (m2), top and back thickness (m), the air's note, the shell's named notes and how strongly each
 /// moves air (Hz, share), where the bridge gives up (Hz) and how sharply, and the open strings.
-@derive(Copy)
 pub struct Body {
     pub area: f32, pub top: f32, pub back: f32, pub air: f32
     pub shell: [(f32, f32); 5]
@@ -35,32 +34,60 @@ pub struct Body {
     pub damp: f32 = 1.0
 }
 
-const VIOLIN_SAY: [f32; 24] = [-0.6, -0.6, -0.6, -0.6, -0.6, -16.5, -3.8, 7.4, -5.5, 6.8, 5.2, -5.1, 1.6, -4.1, -8.5, -6.4, -2.8, -2.8, 2.1, 5.4, 4.6, 6.1, 6.7, 10.6]
-const VIOLA_SAY: [f32; 24] = [0.0, 0.0, 0.0, 0.0, 3.6, 2.1, 4.0, 0.5, -1.0, 4.1, -8.2, -2.5, -8.8, -8.2, -9.5, -7.6, -5.4, -2.1, 5.3, 2.5, 6.9, 5.7, 10.1, 12.9]
-const CELLO_SAY: [f32; 24] = [-12.0, -2.4, 10.4, 6.7, -7.6, -0.6, 4.9, -4.6, -3.1, -10.6, -5.1, -8.3, -10.3, -12.3, -9.0, -5.8, 0.2, 2.7, 4.9, 5.7, 12.7, 10.6, 15.1, 12.6]
-const BASS_SAY: [f32; 24] = [0.0, -6.6, -1.9, 3.4, -3.4, 1.0, -7.3, -9.2, -7.5, -6.7, -10.8, -9.1, -5.6, -3.3, 2.0, 1.5, -1.4, 3.8, 9.6, 7.8, 26.2, 14.9, 1.0, 1.0]
-pub const VIOLIN_BOX: Body = Body { area: 0.051, top: 0.0028, back: 0.0033, air: 277.0, shell: [(405.0, 0.25), (450.0, 0.9), (535.0, 1.0), (690.0, 0.45), (800.0, 0.5)], hill: 2700.0, sharp: 1.3, open: [55.0, 62.0, 69.0, 76.0], say: VIOLIN_SAY }
-pub const VIOLA_BOX: Body = Body { area: 0.070, top: 0.0030, back: 0.0036, air: 225.0, shell: [(325.0, 0.25), (365.0, 0.9), (440.0, 1.0), (560.0, 0.45), (650.0, 0.5)], hill: 2000.0, sharp: 1.3, open: [48.0, 55.0, 62.0, 69.0], say: VIOLA_SAY, damp: 2.0 }
+priv const VIOLIN_SAY: [f32; 24] = [
+    -0.6, -0.6, -0.6, -0.6, -0.6, -16.5, -3.8, 7.4, -5.5, 6.8, 5.2, -5.1, 1.6, -4.1, -8.5, -6.4, -2.8, -2.8, 2.1, 5.4, 4.6, 6.1, 6.7, 10.6
+]
+priv const VIOLA_SAY: [f32; 24] = [
+    0.0, 0.0, 0.0, 0.0, 3.6, 2.1, 4.0, 0.5, -1.0, 4.1, -8.2, -2.5, -8.8, -8.2, -9.5, -7.6, -5.4, -2.1, 5.3, 2.5, 6.9, 5.7, 10.1, 12.9
+]
+priv const CELLO_SAY: [f32; 24] = [
+    -12.0, -2.4, 10.4, 6.7, -7.6, -0.6, 4.9, -4.6, -3.1, -10.6, -5.1, -8.3, -10.3, -12.3, -9.0, -5.8, 0.2, 2.7, 4.9, 5.7, 12.7, 10.6, 15.1,
+    12.6
+]
+priv const BASS_SAY: [f32; 24] = [
+    0.0, -6.6, -1.9, 3.4, -3.4, 1.0, -7.3, -9.2, -7.5, -6.7, -10.8, -9.1, -5.6, -3.3, 2.0, 1.5, -1.4, 3.8, 9.6, 7.8, 26.2, 14.9, 1.0, 1.0
+]
+/// A violin of the usual size: the hill the bridge puts on it is high.
+pub const VIOLIN_BOX: Body = Body {
+    area: 0.051, top: 0.0028, back: 0.0033, air: 277.0, shell: [(405.0, 0.25), (450.0, 0.9), (535.0, 1.0), (690.0, 0.45), (800.0, 0.5)],
+    hill: 2700.0, sharp: 1.3, open: [55.0, 62.0, 69.0, 76.0], say: VIOLIN_SAY
+}
+/// A viola: larger than a violin, but not as large as its pitch asks for, and so darker.
+pub const VIOLA_BOX: Body = Body {
+    area: 0.070, top: 0.0030, back: 0.0036, air: 225.0, shell: [(325.0, 0.25), (365.0, 0.9), (440.0, 1.0), (560.0, 0.45), (650.0, 0.5)],
+    hill: 2000.0, sharp: 1.3, open: [48.0, 55.0, 62.0, 69.0], say: VIOLA_SAY, damp: 2.0
+}
 /// The cello's notes are those of a measured one: 97, 173, 200, 209 and 281 Hz (Zhang and Woodhouse 2018).
-pub const CELLO_BOX: Body = Body { area: 0.260, top: 0.0045, back: 0.0046, air: 97.0, shell: [(145.0, 0.25), (173.0, 1.0), (205.0, 0.9), (281.0, 0.5), (330.0, 0.5)], hill: 1500.0, sharp: 1.3, open: [36.0, 43.0, 50.0, 57.0], say: CELLO_SAY, damp: 2.5 }
-pub const BASS_BOX: Body = Body { area: 0.560, top: 0.0072, back: 0.0070, air: 63.0, shell: [(92.0, 0.3), (108.0, 1.0), (132.0, 0.9), (165.0, 0.5), (200.0, 0.5)], hill: 900.0, sharp: 1.2, open: [28.0, 33.0, 38.0, 43.0], say: BASS_SAY, damp: 4.0 }
+pub const CELLO_BOX: Body = Body {
+    area: 0.260, top: 0.0045, back: 0.0046, air: 97.0, shell: [(145.0, 0.25), (173.0, 1.0), (205.0, 0.9), (281.0, 0.5), (330.0, 0.5)],
+    hill: 1500.0, sharp: 1.3, open: [36.0, 43.0, 50.0, 57.0], say: CELLO_SAY, damp: 2.5
+}
+/// A double bass, as wide as a door, with its air singing at 63 Hz.
+pub const BASS_BOX: Body = Body {
+    area: 0.560, top: 0.0072, back: 0.0070, air: 63.0, shell: [(92.0, 0.3), (108.0, 1.0), (132.0, 0.9), (165.0, 0.5), (200.0, 0.5)],
+    hill: 900.0, sharp: 1.2, open: [28.0, 33.0, 38.0, 43.0], say: BASS_SAY, damp: 4.0
+}
 
 /// A tone curve that never answers before it is asked: strengths by frequency, turned into the quickest filter that has them.
-struct Curve { re: Vec<f32>, im: Vec<f32> }
-const WIDE: u64 = 32768
-fn curve(level: Vec<f32>) -> Curve {
+pub struct Curve { priv re: Vec<f32>, priv im: Vec<f32> }
+priv const WIDE: u64 = 32768
+priv fn curve(level: Vec<f32>) -> Curve {
     // the logarithm of the strength, folded so that everything happens after the start (minimum phase)
     let (re, im): (Vec<f32>, Vec<f32>) = (Vec.filled(WIDE, 0.0), Vec.filled(WIDE, 0.0))
     for k in 0..(WIDE / 2 + 1) { re[k] = level[k] * 0.11512925; if k > 0 && k < WIDE / 2 { re[WIDE - k] = re[k] } }
     audio.fft_radix2_inplace(mut re, mut im, WIDE)
     let size = 1.0 / WIDE.to_f32()
-    for k in 0..WIDE { let fold: f32 = if k == 0 || k == WIDE / 2 { 1.0 } else if k < WIDE / 2 { 2.0 } else { 0.0 }; re[k] *= size * fold; im[k] = 0.0 }
+    for k in 0..WIDE {
+        let fold: f32 = if k == 0 || k == WIDE / 2 { 1.0 } else if k < WIDE / 2 { 2.0 } else { 0.0 }
+        re[k] *= size * fold
+        im[k] = 0.0
+    }
     audio.fft_radix2_inplace(mut re, mut im, WIDE)
     for k in 0..WIDE { let g = std.f32.exp(re[k]); let turn = im[k]; re[k] = g * std.f32.cos(turn); im[k] = g * std.f32.sin(turn) }
     Curve { re, im }
 }
 /// The curve laid over a short sound. Both must fit in `WIDE` samples together.
-fn Curve.over(c: Curve, x: Vec<f32>) -> Vec<f32> {
+pub fn Curve.over(c: Curve, x: Vec<f32>) -> Vec<f32> {
     let (re, im): (Vec<f32>, Vec<f32>) = (Vec.filled(WIDE, 0.0), Vec.filled(WIDE, 0.0))
     for i in 0..std.num.min(x.len(), WIDE) { re[i] = x[i] }
     audio.fft_radix2_inplace(mut re, mut im, WIDE)
@@ -72,14 +99,14 @@ fn Curve.over(c: Curve, x: Vec<f32>) -> Vec<f32> {
     out
 }
 /// Reads thirds of an octave, from 62.5 Hz, as a smooth line.
-fn between_thirds(say: [f32; 24], f: f32) -> f32 {
+priv fn between_thirds(say: [f32; 24], f: f32) -> f32 {
     let at = std.num.clamp(std.f32.ln(std.num.max(f, 20.0) / 62.5) / 0.23104906, 0.0, 22.999)
     let i = at.to_u64()
     mix(say[i], say[i + 1], ease(at - i.to_f32()))
 }
 
 /// What the bridge passes on, and what is left over between this account and measured instruments.
-fn Body.bridge(b: Body) -> Curve {
+priv fn Body.bridge(b: Body) -> Curve {
     let level: Vec<f32> = []
     for k in 0..(WIDE / 2 + 1) {
         let f = k.to_f32() * RATE / WIDE.to_f32()
@@ -91,7 +118,7 @@ fn Body.bridge(b: Body) -> Curve {
 
 /// How one box, number `which` off the bench, answers a tap on its bridge: at two ears that stand apart. Deep notes reach
 /// both alike; high ones go out in narrow beams, so each ear hears its own mixture (Weinreich 1997).
-fn Body.answer(b: Body, which: u32) -> (Vec<f32>, Vec<f32>) {
+pub fn Body.answer(b: Body, which: u32) -> (Vec<f32>, Vec<f32>) {
     let k = Luck { s: 77u32 + which * 7919u32 }
     for _ in 0..5u32 { let _ = k.next() }
     // (note, share for each ear, loss)
@@ -109,7 +136,6 @@ fn Body.answer(b: Body, which: u32) -> (Vec<f32>, Vec<f32>) {
     let air = b.air * own * (1.0 + 0.010 * k.next())
     let crowd = SPRUCE.crowd(b.area, b.top) + MAPLE.crowd(b.area, b.back)
     let f = last * 1.08
-    let far: Vec<(f32, f32, f32, f32)> = []
     while f < 15500.0 {
         let loss = 0.5 * (SPRUCE.loss + MAPLE.loss) + 0.010 * std.num.min(f / 3000.0, 1.6)
         // past the point where a dozen of them overlap, a few strong ones stand for many
@@ -145,7 +171,7 @@ fn Body.answer(b: Body, which: u32) -> (Vec<f32>, Vec<f32>) {
 }
 
 /// Lets the dry strings of two players, each at one end of the row, speak through their own boxes.
-fn Row.speak(mut t: Row, x: Vec<f32>, y: Vec<f32>, b: Body, one: u32, other: u32) {
+pub fn Row.speak(mut t: Row, x: Vec<f32>, y: Vec<f32>, b: Body, one: u32, other: u32) {
     let ((l, _), (r, _)) = (b.answer(one), b.answer(other))
     let c = audio.StereoConvolver.from_stereo(l.view_of(), r.view_of(), 1024)
     let z = c.process_buffer(x.view_of(), y.view_of(), false)
@@ -153,7 +179,7 @@ fn Row.speak(mut t: Row, x: Vec<f32>, y: Vec<f32>, b: Body, one: u32, other: u32
 }
 /// How loud a bowed string sounds through box number `which` at each semitone from `low` up, against the middle one (dB).
 /// Of a sawtooth's harmonics the first ten make nearly all of the loudness; `first` is how much of the lowest is lost.
-fn Body.steps(b: Body, low: f32, first: f32, which: u32) -> Vec<f32> {
+pub fn Body.steps(b: Body, low: f32, first: f32, which: u32) -> Vec<f32> {
     let n: u64 = 16384
     let (l, r) = b.answer(which)
     let (re, im): (Vec<f32>, Vec<f32>) = (Vec.filled(n, 0.0), Vec.filled(n, 0.0))
@@ -167,18 +193,20 @@ fn Body.steps(b: Body, low: f32, first: f32, which: u32) -> Vec<f32> {
             let mid = hz(low + m.to_f32()) * h.to_f32() * n.to_f32() / RATE
             let wide = std.num.max(mid * 0.008, 1.0)
             let (p, c): (f32, f32) = (0.0, 0.0)
-            for k in ((mid - wide).to_u64())..((mid + wide).to_u64() + 2) { if k > 0 { p += re[k] * re[k] + im[k] * im[k] + re[n - k] * re[n - k] + im[n - k] * im[n - k]; c += 1.0 } }
+            for k in ((mid - wide).to_u64())..((mid + wide).to_u64() + 2) {
+                if k > 0 { p += re[k] * re[k] + im[k] * im[k] + re[n - k] * re[n - k] + im[n - k] * im[n - k]; c += 1.0 }
+            }
             let share = if h == 1 { 1.0 - first } else { 1.0 / h.to_f32() }
             sum += p / std.num.max(c, 1.0) * share * share
         }
         out.push(db(sum))
     }
     let middle = middle_of(out)
-    for i in 0..out.len() { out[i] -= middle }
+    for x in mut out { x -= middle }
     out
 }
 /// One player alone, heard from two sides.
-fn Row.solo(mut t: Row, x: Vec<f32>, b: Body, one: u32) {
+pub fn Row.solo(mut t: Row, x: Vec<f32>, b: Body, one: u32) {
     let (l, r) = b.answer(one)
     let c = audio.StereoConvolver.from_stereo(l.view_of(), r.view_of(), 1024)
     let z = c.process_buffer(x.view_of(), x.view_of(), false)
@@ -187,9 +215,10 @@ fn Row.solo(mut t: Row, x: Vec<f32>, b: Body, one: u32) {
 
 /// The strings nobody is playing. They stand on the same bridge, so whatever shakes it at one of their own pitches sets
 /// them going, and they go on after the bow has left. How much gets across is twice the string's grip on the bridge.
-struct Idle { line: Vec<f32>, long: f32, low: f32, keep: f32, midi: f32 }
-const ACROSS: f32 = 0.010
-fn Body.idle(b: Body, k: Luck) -> Vec<Idle> {
+pub struct Idle { priv line: Vec<f32>, priv long: f32, priv low: f32, priv keep: f32, priv midi: f32 }
+priv const ACROSS: f32 = 0.010
+/// What the box still does when nobody plays: its own shapes, ready to be shaken by the others.
+pub fn Body.idle(b: Body, k: Luck) -> Vec<Idle> {
     let out: Vec<Idle> = []
     let c = k
     for m in b.open {
@@ -200,7 +229,7 @@ fn Body.idle(b: Body, k: Luck) -> Vec<Idle> {
     out
 }
 @inline
-fn Idle.feed(mut s: Idle, head: u64, x: f32) -> f32 {
+pub fn Idle.feed(mut s: Idle, head: u64, x: f32) -> f32 {
     let whole = s.long.to_u64()
     let t = s.long - whole.to_f32()
     let was = s.line[(head + 2048 - whole) % 2048] * (1.0 - t) + s.line[(head + 2047 - whole) % 2048] * t
@@ -210,7 +239,7 @@ fn Idle.feed(mut s: Idle, head: u64, x: f32) -> f32 {
 }
 
 /// The string a player would take for a note: the highest one that has it, which keeps the hand near the scroll.
-fn Body.string_for(b: Body, midi: f32) -> u64 { let i: u64 = 0; for j in 1..4u64 { if b.open[j] <= midi + 0.01 { i = j } }; i }
+pub fn Body.string_for(b: Body, midi: f32) -> u64 { let i: u64 = 0; for j in 1..4u64 { if b.open[j] <= midi + 0.01 { i = j } }; i }
 
 /// A bell, or a harp's box: how much of each third of an octave it lets out, from 62.5 Hz up, in decibels.
 pub fn Row.through(mut t: Row, say: [f32; 24], floor_: f32) {

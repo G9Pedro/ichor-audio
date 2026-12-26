@@ -57,9 +57,8 @@ jobs:
       - name: Check
         run: blood check
 
-      # The orchestra still has findings. Add it here once it has none.
       - name: Lint
-        run: blood lint composer ear eye command
+        run: blood lint composer orchestra ear eye command
 
       # Some tests listen to many seconds of sound, and a runner has few cores: without --release they take ten times as long.
       # Overflow and bounds are checked either way.

@@ -11,20 +11,31 @@ pub struct Palms {
     pub meet: f32
 }
 /// Two hands clapped.
-pub const CLAP: Palms = Palms { hollow: 815.0, sharp: 0.67, round: 6.6, over: 2.4, small: 6.0, bright: 3400.0, short: 0.0045, rush: 0.22, long: 0.030, meet: 0.0008 }
+pub const CLAP: Palms = Palms {
+    hollow: 815.0, sharp: 0.67, round: 6.6, over: 2.4, small: 6.0, bright: 3400.0, short: 0.0045, rush: 0.22, long: 0.030, meet: 0.0008
+}
 /// A finger snapped against the palm.
-pub const SNAP: Palms = Palms { hollow: 1950.0, sharp: 2.2, round: 5.0, over: 1.8, small: 3.0, bright: 5200.0, short: 0.0022, rush: 0.12, long: 0.014, meet: 0.0004 }
-fn palms_knobs(p: Palms) -> Vec<f32> { [p.hollow, p.sharp, p.round, p.over, p.small, p.bright, p.short, p.rush, p.long, p.meet] }
-fn palms_of(k: Vec<f32>) -> Palms { Palms { hollow: std.num.min(k[0], 9000.0), sharp: std.num.clamp(k[1], 0.3, 12.0), round: k[2], over: k[3], small: k[4], bright: std.num.min(k[5], 16000.0), short: k[6], rush: k[7], long: k[8], meet: k[9] } }
+pub const SNAP: Palms = Palms {
+    hollow: 1950.0, sharp: 2.2, round: 5.0, over: 1.8, small: 3.0, bright: 5200.0, short: 0.0022, rush: 0.12, long: 0.014, meet: 0.0004
+}
+priv fn palms_knobs(p: Palms) -> Vec<f32> { [p.hollow, p.sharp, p.round, p.over, p.small, p.bright, p.short, p.rush, p.long, p.meet] }
+priv fn palms_of(k: Vec<f32>) -> Palms {
+    Palms {
+        hollow: std.num.min(k[0], 9000.0), sharp: std.num.clamp(k[1], 0.3, 12.0), round: k[2], over: k[3], small: k[4],
+        bright: std.num.min(k[5], 16000.0), short: k[6], rush: k[7], long: k[8], meet: k[9]
+    }
+}
 
 /// One pair of hands.
-fn Row.palms(mut t: Row, at: f32, v: f32, p: Palms, who: u32, side: f32) {
+pub fn Row.palms(mut t: Row, at: f32, v: f32, p: Palms, who: u32, side: f32) {
     let k = luck(at, who.to_f32(), 67)
     let own = luck(1.0, who.to_f32(), 70)
     let _ = own.next()
     let start = frame(at)
     let f = p.hollow * std.f32.exp(0.22 * own.next() + 0.05 * k.next()) 
-    let (a, b, c) = (filter(f, p.sharp), filter(std.num.min(f * p.over, 15000.0), p.sharp * 0.8), filter(p.bright * std.f32.exp(0.15 * own.next()), 0.6))
+    let (a, b, c) = (
+        filter(f, p.sharp), filter(std.num.min(f * p.over, 15000.0), p.sharp * 0.8), filter(p.bright * std.f32.exp(0.15 * own.next()), 0.6)
+    )
     let (d1, d2) = (std.f32.exp(-6.9 / (RATE * p.short * 3.0)), std.f32.exp(-6.9 / (RATE * p.long * 3.0)))
     let (e1, e2): (f32, f32) = (1.0, p.rush)
     let under = filter(110.0, 0.7)
@@ -58,7 +69,13 @@ pub fn Row.beads(mut t: Row, at: f32, v: f32, long: f32, side: f32) {
     let e: f32 = 0.0
     for i in 0..n + frame(0.24) {
         let u = i.to_f32() / n.to_f32()
-        let crowd = if u < 0.35 { 0.30 * ease(u / 0.35) } else if u < 0.5 { 0.30 + 0.70 * ease((u - 0.35) / 0.15) } else { std.f32.exp(-(u - 0.5) * long * 34.0) }
+        let crowd = if u < 0.35 {
+            0.30 * ease(u / 0.35)
+        } else if u < 0.5 {
+            0.30 + 0.70 * ease((u - 0.35) / 0.15)
+        } else {
+            std.f32.exp(-(u - 0.5) * long * 34.0)
+        }
         // each landing is one tiny blow; how many land in this instant is chance
         if 0.5 + 0.5 * k.next() < 0.02 + 0.16 * crowd { e += (0.6 + 0.4 * k.next()) * crowd }
         let x = e * k.next(); e *= 0.90

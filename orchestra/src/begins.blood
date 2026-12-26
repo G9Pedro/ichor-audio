@@ -2,14 +2,19 @@
 namespace orchestra
 
 /// How strong the first six harmonics of `f` are over 80 thousandths of a second, in decibels.
-fn voice_at(x: Vec<f32>, at: f32, f: f32) -> f32 {
+priv fn voice_at(x: Vec<f32>, at: f32, f: f32) -> f32 {
     let sum: f32 = 0.0
     let (from, n) = (frame(at), 3840u64)
     if from + n >= x.len() { return -130.0 }
     for h in 1..7u32 {
         let w = TAU * f * h.to_f32() / RATE
         let (c, s): (f32, f32) = (0.0, 0.0)
-        for j in 0..(n / 2) { let i = (j * 2).to_f32(); let y = x[from + j * 2] * (0.5 - 0.5 * std.f32.cos(TAU * i / n.to_f32())); c += y * std.f32.cos(w * i); s += y * std.f32.sin(w * i) }
+        for j in 0..(n / 2) {
+            let i = (j * 2).to_f32()
+            let y = x[from + j * 2] * (0.5 - 0.5 * std.f32.cos(TAU * i / n.to_f32()))
+            c += y * std.f32.cos(w * i)
+            s += y * std.f32.sin(w * i)
+        }
         sum += c * c + s * s
     }
     db(sum)
@@ -18,49 +23,63 @@ fn voice_at(x: Vec<f32>, at: f32, f: f32) -> f32 {
 /// One beginning: the level of the note 30 to 110 and 110 to 190 thousandths of a second in, against its own middle (dB);
 /// how well the wave repeats 50 to 90 in; seconds until it is on pitch; and the note before, against this one, at first.
 @derive(Copy)
-struct Start { early: f32, later: f32, clear: f32, took: f32, under: f32 }
+pub struct Start { priv early: f32, priv later: f32, priv clear: f32, priv took: f32, priv under: f32 }
 /// Of recorded notes one in ten is 13 dB under its middle this soon (`begins`); further under than that, or with the old
 /// note still on top, it is late.
-fn Start.late(s: Start) -> bool { s.early < -16.0 || s.under > 3.0 }
-fn start_of(x: Vec<f32>, at: f32, long: f32, midi: f32, from: f32) -> Start {
+pub fn Start.late(s: Start) -> bool { s.early < -16.0 || s.under > 3.0 }
+priv fn start_of(x: Vec<f32>, at: f32, long: f32, midi: f32, from: f32) -> Start {
     let f = hz(midi)
     let mid = voice_at(x, at + long * 0.5, f)
     let early = voice_at(x, at + 0.03, f)
     let late: Vec<f32> = []
-    for i in 0..12u32 { let c = pitch_at(x, frame(at + long * (0.45 + 0.03 * i.to_f32())), midi); if std.f32.abs(c) < 150.0 { late.push(c) } }
+    for i in 0..12u32 {
+        let c = pitch_at(x, frame(at + long * (0.45 + 0.03 * i.to_f32())), midi)
+        if std.f32.abs(c) < 150.0 { late.push(c) }
+    }
     let (t, n) = (RATE / f, std.num.max((RATE / f * 2.0).to_u64(), 1920))
     let best: f32 = 0.0
     for k in 0..33u32 { best = std.num.max(best, alike(x, frame(at + 0.05), n, t * (0.952 + 0.003 * k.to_f32()))) }
-    Start { early: early - mid, later: voice_at(x, at + 0.11, f) - mid, clear: best, took: std.num.min(settles_in(x, at, at + long, midi, middle_of(late), 25.0), 0.999), under: if from > 0.0 { voice_at(x, at + 0.03, hz(from)) - early } else { -99.0 } }
+    Start {
+        early: early - mid, later: voice_at(x, at + 0.11, f) - mid, clear: best,
+        took: std.num.min(settles_in(x, at, at + long, midi, middle_of(late), 25.0), 0.999),
+        under: if from > 0.0 { voice_at(x, at + 0.03, hz(from)) - early } else { -99.0 }
+    }
 }
-fn summed_up(name: str, all: Vec<Start>) -> str {
+priv fn summed_up(name: str, all: Vec<Start>) -> str {
     let line = "${name} (${all.len()}):"
     let names: [str; 5] = ["at 30-110 ms", "110-190", "clear", "ms to pitch", "note before"]
     for i in 0..5u64 {
         let v: Vec<f32> = []
-        for s in all { v.push(if i == 0 { s.early } else if i == 1 { s.later } else if i == 2 { s.clear * 100.0 } else if i == 3 { s.took * 1000.0 } else { s.under }) }
+        for s in all {
+            v.push(if i == 0 { s.early } else if i == 1 { s.later } else if i == 2 { s.clear * 100.0 } else if i == 3 { s.took * 1000.0 } else { s.under })
+        }
         if i == 4 && middle_of(v) < -98.0 { continue }
         // the worst tenth is the low end for some and the high end for others
         line = "${line}  ${names[i]} ${share_of(v, 0.5).to_i32()} worst ${share_of(v, if i < 3 { 0.1 } else { 0.9 }).to_i32()}"
     }
     line
 }
-fn recorded(who: str, how: str) -> Vec<(Vec<f32>, f32, f32)> needs { std.sys.Fs, std.sys.Env } {
+priv fn recorded(who: str, how: str) -> Vec<(Vec<f32>, f32, f32)> needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
     let dir = std.os.env("REAL") ?? "real"
     let sh = shelf(who, how)
     let files: Vec<(Vec<f32>, f32, f32)> = []
-    for e in std.sys.Fs.list(dir) catch { _ => { return files } } {
+    for e in std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => { no_folder(dir); return files } } {
         if sh.weights.len() == 0 || !e.name.starts_with(sh.path) { continue }
-        for l in 0..sh.layers.len() { if e.name.contains(sh.layers[l]) { files.push((load("${dir}/${e.name}"), named(e.name) + sh.up, sh.weights[l])); break } }
+        for l in 0..sh.layers.len() {
+            if e.name.contains(sh.layers[l]) { files.push((load("${dir}/${e.name}"), named(e.name) + sh.up, sh.weights[l])); break }
+        }
     }
     files
 }
 
-const PATHS: [str; 8] = ["silence", "same string, gap", "string below, gap", "string above, gap", "string below, joined", "string above, joined", "string below, slurred", "string above, slurred"]
+priv const PATHS: [str; 8] = [
+    "silence", "same string, gap", "string below, gap", "string above, gap", "string below, joined", "string above, joined",
+    "string below, slurred", "string above, slurred"
+]
 /// From barely there to loud: melodies spend much of their time below 0.3.
-const STROKES: [f32; 4] = [0.12, 0.30, 0.55, 0.85]
+priv const STROKES: [f32; 4] = [0.12, 0.30, 0.55, 0.85]
 /// Every other note of a bowed instrument, arrived at in every way, at four loudnesses.
-fn crossings(who: str, seats: u32, me: Player) -> Vec<(u64, f32, f32, Start)> needs { std.tasks.Tasks } {
+priv fn crossings(who: str, seats: u32, me: Player) -> Vec<(u64, f32, f32, Start)> needs { std.tasks.Tasks } {
     let open = me.fiddle.box.open
     let work: Vec<(u64, f32, f32, f32)> = []
     for k in 0..13u32 {
@@ -69,7 +88,15 @@ fn crossings(who: str, seats: u32, me: Player) -> Vec<(u64, f32, f32, Start)> ne
         for w in 0..PATHS.len() {
             let below = w == 2 || w == 4 || w == 6
             if w > 1 && ((below && mine == 0) || (!below && mine == 3)) { continue }
-            let from = if w == 0 { 0.0 } else if w == 1 { if m + 2.0 < (if mine < 3 { open[mine + 1] } else { 99.0 }) { m + 2.0 } else { m - 2.0 } } else if below { open[mine] - 2.0 } else { open[mine + 1] + 2.0 }
+            let from = if w == 0 {
+                0.0
+            } else if w == 1 {
+                if m + 2.0 < (if mine < 3 { open[mine + 1] } else { 99.0 }) { m + 2.0 } else { m - 2.0 }
+            } else if below {
+                open[mine] - 2.0
+            } else {
+                open[mine + 1] + 2.0
+            }
             for v in STROKES { work.push((w, m, from, v)) }
         }
     }
@@ -90,7 +117,7 @@ fn crossings(who: str, seats: u32, me: Player) -> Vec<(u64, f32, f32, Start)> ne
 }
 
 /// `orchestra begins WHO [each]`: recorded notes and ours as each starts from nothing, then ours in every way a line reaches one.
-fn begins(who: str, each: bool, ways: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
+priv fn begins(who: str, each: bool, ways: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
     let me = ready(who, [])
     me.fiddle = me.fiddle.but(ways)
     for how in ["long", "short"] {
@@ -101,7 +128,10 @@ fn begins(who: str, each: bool, ways: Vec<str>) needs { std.sys.Fs, std.sys.Env,
         let both: Vec<(f32, Start, Start)> = std.tasks.par_map_dynamic(files.view_of(), 1, |f| {
             let (x, m, v) = f
             let y = ours_of(who, how, m, v, sh.long, sh.seats, me, true)
-            (v, start_of(x, listen(x, 0, x.len(), m, sh.long).start, long, m, 0.0), start_of(y, listen(y, 0, y.len(), m, sh.long).start, long, m, 0.0))
+            (
+                v, start_of(x, listen(x, 0, x.len(), m, sh.long).start, long, m, 0.0),
+                start_of(y, listen(y, 0, y.len(), m, sh.long).start, long, m, 0.0)
+            )
         })
         for w in sh.weights {
             let (real, ours): (Vec<Start>, Vec<Start>) = ([], [])
@@ -111,7 +141,11 @@ fn begins(who: str, each: bool, ways: Vec<str>) needs { std.sys.Fs, std.sys.Env,
         }
     }
     let all = crossings(who, 1, me)
-    if each { for (w, m, v, s) in all { std.sys.Stdio.eprintln("   ${m} ${v} ${PATHS[w]}: ${s.early.to_i32()} ${s.later.to_i32()} dB, clear ${(s.clear * 100.0).to_i32()}, ${(s.took * 1000.0).to_i32()} ms, before ${s.under.to_i32()} dB") } }
+    if each {
+        for (w, m, v, s) in all {
+            std.sys.Stdio.eprintln("   ${m} ${v} ${PATHS[w]}: ${s.early.to_i32()} ${s.later.to_i32()} dB, clear ${(s.clear * 100.0).to_i32()}, ${(s.took * 1000.0).to_i32()} ms, before ${s.under.to_i32()} dB")
+        }
+    }
     for w in 0..PATHS.len() {
         let some: Vec<Start> = []
         for (p, _, _, s) in all { if p == w { some.push(s) } }
@@ -125,17 +159,45 @@ fn begins(who: str, each: bool, ways: Vec<str>) needs { std.sys.Fs, std.sys.Env,
 }
 
 /// The same instrument held another way, for trying things: `lean=0.7 damp=2`.
-fn Fiddle.but(a: Fiddle, ways: Vec<str>) -> Fiddle {
+pub fn Fiddle.but(a: Fiddle, ways: Vec<str>) -> Fiddle {
     let f = a
     for w in ways {
         let x = num(w.split("=").get_cloned(1) ?? "")
-        if w.starts_with("lean=") { f.lean = x } else if w.starts_with("ease=") { f.ease_ = x } else if w.starts_with("reach=") { f.reach = x } else if w.starts_with("dull=") { f.dull = x } else if w.starts_with("dawn=") { f.dawn = x } else if w.starts_with("first=") { f.first = x } else if w.starts_with("damp=") { f.box.damp = x } else if w.starts_with("pull=") { f.pull = x } else if w.starts_with("flesh=") { f.flesh = x } else if w.starts_with("sing=") { f.sing = x } else if w.starts_with("dark=") { f.dark = x } else if w.starts_with("climb=") { f.climb = x } else if w.starts_with("rises=") { f.rises = x } else if w.starts_with("evens=") { f.evens = x }
+        if w.starts_with("lean=") {
+            f.lean = x
+        } else if w.starts_with("ease=") {
+            f.ease_ = x
+        } else if w.starts_with("reach=") {
+            f.reach = x
+        } else if w.starts_with("dull=") {
+            f.dull = x
+        } else if w.starts_with("dawn=") {
+            f.dawn = x
+        } else if w.starts_with("first=") {
+            f.first = x
+        } else if w.starts_with("damp=") {
+            f.box.damp = x
+        } else if w.starts_with("pull=") {
+            f.pull = x
+        } else if w.starts_with("flesh=") {
+            f.flesh = x
+        } else if w.starts_with("sing=") {
+            f.sing = x
+        } else if w.starts_with("dark=") {
+            f.dark = x
+        } else if w.starts_with("climb=") {
+            f.climb = x
+        } else if w.starts_with("rises=") {
+            f.rises = x
+        } else if w.starts_with("evens=") {
+            f.evens = x
+        }
     }
     f
 }
 
 /// `orchestra wood WHO`: what the box does at every semitone: how loud it answers, and what is left of that a twentieth of a second later.
-fn answers_of(who: str, ways: Vec<str>) needs { std.sys.Stdio } {
+priv fn answers_of(who: str, ways: Vec<str>) needs { std.sys.Stdio } {
     let line = "${who}:"
     let b = fiddle(who).but(ways).box
     for m in 28..76u32 {
@@ -144,7 +206,9 @@ fn answers_of(who: str, ways: Vec<str>) needs { std.sys.Stdio } {
             let (l, _) = b.answer(one)
             let f = hz(m.to_f32())
             // a hundredth of a second to fade in, a fifth of a second of a plain tone, then silence
-            let (c, s, p, q, y, z): (f32, f32, f32, f32, f32, f32) = (std.f32.cos(TAU * f / RATE), std.f32.sin(TAU * f / RATE), 0.0, 0.0, 0.0, 0.0)
+            let (c, s, p, q, y, z): (f32, f32, f32, f32, f32, f32) = (
+                std.f32.cos(TAU * f / RATE), std.f32.sin(TAU * f / RATE), 0.0, 0.0, 0.0, 0.0
+            )
             for i in 0..l.len() {
                 // the answer to a tone that stopped at zero: everything the impulse has beyond that moment
                 let (co, si) = (std.f32.cos(TAU * f * i.to_f32() / RATE), std.f32.sin(TAU * f * i.to_f32() / RATE))
@@ -159,32 +223,37 @@ fn answers_of(who: str, ways: Vec<str>) needs { std.sys.Stdio } {
 }
 
 /// The strongest quarter of a second, or eighth for a short note, which is what one hears as its loudness, in decibels.
-fn loudest(x: Vec<f32>, how: str) -> f32 {
+priv fn loudest(x: Vec<f32>, how: str) -> f32 {
     let (top, n, i): (f32, u64, u64) = (0.0, if how == "long" { 12000 } else { 6000 }, 0)
     while i + n < x.len() && i < 110000 { top = std.num.max(top, power(x, i, n)); i += 1200 }
     db(top)
 }
 
 /// How loud each semitone of three octaves comes out when it is asked for the same way, in decibels.
-fn stairs(who: str, how: str, me: Player) -> Vec<f32> needs { std.tasks.Tasks } {
+priv fn stairs(who: str, how: str, me: Player) -> Vec<f32> needs { std.tasks.Tasks } {
     let low = me.fiddle.low
     let steps: Vec<u32> = []
     for k in 0..37u32 { steps.push(k) }
     std.tasks.par_map_dynamic(steps.view_of(), 1, |k| {
         let sum: f32 = 0.0
-        for v in LOUDS { sum += loudest(ours_of(who, how, low + k.to_f32(), v, if how == "short" { 0.14 } else { 0.8 }, 1, me, false), how) / 3.0 }
+        for v in LOUDS {
+            sum += loudest(ours_of(who, how, low + k.to_f32(), v, if how == "short" { 0.14 } else { 0.8 }, 1, me, false), how) / 3.0
+        }
         sum
     })
 }
 /// The furthest any of these steps stands from the middle one of the five around it.
-fn oddest(l: Vec<f32>) -> (f32, u64) {
+priv fn oddest(l: Vec<f32>) -> (f32, u64) {
     let (worst, at): (f32, u64) = (0.0, 0)
-    for i in 2..(l.len() - 2) { let d = std.f32.abs(l[i] - middle_of([l[i - 2], l[i - 1], l[i], l[i + 1], l[i + 2]])); if d > worst { worst = d; at = i } }
+    for i in 2..(l.len() - 2) {
+        let d = std.f32.abs(l[i] - middle_of([l[i - 2], l[i - 1], l[i], l[i + 1], l[i + 2]]))
+        if d > worst { worst = d; at = i }
+    }
     (worst, at)
 }
 
 /// `orchestra evenly WHO`: how loud every recorded note is against ours, pitch by pitch. Each weight of touch is set level first.
-fn evenly(who: str, ways: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
+priv fn evenly(who: str, ways: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
     let me = ready(who, [])
     me.fiddle = me.fiddle.but(ways)
     for how in ["long", "short", "pluck"] {
@@ -215,7 +284,12 @@ fn evenly(who: str, ways: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Std
             let some: Vec<(f32, f32, f32)> = []
             for (m, v, a, b, _, _) in all { if v == w { some.push((m, a, b)) } }
             some.sort_by(|x, y| if x.0 < y.0 { std.Ordering.Less } else if x.0 > y.0 { std.Ordering.Greater } else { std.Ordering.Equal })
-            for i in 2..some.len() { let (p, q, s) = (some[i - 2], some[i - 1], some[i]); let u = (q.0 - p.0) / std.num.max(s.0 - p.0, 0.1); rough.push(std.f32.abs(q.1 - mix(p.1, s.1, u))); ours_rough.push(std.f32.abs(q.2 - mix(p.2, s.2, u))) }
+            for i in 2..some.len() {
+                let (p, q, s) = (some[i - 2], some[i - 1], some[i])
+                let u = (q.0 - p.0) / std.num.max(s.0 - p.0, 0.1)
+                rough.push(std.f32.abs(q.1 - mix(p.1, s.1, u)))
+                ours_rough.push(std.f32.abs(q.2 - mix(p.2, s.2, u)))
+            }
         }
         line = "${line}\n   off by ${tenth(off)} dB; each from the line between its neighbours: real ${tenth(middle_of(rough))}, ours ${tenth(middle_of(ours_rough))}"
         if how != "long" {

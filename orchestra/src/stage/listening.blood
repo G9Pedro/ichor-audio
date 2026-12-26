@@ -44,9 +44,11 @@ priv fn sent(who: str, seats: u32, v: f32) -> f32 {
 
 /// A note as everybody else knows it.
 @derive(Copy)
-priv struct Known { group: u64, at: f32, end: f32, midi: f32, power: f32 }
+priv struct Known { priv group: u64, priv at: f32, priv end: f32, priv midi: f32, priv power: f32 }
 /// The desks that share one line. `beat` is the part whose beat they keep: their own, or for a pianist's second hand that of the first.
-priv struct Group { part: u64, beat: u64, who: str, fixed: bool, first: u64, count: u64, seats: u32, jobs: Vec<u64> }
+priv struct Group {
+    priv part: u64, priv beat: u64, priv who: str, priv fixed: bool, priv first: u64, priv count: u64, priv seats: u32, priv jobs: Vec<u64>
+}
 
 /// What the listening did, for whoever wants to check it.
 pub struct Agreement {
@@ -76,7 +78,9 @@ priv fn Room.between_chairs(r: Room, from: Vec<Chair>, to: Vec<Chair>) -> Vec<Ve
 }
 
 /// Who listened to whom, and how far every note moved for it, in cents and seconds.
-pub struct Listened { groups: Vec<Group>, notes: Vec<Known>, cents: Vec<f32>, seconds: Vec<f32>, most: (f32, f32, f32) }
+pub struct Listened {
+    priv groups: Vec<Group>, priv notes: Vec<Known>, priv cents: Vec<f32>, priv seconds: Vec<f32>, priv most: (f32, f32, f32)
+}
 /// Lets everybody in `jobs` hear the rest and adjust. `much` is 0 for not at all and 1 for a good orchestra. The jobs must still be
 /// in the order they were made: the desks of a line one after another.
 pub fn Room.listen(r: Room, mut jobs: Vec<Job>, much: f32) -> Listened needs { std.tasks.Tasks } {
@@ -140,7 +144,7 @@ priv fn at_once_with(notes: Vec<Known>, order: Vec<u64>) -> Vec<Vec<(u64, f32)>>
 }
 
 /// What the listening asks for: cents and decibels for every note of every job, seconds for every note, and how much of it to do.
-priv struct Advice { tuned: Vec<Vec<f32>>, louder: Vec<Vec<f32>>, waits: Vec<f32>, much: f32 }
+priv struct Advice { priv tuned: Vec<Vec<f32>>, priv louder: Vec<Vec<f32>>, priv waits: Vec<f32>, priv much: f32 }
 /// Moves the notes of every desk, each with a little of its own. Gives back how far each note moved on average, in cents and seconds,
 /// and the furthest anybody went: cents, seconds, decibels.
 priv fn Room.settle_in(
@@ -184,10 +188,11 @@ priv fn Note.shifted(mut n: Note, cents: f32, seconds: f32, decibels: f32) {
 }
 /// What arrives from the chair of every line at the chair of every desk, kept once for each pair of chairs: a long score has thousands
 /// of lines, and never more chairs than the stage holds.
-struct Between { chairs: Vec<Vec<(f32, f32)>>, from: Vec<u64>, to: Vec<u64> }
+pub struct Between { priv chairs: Vec<Vec<(f32, f32)>>, priv from: Vec<u64>, priv to: Vec<u64> }
 /// The share of the energy a line sends out that arrives at a desk, and how many metres it is.
-fn Between.at(b: Between, line: u64, desk: u64) -> (f32, f32) { b.chairs[b.from[line]][b.to[desk]] }
-fn Room.between_everybody(r: Room, from: Vec<Chair>, to: Vec<Chair>) -> Between needs { std.tasks.Tasks } {
+pub fn Between.at(b: Between, line: u64, desk: u64) -> (f32, f32) { b.chairs[b.from[line]][b.to[desk]] }
+/// What reaches every chair in `to` from every chair in `from`.
+pub fn Room.between_everybody(r: Room, from: Vec<Chair>, to: Vec<Chair>) -> Between needs { std.tasks.Tasks } {
     // many lines are played from the same chairs, and each pair of chairs is asked once
     let (all_from, all_to): (Vec<Chair>, Vec<Chair>) = ([], [])
     let (which_from, which_to): (Vec<u64>, Vec<u64>) = ([place_in(mut all_from, c) for c in from], [place_in(mut all_to, c) for c in to])
@@ -247,7 +252,7 @@ priv fn leading(g: Group, i: u64, notes: Vec<Known>) -> (f32, f32) {
 /// What one desk hears of the others during one note: how strong what it can tune to is, how strong times where that wants it, in
 /// cents, and how strong everything is.
 @derive(Copy)
-priv struct Around { sum: f32, pull: f32, all: f32 }
+priv struct Around { priv sum: f32, priv pull: f32, priv all: f32 }
 priv fn hear_out(
     n: u64, others: Vec<(u64, f32)>, notes: Vec<Known>, agreed: Vec<f32>, heard: Between, desk: u64
 ) -> Around {

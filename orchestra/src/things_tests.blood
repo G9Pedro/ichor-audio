@@ -2,7 +2,7 @@
 namespace orchestra
 
 /// One sound by itself, from the words of a `sound` line.
-fn by_itself(line: str, seconds: f32) -> Row {
+priv fn by_itself(line: str, seconds: f32) -> Row {
     let words: Vec<str> = [w.clone() for w in line.split(" ")]
     let (s, wrong) = Sound.read(words)
     assert wrong == ""
@@ -11,13 +11,13 @@ fn by_itself(line: str, seconds: f32) -> Row {
     r
 }
 /// How strong both sides are together between two moments, in decibels.
-fn strong(r: Row, from: f32, to: f32) -> f32 {
+priv fn strong(r: Row, from: f32, to: f32) -> f32 {
     let n = frame(to) - frame(from)
     tens(power(r.a, frame(from), n) + power(r.b, frame(from), n) + 0.000000000001)
 }
 
 /// How much of the first tenth of a second from 0.1 is high, against what is low, in decibels.
-fn edge(r: Row) -> f32 { tens(power(octave_of(r.a, 2000.0), frame(0.1), 4800) / power(octave_of(r.a, 125.0), frame(0.1), 4800)) }
+priv fn edge(r: Row) -> f32 { tens(power(octave_of(r.a, 2000.0), frame(0.1), 4800) / power(octave_of(r.a, 125.0), frame(0.1), 4800)) }
 
 test "a sound line is read, and says what it takes when it is wrong" {
     let (s, wrong) = Sound.read(["drum", "2.5", "0.9", "count", "4"])
@@ -57,7 +57,10 @@ test "a swell opens upwards, is highest on its moment, and stops when a hand tak
     assert strong(r, 2.3, 2.5) > strong(r, 1.0, 1.2) + 12.0
     assert strong(r, 2.8, 3.0) < strong(r, 2.3, 2.5) - 40.0
     let (high, low) = (octave_of(r.a, 4000.0), octave_of(r.a, 500.0))
-    let (early, late) = (tens(power(high, frame(0.9), 9600) / power(low, frame(0.9), 9600)), tens(power(high, frame(2.3), 9600) / power(low, frame(2.3), 9600)))
+    let (early, late) = (
+        tens(power(high, frame(0.9), 9600) / power(low, frame(0.9), 9600)),
+        tens(power(high, frame(2.3), 9600) / power(low, frame(2.3), 9600))
+    )
     assert late > early + 10.0
     let free = by_itself("swell 2.5 0.9 long 2.4", 4.0)
     assert strong(free, 2.8, 3.0) > strong(free, 2.3, 2.5) - 12.0

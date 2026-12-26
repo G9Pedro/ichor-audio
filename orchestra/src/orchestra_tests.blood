@@ -103,7 +103,7 @@ pub fn Room.clap(r: Room, who: str, x: f32, y: f32, spot: f32, tail: f32, _seed:
 
 /// Every note of a player's range, short and long, tongued and slurred, out of silence and out of other notes, at three
 /// loudnesses. Gives how many are in the wrong octave or silent, how many are late, and how many stick out by 6 dB.
-fn range_faults(who: str) -> (u32, u32, u32, u32) needs { std.sys.Fs, std.sys.Env, std.tasks.Tasks } {
+priv fn range_faults(who: str) -> (u32, u32, u32, u32) needs { std.sys.Fs, std.sys.Env, std.tasks.Tasks } {
     let notes = whole_range(who)
     let all = trials(who, notes, ready(who, notes))
     let (wrong, late, rough): (u32, u32, u32) = (0, 0, 0)
@@ -113,17 +113,19 @@ fn range_faults(who: str) -> (u32, u32, u32, u32) needs { std.sys.Fs, std.sys.En
 }
 /// One note in fifty may be late or stick out. The horn's four lowest notes are still slow to settle, and they alone make
 /// one in thirty, so it is allowed one in eighteen: a known fault, not a looser clock.
-fn speaks_well(who: str) -> bool needs { std.sys.Fs, std.sys.Env, std.tasks.Tasks } {
+priv fn speaks_well(who: str) -> bool needs { std.sys.Fs, std.sys.Env, std.tasks.Tasks } {
     let (all, wrong, late, rough) = range_faults(who)
     wrong == 0 && late * (if who == "horn" { 18 } else { 50 }) <= all && rough * 50 <= all
 }
-test "every clarinet note speaks: right octave, soon, and as loud as its neighbours" { provide { std.sys.Host, std.tasks.PoolTasks } { assert speaks_well("clarinet") } }
+test "every clarinet note speaks: right octave, soon, and as loud as its neighbours" {
+    provide { std.sys.Host, std.tasks.PoolTasks } { assert speaks_well("clarinet") }
+}
 test "every flute note speaks" { provide { std.sys.Host, std.tasks.PoolTasks } { assert speaks_well("flute") } }
 test "every oboe note speaks" { provide { std.sys.Host, std.tasks.PoolTasks } { assert speaks_well("oboe") } }
 test "every bassoon note speaks" { provide { std.sys.Host, std.tasks.PoolTasks } { assert speaks_well("bassoon") } }
 test "every horn note speaks" { provide { std.sys.Host, std.tasks.PoolTasks } { assert speaks_well("horn") } }
 /// The share of a held note that is its ground note, in decibels, every twentieth of a second.
-fn grounds(x: Vec<f32>, from: f32, to: f32, midi: f32) -> Vec<f32> {
+priv fn grounds(x: Vec<f32>, from: f32, to: f32, midi: f32) -> Vec<f32> {
     let out: Vec<f32> = []
     let at = from
     while at + 0.075 < to {
@@ -142,7 +144,10 @@ test "horns that hold a note together do not cancel each other's ground note for
             r.box("horn")
             let x: Vec<f32> = [r.a[i] + r.b[i] for i in 0..r.a.len()]
             let (run, longest): (u32, u32) = (0, 0)
-            for g in grounds(x, 0.4 + 0.37 * k.to_f32(), 2.8 + 0.37 * k.to_f32(), 64.0) { run = if g < -9.0 { run + 1 } else { 0 }; longest = std.num.max(longest, run) }
+            for g in grounds(x, 0.4 + 0.37 * k.to_f32(), 2.8 + 0.37 * k.to_f32(), 64.0) {
+                run = if g < -9.0 { run + 1 } else { 0 }
+                longest = std.num.max(longest, run)
+            }
             assert longest < 12
         }
     }
@@ -163,7 +168,7 @@ test "a held brass note moves as a player's does" {
 }
 
 /// How loud the partial at `f` is, in decibels, from `from` for `long` seconds.
-fn part(x: Vec<f32>, from: f32, long: f32, f: f32) -> f32 { db(tone_at(x, frame(from), frame(long), f)) }
+priv fn part(x: Vec<f32>, from: f32, long: f32, f: f32) -> f32 { db(tone_at(x, frame(from), frame(long), f)) }
 test "a bow keeps one corner running round the string" {
     // two corners at once sound an octave or a twelfth too bright, which is what a bad bow stroke is; nobody never does it
     provide { std.sys.Host, std.tasks.PoolTasks } {
@@ -187,7 +192,7 @@ test "a violin's box sings at its own pitches, and no two boxes are alike" {
     assert apart > 1.0
 }
 /// What is left in the strings nobody is playing, half a second after a second of `f` over the bridge.
-fn hums(f: f32) -> f32 {
+priv fn hums(f: f32) -> f32 {
     let idle = VIOLIN_BOX.idle(luck(1.0, 60.0, 3))
     let sum: f32 = 0.0
     for i in 0..frame(1.6) {
@@ -205,7 +210,10 @@ test "the wall of a tube takes by the square root of the pitch" {
     let lost: Vec<f32> = []
     for f in [1000.0f32, 4000.0] {
         let (re, im): (f32, f32) = (0.0, 0.0)
-        for i in 0..DRAG { re += b.drag[i] * std.f32.cos(TAU * f * i.to_f32() / FAST); im += b.drag[i] * std.f32.sin(TAU * f * i.to_f32() / FAST) }
+        for i in 0..DRAG {
+            re += b.drag[i] * std.f32.cos(TAU * f * i.to_f32() / FAST)
+            im += b.drag[i] * std.f32.sin(TAU * f * i.to_f32() / FAST)
+        }
         lost.push(-db(re * re + im * im))
     }
     assert lost[0] > 0.1 && lost[1] > lost[0] * 1.4 && lost[1] < lost[0] * 2.6
@@ -283,7 +291,7 @@ test "a clarinet lets out the partials its tube will not hold" {
 
 /// Of every way a line can reach a note (`crossings`): how many there are, how many speak late, how many are still unclear
 /// 50 to 90 thousandths of a second in, and how loud the string before is against the new one where the line changes string.
-fn reaches(who: str) -> (u32, u32, u32, f32) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
+priv fn reaches(who: str) -> (u32, u32, u32, f32) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
     let (late, dim, under): (u32, u32, Vec<f32>) = (0, 0, [])
     let all = crossings(who, 1, ready(who, []))
     for (path, _, _, s) in all {
@@ -294,18 +302,26 @@ fn reaches(who: str) -> (u32, u32, u32, f32) needs { std.sys.Fs, std.sys.Env, st
     std.sys.Stdio.eprintln("${who}: of ${all.len()}, ${late} late, ${dim} unclear, string before ${tenth(middle_of(under))} dB")
     (all.len().to_u32(), late, dim, middle_of(under))
 }
-fn starts_well(who: str) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
+priv fn starts_well(who: str) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
     let (all, late, dim, under) = reaches(who)
     // a low string takes longer to find its wave: of recorded basses one held note in six is unclear this soon
     late * 9 <= all && dim * (if who == "bass" { 5 } else { 8 }) <= all && under < -4.0
 }
-test "a violin speaks at once, whichever string the line comes from" { provide { std.sys.Host, std.tasks.PoolTasks } { assert starts_well("violin") } }
-test "a viola speaks at once, whichever string the line comes from" { provide { std.sys.Host, std.tasks.PoolTasks } { assert starts_well("viola") } }
-test "a cello speaks at once, whichever string the line comes from" { provide { std.sys.Host, std.tasks.PoolTasks } { assert starts_well("cello") } }
-test "a bass speaks at once, whichever string the line comes from" { provide { std.sys.Host, std.tasks.PoolTasks } { assert starts_well("bass") } }
+test "a violin speaks at once, whichever string the line comes from" {
+    provide { std.sys.Host, std.tasks.PoolTasks } { assert starts_well("violin") }
+}
+test "a viola speaks at once, whichever string the line comes from" {
+    provide { std.sys.Host, std.tasks.PoolTasks } { assert starts_well("viola") }
+}
+test "a cello speaks at once, whichever string the line comes from" {
+    provide { std.sys.Host, std.tasks.PoolTasks } { assert starts_well("cello") }
+}
+test "a bass speaks at once, whichever string the line comes from" {
+    provide { std.sys.Host, std.tasks.PoolTasks } { assert starts_well("bass") }
+}
 
 /// The oddest step of three octaves, and how much louder the lowest octave is than the middle one, in decibels.
-fn evenness(who: str, how: str) -> (f32, f32) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
+priv fn evenness(who: str, how: str) -> (f32, f32) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
     let l = stairs(who, how, ready(who, []))
     let (low, mid): (f32, f32) = (0.0, 0.0)
     for i in 0..12u64 { low += l[i] / 12.0; mid += l[i + 12] / 12.0 }
@@ -315,7 +331,10 @@ fn evenness(who: str, how: str) -> (f32, f32) needs { std.sys.Fs, std.sys.Env, s
 }
 test "players bow around the loud notes of their own box" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
-        for who in ["violin", "viola", "cello", "bass"] { let (worst, tilt) = evenness(who, "long"); assert worst < 7.0 && std.f32.abs(tilt) < 4.0 }
+        for who in ["violin", "viola", "cello", "bass"] {
+            let (worst, tilt) = evenness(who, "long")
+            assert worst < 7.0 && std.f32.abs(tilt) < 4.0
+        }
     }
 }
 test "low plucked notes are no louder than the rest" {
@@ -324,11 +343,15 @@ test "low plucked notes are no louder than the rest" {
     }
 }
 test "plucked strings are held against plucked recordings" {
-    for who in ["violin", "viola", "cello", "bass"] { assert shelf(who, "pluck").path != shelf(who, "long").path && shelf(who, "pluck").long < 1.0 }
+    for who in ["violin", "viola", "cello", "bass"] {
+        assert shelf(who, "pluck").path != shelf(who, "long").path && shelf(who, "pluck").long < 1.0
+    }
 }
 
 /// A habit with nothing in it but its pitch and how loud it is outside.
-priv fn learnt(midi: f32, said: f32) -> Habit { Habit { midi, sit: 0.0, light: 0.0, calm: 0.0, longer: 0.0, apart: 0.0, ease: 0.0, breath: [], bend: [], size: [], said: [said; 3] } }
+priv fn learnt(midi: f32, said: f32) -> Habit {
+    Habit { midi, sit: 0.0, light: 0.0, calm: 0.0, longer: 0.0, apart: 0.0, ease: 0.0, breath: [], bend: [], size: [], said: [said; 3] }
+}
 
 test "learning a new note leaves the ones already known as they were" {
     for who in ["horn", "trumpet", "trombone", "tuba", "clarinet", "oboe", "bassoon", "flute"] {
@@ -363,7 +386,9 @@ test "loud low strings are on their note within a tenth of a second" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         for (who, low) in [("cello", 36.0f32), ("bass", 28.0)] {
             let line: Vec<Note> = []
-            for i in 0..24u32 { line.push(Note { at: 0.2 + 0.7 * i.to_f32(), midi: low + ((i * 7) % 24).to_f32(), long: 0.68, v: 0.9, shake: 0.0 }) }
+            for i in 0..24u32 {
+                line.push(Note { at: 0.2 + 0.7 * i.to_f32(), midi: low + ((i * 7) % 24).to_f32(), long: 0.68, v: 0.9, shake: 0.0 })
+            }
             let r = Row.new(18.0)
             r.play(who, "long", line, 1, ready(who, []))
             let bad: u32 = 0

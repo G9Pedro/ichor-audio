@@ -14,6 +14,7 @@ pub const LEAD: f32 = 40.0
 
 /// Arrivals gathered in time, in eight octaves, left and right.
 pub struct Sketch { pub frames: u64, priv marks: Vec<f32> }
+/// An empty sketch, this many moments long.
 pub fn Sketch.new(frames: u64) -> Sketch { Sketch { frames, marks: Vec.filled(frames * 16, 0.0) } }
 /// One arrival on the nearest sample.
 @inline
@@ -80,6 +81,7 @@ pub fn Listen.read(w: str) -> Option<Listen> {
 
 /// The early sound fades into the tail between these two moments, in seconds after the straight sound.
 pub const FADE_FROM: f32 = 0.085
+/// By this moment only the tail is left.
 pub const FADE_TO: f32 = 0.140
 
 /// One way through the building, for whoever wants to read it: the faces it touches in order, how long it is, what each octave
@@ -98,6 +100,7 @@ pub struct Tracer {
     /// People who may be in the way.
     priv people: Vec<Place>
 }
+/// Reads a building once, so that every ray can go through it quickly.
 pub fn Tracer.new(b: Building) -> Tracer {
     let t = Tracer { faces: [], keeps: [], throws: [], mirrors: [], rough: [], air: [0.0; 8], speed: b.speed(), people: [] }
     for i in 0..8u64 { t.air[i] = b.air_loss(OCTAVES[i]) * 0.11512925 }
@@ -256,7 +259,7 @@ priv fn Tracer.passes_people(t: Tracer, a: Place, b: Place, mut gains: [f32; 8])
 }
 
 /// A mirror image of the player.
-priv struct Image { at: Place, walls: [u64; 3], order: u64, back: [Place; 3] }
+priv struct Image { priv at: Place, priv walls: [u64; 3], priv order: u64, priv back: [Place; 3] }
 
 /// Every way from a source to a place with up to `most` mirrors in between, no longer than `reach` metres.
 pub fn Tracer.paths(t: Tracer, source: Source, ears: Vec<Place>, most: u64, reach: f32) -> Vec<Vec<Path>> {
@@ -354,6 +357,7 @@ pub fn late_share(seconds: f32) -> f32 { std.f32.sin(0.5 * PI * std.num.clamp((s
 
 /// How far each microphone is from a source, straight through the air.
 pub fn straight(source: Source, microphones: Vec<Microphone>) -> Vec<f32> { [m.at.minus(source.at).length() for m in microphones] }
+/// The longest of some ways, in metres.
 pub fn furthest(metres: Vec<f32>) -> f32 { let most: f32 = 0.0; for m in metres { most = std.num.max(most, m) }; most }
 
 /// Puts the exact paths into a sketch. `hold` keeps arrivals from starting before a moment, for a close microphone.
@@ -378,7 +382,10 @@ pub fn Tracer.early(
 
 /// What every ray of a shower needs to know: the microphones, whether it is the tail, how far the straight sound goes to each and
 /// how far a ray is followed, what the air leaves after every quarter of a metre, and how each microphone hears from thirty-three angles.
-priv struct Shower { microphones: Vec<Microphone>, late: bool, first: Vec<f32>, end: f32, air: Vec<[f32; 8]>, hears: Vec<[f32; 8]> }
+priv struct Shower {
+    priv microphones: Vec<Microphone>, priv late: bool, priv first: Vec<f32>, priv end: f32, priv air: Vec<[f32; 8]>
+    priv hears: Vec<[f32; 8]>
+}
 priv fn Tracer.shower(t: Tracer, source: Source, microphones: Vec<Microphone>, late: bool, frames: u64) -> Shower {
     let first = straight(source, microphones)
     let end = std.num.min(frames.to_f32() / RATE * t.speed, if late { 100000.0 } else { FADE_TO * t.speed + furthest(first) })
@@ -395,7 +402,7 @@ priv fn Tracer.shower(t: Tracer, source: Source, microphones: Vec<Microphone>, l
 /// One ray at a wall: which, where, how far it has come, what each octave has left, and whether it is still a pure mirror image,
 /// which `early` has counted already.
 @derive(Copy)
-priv struct Hit { face: u64, at: Place, gone: f32, level: [f32; 8], pure: bool }
+priv struct Hit { priv face: u64, priv at: Place, priv gone: f32, priv level: [f32; 8], priv pure: bool }
 
 /// Sends `count` rays out of a source and lets every wall they touch pass a little on to the microphones. With `late` false this is
 /// what the walls throw about in the first tenth of a second, beside the exact mirrors; with `late` true it is the whole tail.

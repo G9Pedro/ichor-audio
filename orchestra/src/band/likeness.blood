@@ -4,21 +4,24 @@
 /// below them do not. Recordings only ever measure. Nothing of them is kept.
 namespace orchestra
 
-const SLICES: [(f32, f32); 9] = [(0.0, 0.006), (0.006, 0.016), (0.016, 0.040), (0.040, 0.090), (0.090, 0.180), (0.180, 0.350), (0.350, 0.700), (0.700, 1.400), (1.400, 2.800)]
-const PITCHES: u64 = 30
+priv const SLICES: [(f32, f32); 9] = [
+    (0.0, 0.006), (0.006, 0.016), (0.016, 0.040), (0.040, 0.090), (0.090, 0.180), (0.180, 0.350), (0.350, 0.700), (0.700, 1.400),
+    (1.400, 2.800)
+]
+priv const PITCHES: u64 = 30
 
 /// The sound of one stroke, slice by slice, from 25 Hz up in thirds of an octave, in decibels.
-struct Picture { level: Vec<f32>, top: f32 }
+pub struct Picture { priv level: Vec<f32>, priv top: f32 }
 
 /// The moment a sound starts: the first place that reaches a twentieth of its peak.
-fn onset(x: Vec<f32>) -> u64 {
+priv fn onset(x: Vec<f32>) -> u64 {
     let peak: f32 = 0.0
     for v in x { peak = std.num.max(peak, std.f32.abs(v)) }
     for i in 0..x.len() { if std.f32.abs(x[i]) > peak * 0.05 { return if i > 24 { i - 24 } else { 0 } } }
     0
 }
 
-fn picture(x: Vec<f32>) -> Picture {
+priv fn picture(x: Vec<f32>) -> Picture {
     let start = onset(x)
     let level: Vec<f32> = []
     let top: f32 = -200.0
@@ -48,9 +51,12 @@ fn picture(x: Vec<f32>) -> Picture {
 }
 
 /// The gap between two sounds in decibels, each place weighed by how loud it is, once both stand at the same level.
-fn Picture.gap(real: Picture, ours: Picture) -> f32 {
+pub fn Picture.gap(real: Picture, ours: Picture) -> f32 {
     let (d, n): (f32, f32) = (0.0, 0.0)
-    for i in 0..real.level.len() { let w = weight_of(real.level[i], real.top); if w > 0.0 { d += w * std.num.clamp(real.level[i] - ours.level[i], -200.0, 200.0); n += w } }
+    for i in 0..real.level.len() {
+        let w = weight_of(real.level[i], real.top)
+        if w > 0.0 { d += w * std.num.clamp(real.level[i] - ours.level[i], -200.0, 200.0); n += w }
+    }
     let lift = d / std.num.max(n, 0.001)
     let (e, m): (f32, f32) = (0.0, 0.0)
     for i in 0..real.level.len() {
@@ -60,10 +66,10 @@ fn Picture.gap(real: Picture, ours: Picture) -> f32 {
     }
     e / std.num.max(m, 0.001)
 }
-fn weight_of(level: f32, top: f32) -> f32 { std.num.clamp((level - top + 55.0) / 55.0, 0.0, 1.0) }
+priv fn weight_of(level: f32, top: f32) -> f32 { std.num.clamp((level - top + 55.0) / 55.0, 0.0, 1.0) }
 
 /// Both of them, slice by slice, as a table of the gap: plus where ours is too weak, a dot where nobody would hear it.
-fn Picture.table(real: Picture, ours: Picture) -> str {
+pub fn Picture.table(real: Picture, ours: Picture) -> str {
     let (d, n): (f32, f32) = (0.0, 0.0)
     for i in 0..real.level.len() { let w = weight_of(real.level[i], real.top); d += w * (real.level[i] - ours.level[i]); n += w }
     let lift = d / std.num.max(n, 0.001)
@@ -83,27 +89,72 @@ fn Picture.table(real: Picture, ours: Picture) -> str {
     out
 }
 
-fn Row.mono(r: Row) -> Vec<f32> { [r.a[i] + r.b[i] for i in 0..r.a.len()] }
+/// Both ends of the row together.
+pub fn Row.mono(r: Row) -> Vec<f32> { [r.a[i] + r.b[i] for i in 0..r.a.len()] }
 
 /// One sound of the band made from a list of numbers, and the recordings it should sound like: file, how hard it was struck.
-fn band_stroke(what: str, k: Vec<f32>, v: f32) -> Row {
+priv fn band_stroke(what: str, k: Vec<f32>, v: f32) -> Row {
     let r = Row.new(3.0)
-    if what.starts_with("ebass") || what.starts_with("eguitar") { electric_of(k).note(mut r.a, 0.1, std.f32.floor(v), 2.9, v - std.f32.floor(v), 0.0, -1.0, string_under(std.f32.floor(v), what.starts_with("ebass"))); return r }
+    if what.starts_with("ebass") || what.starts_with("eguitar") {
+        electric_of(k).note(
+            mut r.a, 0.1, std.f32.floor(v), 2.9, v - std.f32.floor(v), 0.0, -1.0, string_under(std.f32.floor(v), what.starts_with("ebass"))
+        )
+        return r
+    }
     if what == "clap" || what == "snap" { r.palms(0.1, 0.9, palms_of(k), 3u32, 0.5); return r }
-    if what == "kick" { r.beaten(0.1, v, drum_of(k), 0.5) } else if what == "ltom" || what == "htom" { r.beaten(0.1, v, drum_of(k), 0.5) } else { r.wired(0.1, v, wired_of(k), 0.5) }
+    if what == "kick" {
+        r.beaten(0.1, v, drum_of(k), 0.5)
+    } else if what == "ltom" || what == "htom" {
+        r.beaten(0.1, v, drum_of(k), 0.5)
+    } else {
+        r.wired(0.1, v, wired_of(k), 0.5)
+    }
     r
 }
-fn band_goal(what: str) -> Vec<(str, f32)> {
+priv fn band_goal(what: str) -> Vec<(str, f32)> {
     if what == "clap" { return [("handclap_vl2_rr1", 0.9f32), ("handclap_vl2_rr2", 0.9), ("handclap_vl2_rr3", 0.9)] }
     if what == "snap" { return [("snap_l_rr1", 0.9f32), ("snap_l_rr2", 0.9), ("snap_l_rr3", 0.9)] }
     // a note and how hard it is played share a number: 40.9 is note 40 at 0.9
-    if what == "ebass" { return [("e2_ff_rr1", 28.92f32), ("e2_p_rr1", 28.35), ("a2_f_rr1", 33.65), ("eb3_ff_rr1", 39.92), ("a3_f_rr1", 45.65)] }
-    if what == "eguitar" { return [("e2_vl4_rr1_2", 40.9f32), ("a2_vl2_rr1_2", 45.45), ("eb3_vl4_rr1_2", 51.9), ("a3_vl4_rr1_2", 57.9), ("eb4_vl4_rr1_2", 63.9), ("a4_vl2_rr1_2", 69.45)] }
-    if what == "kick" { [("kickmic_kick_snoff_vl4_rr1", 0.9f32), ("kickmic_kick_snoff_vl1_rr1", 0.4)] } else if what == "ltom" { [("oh_ltom_center_vl14", 0.9f32), ("oh_ltom_center_vl8", 0.5)] } else if what == "htom" { [("oh_htom_center_vl14", 0.9f32), ("oh_htom_center_vl8", 0.5)] } else { [("snaremic_snare_center_vl36", 0.95f32), ("snaremic_snare_center_vl24", 0.6), ("snaremic_snare_center_vl8", 0.25)] }
+    if what == "ebass" {
+        return [("e2_ff_rr1", 28.92f32), ("e2_p_rr1", 28.35), ("a2_f_rr1", 33.65), ("eb3_ff_rr1", 39.92), ("a3_f_rr1", 45.65)]
+    }
+    if what == "eguitar" {
+        return [
+            ("e2_vl4_rr1_2", 40.9f32), ("a2_vl2_rr1_2", 45.45), ("eb3_vl4_rr1_2", 51.9), ("a3_vl4_rr1_2", 57.9), ("eb4_vl4_rr1_2", 63.9),
+            ("a4_vl2_rr1_2", 69.45)
+        ]
+    }
+    if what == "kick" {
+        [("kickmic_kick_snoff_vl4_rr1", 0.9f32), ("kickmic_kick_snoff_vl1_rr1", 0.4)]
+    } else if what == "ltom" {
+        [("oh_ltom_center_vl14", 0.9f32), ("oh_ltom_center_vl8", 0.5)]
+    } else if what == "htom" {
+        [("oh_htom_center_vl14", 0.9f32), ("oh_htom_center_vl8", 0.5)]
+    } else {
+        [("snaremic_snare_center_vl36", 0.95f32), ("snaremic_snare_center_vl24", 0.6), ("snaremic_snare_center_vl8", 0.25)]
+    }
 }
-fn band_start(what: str) -> Vec<f32> { if what == "clap" { palms_knobs(CLAP) } else if what == "snap" { palms_knobs(SNAP) } else if what == "ebass" { electric_knobs(EBASS) } else if what == "eguitar" { electric_knobs(EGUITAR) } else if what == "kick" { knobs_of(FOOT) } else if what == "ltom" { knobs_of(LOW_TOM) } else if what == "htom" { knobs_of(HIGH_TOM) } else { wired_knobs(SNARE) } }
+priv fn band_start(what: str) -> Vec<f32> {
+    if what == "clap" {
+        palms_knobs(CLAP)
+    } else if what == "snap" {
+        palms_knobs(SNAP)
+    } else if what == "ebass" {
+        electric_knobs(EBASS)
+    } else if what == "eguitar" {
+        electric_knobs(EGUITAR)
+    } else if what == "kick" {
+        knobs_of(FOOT)
+    } else if what == "ltom" {
+        knobs_of(LOW_TOM)
+    } else if what == "htom" {
+        knobs_of(HIGH_TOM)
+    } else {
+        wired_knobs(SNARE)
+    }
+}
 
-fn band_gap(what: str, k: Vec<f32>, goals: Vec<(Picture, f32)>) -> f32 {
+priv fn band_gap(what: str, k: Vec<f32>, goals: Vec<(Picture, f32)>) -> f32 {
     let e: f32 = 0.0
     for (p, v) in goals { e += p.gap(picture(band_stroke(what, k, v).mono())) }
     // the knobs stay near where a real drum could be: every knob is a factor, and factors far from one cost a little
@@ -111,7 +162,7 @@ fn band_gap(what: str, k: Vec<f32>, goals: Vec<(Picture, f32)>) -> f32 {
 }
 
 /// `orchestra band kick [ROUNDS]`: the gap to the recordings in $REAL, and with rounds, a search for a smaller one.
-fn band_desk(what: str, rounds: u32) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
+priv fn band_desk(what: str, rounds: u32) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
     let dir = std.os.env("REAL") ?? "real"
     let goals: Vec<(Picture, f32)> = []
     for (f, v) in band_goal(what) {
@@ -137,7 +188,9 @@ fn band_desk(what: str, rounds: u32) needs { std.sys.Fs, std.sys.Env, std.sys.St
         wide = if better { std.num.min(wide * 1.15, 0.6) } else { std.num.max(wide * 0.88, 0.02) }
         if r % 20 == 19 { std.sys.Stdio.eprintln("  round ${r + 1}: $mark dB, step $wide") }
     }
-    if (std.os.env("TABLE") ?? "").len() > 0 { for (p, v) in goals { std.sys.Stdio.eprintln("at $v\n${p.table(picture(band_stroke(what, best, v).mono()))}") } }
+    if (std.os.env("TABLE") ?? "").len() > 0 {
+        for (p, v) in goals { std.sys.Stdio.eprintln("at $v\n${p.table(picture(band_stroke(what, best, v).mono()))}") }
+    }
     let line = ""
     for x in best { line = "$line$x, " }
     std.sys.Stdio.eprintln("[$line]")

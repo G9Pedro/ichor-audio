@@ -30,7 +30,7 @@ priv fn Setting.colour(s: Setting, r: Room, p: Part) -> [f32; 7] {
 }
 /// What some lines do to a part: louder than usual, brighter than usual, and every octave, in decibels.
 @derive(Copy)
-priv struct Moved { louder: f32, brighter: f32, each: [f32; 7] }
+priv struct Moved { priv louder: f32, priv brighter: f32, priv each: [f32; 7] }
 /// Everything these lines do, each list of them on its own, all at the same time.
 priv fn changed_by(p: Part, wishes: Vec<Vec<str>>) -> Vec<Moved> needs { std.tasks.Tasks } {
     let r = Room.open(listening_room())
@@ -150,8 +150,10 @@ test "a tone nobody can have is refused with what there is" {
 test "everybody needs air around them, whether or not a line moved them" {
     let all: Vec<Part> = []
     for (who, seats) in [
-        ("violin", 14u32), ("violin2", 12), ("viola", 10), ("cello", 8), ("bass", 6), ("flute", 2), ("oboe", 2), ("clarinet", 2), ("bassoon", 2)
-        ("horn", 4), ("trumpet", 3), ("trombone", 3), ("tuba", 1), ("piano", 1), ("harp", 1), ("marimba", 1), ("timpani", 1), ("bassdrum", 1)
+        ("violin", 14u32), ("violin2", 12), ("viola", 10), ("cello", 8), ("bass", 6), ("flute", 2), ("oboe", 2), ("clarinet", 2),
+        ("bassoon", 2)
+        ("horn", 4), ("trumpet", 3), ("trombone", 3), ("tuba", 1), ("piano", 1), ("harp", 1), ("marimba", 1), ("timpani", 1),
+        ("bassdrum", 1)
         ("snare", 1), ("cymbals", 1), ("tambourine", 1), ("woodblock", 1)
     ] {
         all.push(someone("tutti.$who", who, seats))
@@ -183,8 +185,12 @@ test "a section that does not divide evenly still gives every player a chair of 
 test "a divided section has as many strings to ring as a whole one" {
     let b = Building.read(hall_page("HALL") ?? "")
     let whole: Vec<Part> = [someone("all.viola.long", "viola", 5), someone("all.viola.pluck", "viola", 5)]
-    let divided: Vec<Part> = [someone("all.viola.1of2", "viola", 3), someone("all.viola.2of2", "viola", 2), someone("all.viola.pluck", "viola", 5)]
-    let apart: Vec<Part> = [someone("first.violin", "violin", 8), someone("second.violin", "violin", 6), someone("tune.violin", "violin", 1)]
+    let divided: Vec<Part> = [
+        someone("all.viola.1of2", "viola", 3), someone("all.viola.2of2", "viola", 2), someone("all.viola.pluck", "viola", 5)
+    ]
+    let apart: Vec<Part> = [
+        someone("first.violin", "violin", 8), someone("second.violin", "violin", 6), someone("tune.violin", "violin", 1)
+    ]
     assert players_of("viola", whole, b.cast(whole)) == 5 && players_of("viola", divided, b.cast(divided)) == 5
     assert players_of("violin", apart, b.cast(apart)) == 15 && players_of("harp", apart, b.cast(apart)) == 0
 }
@@ -195,7 +201,10 @@ test "typing and breathing are heard the way the music is" {
         assert tail.room.part == .Tail && tail.room.tail == 0.4 && all.room.part == .All
         // the straight sound of a key is much louder than what the room makes of it
         let (loud, soft): (f32, f32) = (0.0, 0.0)
-        for i in 0..all.out.a.len() { loud = std.num.max(loud, std.f32.abs(all.out.a[i])); soft = std.num.max(soft, std.f32.abs(tail.out.a[i])) }
+        for i in 0..all.out.a.len() {
+            loud = std.num.max(loud, std.f32.abs(all.out.a[i]))
+            soft = std.num.max(soft, std.f32.abs(tail.out.a[i]))
+        }
         assert soft > 0.0 && soft < loud * 0.3
     }
 }
@@ -227,7 +236,7 @@ test "what arrives is kept once for each pair of chairs, however many lines are 
         let (place, _, _) = read_score("hall ROOM\nlength 2\n").seated()
         let two: Vec<Chair> = [place.building.chair("violin", 0), place.building.chair("cello", 1)]
         let many: Vec<Chair> = [two[i % 2].clone() for i in 0..400u64]
-        let (few, all) = (place.between_everybody(two.clone(), two), place.between_everybody(many, many))
+        let (few, all) = (place.between_everybody(two, two), place.between_everybody(many, many))
         assert all.chairs.len() == 2 && all.chairs[0].len() == 2
         assert all.at(398, 399) == few.at(0, 1) && all.at(1, 2) == few.at(1, 0)
     }
@@ -252,9 +261,14 @@ test "the last mix line about a name counts, so a flag wins over a desk" {
         assert p.gain == gain && p.spot == spot
     }
 }
-priv fn practised(midi: f32) -> Habit { Habit { midi, sit: 0.0, light: 0.0, calm: 0.0, longer: 0.0, apart: 0.0, ease: 0.0, breath: [], bend: [], size: [] } }
+priv fn practised(midi: f32) -> Habit {
+    Habit { midi, sit: 0.0, light: 0.0, calm: 0.0, longer: 0.0, apart: 0.0, ease: 0.0, breath: [], bend: [], size: [] }
+}
 test "a wind player is asked only about the notes of this song, whatever they learnt before" {
-    let (fresh, old) = (asked_for([practised(69.0), practised(71.0)], [71.0, 69.0, 71.0]), asked_for([practised(69.25), practised(71.0), practised(69.0)], [71.0, 69.0, 71.0]))
+    let (fresh, old) = (
+        asked_for([practised(69.0), practised(71.0)], [71.0, 69.0, 71.0]),
+        asked_for([practised(69.25), practised(71.0), practised(69.0)], [71.0, 69.0, 71.0])
+    )
     assert fresh.len() == 2 && old.len() == 2
     for i in 0..2u64 { assert fresh[i].midi == old[i].midi }
 }

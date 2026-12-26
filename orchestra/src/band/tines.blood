@@ -16,7 +16,8 @@ pub struct Tines {
 /// An electric piano with hammers, tines and magnets.
 pub const STAGE_PIANO: Tines = Tines { swing: 2.1, off: 0.55, ring: 9.0, bell: 0.30, chime: 0.35, knock: 0.05, rate: 4.6, deep: 0.35 }
 
-fn Row.tine(mut t: Row, at: f32, midi: f32, v: f32, long: f32, e: Tines) {
+/// One note of an electric piano: a hammer, a tine, a tone bar, and the coil that listens to them.
+pub fn Row.tine(mut t: Row, at: f32, midi: f32, v: f32, long: f32, e: Tines) {
     let k = luck(at, midi, 65)
     // every tine is cut and tuned by hand
     let own = luck(2.0, midi, 72)

@@ -5,28 +5,39 @@
 /// own set of shapes. The hall is a box whose walls send every sound back.
 namespace orchestra
 
+/// Everything is worked out this many times a second.
 pub const RATE: f32 = 48000.0
-const TAU: f32 = 6.2831855
-const PI: f32 = 3.1415927
+priv const TAU: f32 = 6.2831855
+priv const PI: f32 = 3.1415927
 
+/// The pitch of a MIDI number in hertz. A is 440.
 pub fn hz(midi: f32) -> f32 { 440.0 * std.f32.exp((midi - 69.0) * 0.057762265) }
-fn frame(s: f32) -> u64 { if s <= 0.0 { 0 } else { (s * RATE).to_u64() } }
-fn ease(x: f32) -> f32 { let k = std.num.clamp(x, 0.0, 1.0); k * k * (3.0 - 2.0 * k) }
-fn mix(a: f32, b: f32, k: f32) -> f32 { a + (b - a) * k }
+priv fn frame(s: f32) -> u64 { if s <= 0.0 { 0 } else { (s * RATE).to_u64() } }
+priv fn ease(x: f32) -> f32 { let k = std.num.clamp(x, 0.0, 1.0); k * k * (3.0 - 2.0 * k) }
+priv fn mix(a: f32, b: f32, k: f32) -> f32 { a + (b - a) * k }
 
 /// A pinch of chance. The same seed always gives the same take.
 @derive(Copy)
-struct Luck { s: u32 }
+pub struct Luck { priv s: u32 }
 @overflow(wrap)
-fn Luck.next(mut k: Luck) -> f32 { k.s = k.s * 1664525u32 + 1013904223u32; (k.s >> 8u32).to_f32() / 8388608.0 - 1.0 }
+pub fn Luck.next(mut k: Luck) -> f32 { k.s = k.s * 1664525u32 + 1013904223u32; (k.s >> 8u32).to_f32() / 8388608.0 - 1.0 }
 @overflow(wrap)
-fn luck(at: f32, midi: f32, salt: u32) -> Luck { let k = Luck { s: (at * 7919.0 + midi * 104.0 + 1700.0).to_u32() * 2654435761u32 + salt * 7919u32 }; let _ = k.next(); let _ = k.next(); k }
+priv fn luck(at: f32, midi: f32, salt: u32) -> Luck {
+    let k = Luck { s: (at * 7919.0 + midi * 104.0 + 1700.0).to_u32() * 2654435761u32 + salt * 7919u32 }
+    let _ = k.next()
+    let _ = k.next()
+    k
+}
 
 /// A state-variable filter: low, band and high at once.
 @derive(Copy)
-struct Filter { k: f32 = 1.0, a: f32 = 0.0, b: f32 = 0.0, c: f32 = 0.0, x: f32 = 0.0, y: f32 = 0.0, low: f32 = 0.0, band: f32 = 0.0, high: f32 = 0.0 }
-fn filter(f: f32, q: f32) -> Filter { let s = Filter {}; s.tune(f, q); s }
-fn Filter.tune(mut s: Filter, f: f32, q: f32) {
+pub struct Filter {
+    priv k: f32 = 1.0, priv a: f32 = 0.0, priv b: f32 = 0.0, priv c: f32 = 0.0, priv x: f32 = 0.0, priv y: f32 = 0.0, priv low: f32 = 0.0
+    priv band: f32 = 0.0, priv high: f32 = 0.0
+}
+priv fn filter(f: f32, q: f32) -> Filter { let s = Filter {}; s.tune(f, q); s }
+/// Sets the pitch in hertz, and how narrow it is.
+pub fn Filter.tune(mut s: Filter, f: f32, q: f32) {
     let w = PI * std.num.clamp(f, 10.0, 21000.0) / RATE
     let g = std.f32.sin(w) / std.f32.cos(w)
     s.k = 1.0 / q
@@ -34,7 +45,8 @@ fn Filter.tune(mut s: Filter, f: f32, q: f32) {
     s.b = g * s.a
     s.c = g * s.b
 }
-fn Filter.feed(mut s: Filter, v: f32) {
+/// Takes the next moment of sound; `low`, `band` and `high` then hold what came out.
+pub fn Filter.feed(mut s: Filter, v: f32) {
     let d = v - s.y
     let p = s.a * s.x + s.b * d
     let q = s.y + s.b * s.x + s.c * d
@@ -47,17 +59,20 @@ fn Filter.feed(mut s: Filter, v: f32) {
 
 /// What a section plays into: the two ends of the row it sits in.
 pub struct Row { pub a: Vec<f32>, pub b: Vec<f32> }
+/// Silence, this many seconds long.
 pub fn Row.new(seconds: f32) -> Row { let n = (seconds * RATE).to_u64(); Row { a: Vec.filled(n, 0.0), b: Vec.filled(n, 0.0) } }
-fn Row.add(mut t: Row, i: u64, x: f32, side: f32) { if i < t.a.len() { t.a[i] += x * (1.0 - side); t.b[i] += x * side } }
+/// Adds sound at one moment. `side` is 0 at one end of the row and 1 at the other.
+pub fn Row.add(mut t: Row, i: u64, x: f32, side: f32) { if i < t.a.len() { t.a[i] += x * (1.0 - side); t.b[i] += x * side } }
 
 /// One note in somebody's part. `to` is how loud it ends; `slur` keeps the bow going from the note before.
 @derive(Copy)
-pub struct Note { pub at: f32, pub midi: f32, pub long: f32, pub v: f32 = 0.5, pub to: f32 = -1.0, pub slur: bool = false, pub shake: f32 = 1.0 }
+pub struct Note {
+    pub at: f32, pub midi: f32, pub long: f32, pub v: f32 = 0.5, pub to: f32 = -1.0, pub slur: bool = false, pub shake: f32 = 1.0
+}
 
 // ---------------------------------------------------------------------------------------------- strings
 
 /// A family of bowed instruments: how the string loses its edge, where the bow sits, and how it trembles.
-@derive(Copy)
 pub struct Fiddle { pub dull: f32, pub ring: f32, pub reach: f32, pub press: f32, pub rate: f32, pub deep: f32, pub touch: f32, pub grip: f32, pub haste: f32, pub lean: f32, pub ease_: f32, pub die: f32, pub low: f32,
     /// For bounced strokes: how fast the hand moves, how much the hair hisses, and how much of the bow's own push gets through.
     pub hand: f32 = 0.02, pub hiss: f32 = 1.0, pub thump: f32 = 1.0, pub box: Body = VIOLIN_BOX,
@@ -76,29 +91,49 @@ pub struct Fiddle { pub dull: f32, pub ring: f32, pub reach: f32, pub press: f32
     /// How much louder the bow plays each semitone than the one below (dB), and how much of what the box does to single
     /// notes the player makes good.
     pub rises: f32 = 0.0, pub evens: f32 = 0.85 }
-pub const VIOLIN: Fiddle = Fiddle { dull: 0.015, ring: 0.9955, reach: 0.115, press: 0.34, rate: 5.9, deep: 0.14, touch: 0.0558, grip: 0.922, haste: 1.722, lean: 0.65, ease_: 1.2, die: 109.0, low: 55.0, hand: 0.01696, hiss: 0.527, thump: 0.147, box: VIOLIN_BOX, first: 0.685, rasp: 0.7, bloom: 0.52, burst: 0.55, dawn: 0.7, sing: 0.5, dark: 2.0, climb: 0.45 }
-pub const VIOLA: Fiddle = Fiddle { dull: 0.017, ring: 0.9950, reach: 0.120, press: 0.34, rate: 5.6, deep: 0.16, touch: 0.0841, grip: 0.8865, haste: 2.869, lean: 0.95, ease_: 1.0, die: 63.3, low: 48.0, hand: 0.0307, hiss: 0.291, thump: 0.846, box: VIOLA_BOX, first: 0.615, rasp: 0.55, bloom: 0.48, burst: 0.95, dawn: 0.57, sing: 0.5, dark: 2.0, climb: 0.45, rises: -0.1 }
-pub const CELLO: Fiddle = Fiddle { dull: 0.02, ring: 0.9945, reach: 0.125, press: 0.36, rate: 5.3, deep: 0.17, touch: 0.03998, grip: 0.5685, haste: 1.221, lean: 0.9, ease_: 0.8, die: 51.8, low: 36.0, hand: 0.00606, hiss: 0.987, thump: 0.087, box: CELLO_BOX, first: 0.482, rasp: 0.45, bloom: 0.48, burst: 0.9, dawn: 0.6, flesh: 3000.0, sing: 0.5, dark: 2.0, climb: 0.25, rises: -0.15 }
-pub const BASS: Fiddle = Fiddle { dull: 0.025, ring: 0.9930, reach: 0.130, press: 0.38, rate: 4.8, deep: 0.035, touch: 0.163, grip: 0.914, haste: 2.47, lean: 0.85, ease_: 1.2, die: 47.4, low: 28.0, hand: 0.02417, hiss: 0.3043, thump: 1.0, box: BASS_BOX, first: 0.011, rasp: 0.9, bloom: 0.15, burst: 0.5, dawn: 0.8, pull: 0.14, sing: 0.5, dark: 2.0, climb: 0.4 }
+/// A violin and the hand that plays it, fitted to recorded players.
+pub const VIOLIN: Fiddle = Fiddle {
+    dull: 0.015, ring: 0.9955, reach: 0.115, press: 0.34, rate: 5.9, deep: 0.14, touch: 0.0558, grip: 0.922, haste: 1.722, lean: 0.65,
+    ease_: 1.2, die: 109.0, low: 55.0, hand: 0.01696, hiss: 0.527, thump: 0.147, box: VIOLIN_BOX, first: 0.685, rasp: 0.7, bloom: 0.52,
+    burst: 0.55, dawn: 0.7, sing: 0.5, dark: 2.0, climb: 0.45
+}
+/// The same for a viola.
+pub const VIOLA: Fiddle = Fiddle {
+    dull: 0.017, ring: 0.9950, reach: 0.120, press: 0.34, rate: 5.6, deep: 0.16, touch: 0.0841, grip: 0.8865, haste: 2.869, lean: 0.95,
+    ease_: 1.0, die: 63.3, low: 48.0, hand: 0.0307, hiss: 0.291, thump: 0.846, box: VIOLA_BOX, first: 0.615, rasp: 0.55, bloom: 0.48,
+    burst: 0.95, dawn: 0.57, sing: 0.5, dark: 2.0, climb: 0.45, rises: -0.1
+}
+/// The same for a cello.
+pub const CELLO: Fiddle = Fiddle {
+    dull: 0.02, ring: 0.9945, reach: 0.125, press: 0.36, rate: 5.3, deep: 0.17, touch: 0.03998, grip: 0.5685, haste: 1.221, lean: 0.9,
+    ease_: 0.8, die: 51.8, low: 36.0, hand: 0.00606, hiss: 0.987, thump: 0.087, box: CELLO_BOX, first: 0.482, rasp: 0.45, bloom: 0.48,
+    burst: 0.9, dawn: 0.6, flesh: 3000.0, sing: 0.5, dark: 2.0, climb: 0.25, rises: -0.15
+}
+/// The same for a double bass.
+pub const BASS: Fiddle = Fiddle {
+    dull: 0.025, ring: 0.9930, reach: 0.130, press: 0.38, rate: 4.8, deep: 0.035, touch: 0.163, grip: 0.914, haste: 2.47, lean: 0.85,
+    ease_: 1.2, die: 47.4, low: 28.0, hand: 0.02417, hiss: 0.3043, thump: 1.0, box: BASS_BOX, first: 0.011, rasp: 0.9, bloom: 0.15,
+    burst: 0.5, dawn: 0.8, pull: 0.14, sing: 0.5, dark: 2.0, climb: 0.4
+}
 
-const HOLD: u64 = 4096
+priv const HOLD: u64 = 4096
 /// How easily the string twists, against how easily it moves sideways.
-const TWIST: f32 = 0.35
+priv const TWIST: f32 = 0.35
 /// How much the hair hisses.
-const ROSIN: f32 = 0.10
+priv const ROSIN: f32 = 0.10
 
 /// The heaviest a bow can press before the string chokes grows with its speed and as it nears the bridge (Schelleng 1973).
 /// Players begin at the same share of that, soft or loud: held notes, and strokes off the string. Once a held note is
 /// running round the string they lean in, the more the louder, so that its corner stays one corner.
-const SHARE: [f32; 2] = [0.78, 0.75]
+priv const SHARE: [f32; 2] = [0.78, 0.75]
 /// How much of its weight a bow has before it moves, how hard it rests on the string between two strokes that are close,
 /// and how many seconds a string rings on once the finger leaves it.
-const HEEL: f32 = 0.30
-const REST: f32 = 0.20
-const LIFT: f32 = 0.015
+priv const HEEL: f32 = 0.30
+priv const REST: f32 = 0.20
+priv const LIFT: f32 = 0.015
 
 /// Reads a wave between samples.
-fn tap(line: [f32], head: u64, back: f32) -> f32 {
+priv fn tap(line: [f32], head: u64, back: f32) -> f32 {
     let whole = back.to_u64()
     let t = back - whole.to_f32()
     let i = head + HOLD - whole
@@ -109,10 +144,13 @@ fn tap(line: [f32], head: u64, back: f32) -> f32 {
 
 /// Every trip along the string rounds the corner of the wave by the same share of a turn, whatever the pitch, and thick
 /// strings more than thin ones. With less than about a hundredth the ripples outlive the turn and shake the string loose.
-fn Fiddle.round(f: Fiddle, string: u64, turn: f32) -> f32 { let lag = std.num.clamp(f.dull * (1.10 - 0.066 * string.to_f32()) * turn, 0.4, 60.0); lag / (1.0 + lag) }
+pub fn Fiddle.round(f: Fiddle, string: u64, turn: f32) -> f32 {
+    let lag = std.num.clamp(f.dull * (1.10 - 0.066 * string.to_f32()) * turn, 0.4, 60.0)
+    lag / (1.0 + lag)
+}
 
 /// One player with one bow, four strings under it, for a whole line of music.
-fn Fiddle.player(f: Fiddle, line: Vec<Note>, seat: u32, seats: u32, off: bool, long: u64) -> Vec<f32> {
+pub fn Fiddle.player(f: Fiddle, line: Vec<Note>, seat: u32, seats: u32, off: bool, long: u64) -> Vec<f32> {
     let out: Vec<f32> = Vec.filled(long, 0.0)
     // no two notes on a wooden box are equally loud; players know their own, and bow around it
     let heard = f.box.steps(f.low, f.first, if seats < 2 { 0u32 } else { seat + 1 })
@@ -198,14 +236,20 @@ fn Fiddle.player(f: Fiddle, line: Vec<Note>, seat: u32, seats: u32, off: bool, l
             let on = u >= 0.0 && u < note.long
             going = on
             let x = std.num.clamp(u / std.num.max(note.long, 0.01), 0.0, 1.0)
-            let loud = if note.to < 0.0 { note.v * (1.0 + (if note.long > 0.45 { 0.10 * std.f32.sin(PI * x) } else { 0.0 })) } else { mix(note.v, note.to, ease(x)) }
+            let loud = if note.to < 0.0 {
+                note.v * (1.0 + (if note.long > 0.45 { 0.10 * std.f32.sin(PI * x) } else { 0.0 }))
+            } else {
+                mix(note.v, note.to, ease(x))
+            }
             now += (note.midi - now) * (if note.slur { 0.045 } else { 0.30 })
             drift += (k.next() * 0.022 - drift) * 0.02
             let shake = wide * (0.35 + 0.90 * loud) * note.shake * ease((u - 0.10) / 0.38) * std.f32.sin(TAU * rate * s + spin + 0.7 * std.f32.sin(s * 1.9 + spin))
             // the finger shortens the string but the bow stays where it was, near enough; it creeps toward the bridge as the
             // player gives more, and is never quite still
             stray += (k.next() * 0.16 - stray) * 0.004
-            reach = std.num.clamp(own * (1.18 - 0.45 * loud) * (1.0 + stray * 4.0) * std.f32.exp(0.012 * (note.midi - f.box.open[mine])), 0.045, 0.24)
+            reach = std.num.clamp(
+                own * (1.18 - 0.45 * loud) * (1.0 + stray * 4.0) * std.f32.exp(0.012 * (note.midi - f.box.open[mine])), 0.045, 0.24
+            )
             base.tune(hz(note.midi), 0.9)
             blur = f.round(mine, RATE / hz(now)); lag = blur / (1.0 - blur)
             let target = RATE / hz(now + sour + drift + shake + mend) - lag - 2.0
@@ -221,10 +265,22 @@ fn Fiddle.player(f: Fiddle, line: Vec<Note>, seat: u32, seats: u32, off: bool, l
             thud.tune(hz(note.midi) * 0.7, 0.54); thud2.tune(hz(note.midi) * 0.7, 1.31)
             zeal = if note.slur { 1.0 } else { 1.00 + 2.0 * loud * loud }
             // a soft note grows into itself, a loud one is all there and then settles; short notes have no time for either
-            let grow = if note.slur { 0.0f32 } else { std.num.clamp(f.burst * (std.num.max(loud, 0.35) - 0.35) - f.bloom, -0.6, 0.25) * std.num.clamp((note.long - 0.3) / 0.7, 0.0, 1.0) * std.f32.exp(-u / 0.32) }
+            let grow = if note.slur {
+                0.0f32
+            } else {
+                std.num.clamp(
+                    f.burst * (std.num.max(loud, 0.35) - 0.35) - f.bloom, -0.6, 0.25
+                ) * std.num.clamp((note.long - 0.3) / 0.7, 0.0, 1.0) * std.f32.exp(-u / 0.32)
+            }
             want_v = if on { dir * (0.035 + 0.40 * loud * loud + 0.10 * loud) * (1.0 + grow) } else { 0.0 }
             let bite = if note.slur { 1.0f32 } else { 1.0 + 0.5 * std.f32.exp(-u * 18.0) }
-            want_p = if on { press * f.lean * mix(SHARE[0], 0.62 + 0.62 * loud, if note.slur && !crossed { 1.0f32 } else { 1.0 - std.f32.exp(-20.0 * u * u) }) * bite * (if note.slur && !crossed { 1.0f32 } else { 1.0 - (1.0 - f.dawn) * std.f32.exp(-100.0 * u * u) }) * std.f32.abs(want_v) / (reach * 0.5) } else { 0.0 }
+            want_p = if on {
+                press * f.lean * mix(
+                    SHARE[0], 0.62 + 0.62 * loud, if note.slur && !crossed { 1.0f32 } else { 1.0 - std.f32.exp(-20.0 * u * u) }
+                ) * bite * (if note.slur && !crossed { 1.0f32 } else { 1.0 - (1.0 - f.dawn) * std.f32.exp(-100.0 * u * u) }) * std.f32.abs(want_v) / (reach * 0.5)
+            } else {
+                0.0
+            }
             // with the next note close by, the bow stops on the string and quiets it
             let rests = !on && !off && u > 0.0 && idx + 1 < line.len() && line[idx + 1].at - note.at - note.long < 0.25
             if rests { want_p = REST }
@@ -238,7 +294,13 @@ fn Fiddle.player(f: Fiddle, line: Vec<Note>, seat: u32, seats: u32, off: bool, l
                 want_v = if going { dir * full * f.haste * std.f32.sin(PI * (t - 0.14) / 1.16) } else { 0.0 }
                 want_p = if going { press * f.grip * SHARE[1] * full / (reach * 0.5) * std.f32.sin(PI * t) } else { 0.0 }
             }
-            hold = if off { if going { f.ring } else { std.f32.exp(-0.11512925 * f.die / hz(now)) } } else if on { f.ring } else { f.ring - 0.030 }
+            hold = if off {
+                if going { f.ring } else { std.f32.exp(-0.11512925 * f.die / hz(now)) }
+            } else if on {
+                f.ring
+            } else {
+                f.ring - 0.030
+            }
         }
         length += step
         vb += (want_v - vb) * (if off { f.hand } else if rested { 0.0020 } else { 0.0014 * f.ease_ * zeal })
@@ -314,6 +376,7 @@ fn Fiddle.player(f: Fiddle, line: Vec<Note>, seat: u32, seats: u32, off: bool, l
 
 /// A section on one line. `short` lifts the bow after each stroke and lets the string ring.
 pub fn Row.bow(mut t: Row, line: Vec<Note>, f: Fiddle, seats: u32) { t.desks(line, f, 0, seats, seats, false) }
+/// A whole section with the bow off the string between the notes.
 pub fn Row.bounce(mut t: Row, line: Vec<Note>, f: Fiddle, seats: u32) { t.desks(line, f, 0, seats, seats, true) }
 /// Only some desks of a bigger section, `from` up to `to`, so that the rest can sit elsewhere.
 pub fn Row.desks(mut t: Row, line: Vec<Note>, f: Fiddle, from: u32, to: u32, seats: u32, off: bool) {
@@ -328,13 +391,13 @@ pub fn Row.desks(mut t: Row, line: Vec<Note>, f: Fiddle, from: u32, to: u32, sea
     }
 }
 /// One player sits in the middle; of more, each sits at one end or the other, so nobody is in two places at once.
-fn chair(seat: u32, seats: u32) -> f32 { if seats < 2 { 0.5 } else if seat % 2 == 0 { 0.0 } else { 1.0 } }
+priv fn chair(seat: u32, seats: u32) -> f32 { if seats < 2 { 0.5 } else if seat % 2 == 0 { 0.0 } else { 1.0 } }
 
 
 // ------------------------------------------------------------------------------------- struck and plucked
 
 /// Between two measured pianos strings, on a log scale.
-fn between(midi: f32, low: f32, mid: f32, high: f32) -> f32 {
+priv fn between(midi: f32, low: f32, mid: f32, high: f32) -> f32 {
     let (a, b, c) = (std.f32.ln(low), std.f32.ln(mid), std.f32.ln(high))
     std.f32.exp(if midi < 60.0 { mix(a, b, std.num.clamp((midi - 36.0) / 24.0, -0.6, 1.0)) } else { mix(b, c, std.num.clamp((midi - 60.0) / 36.0, 0.0, 1.3)) })
 }
@@ -352,7 +415,13 @@ pub fn Row.key(mut t: Row, at: f32, midi: f32, v: f32, long: f32, felt: f32) {
     let spot: f32 = 0.121
     let count = std.num.min((10500.0 / f0).to_u64() + 1, 70)
     let (w, shape, q, qd): (Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>) = ([], [], [], [])
-    for j in 1..(count + 1) { let m = j.to_f32(); w.push(TAU * f0 * m * std.f32.sqrt(1.0 + bend * m * m)); shape.push(std.f32.sin(m * PI * spot)); q.push(0.0); qd.push(0.0) }
+    for j in 1..(count + 1) {
+        let m = j.to_f32()
+        w.push(TAU * f0 * m * std.f32.sqrt(1.0 + bend * m * m))
+        shape.push(std.f32.sin(m * PI * spot))
+        q.push(0.0)
+        qd.push(0.0)
+    }
     let sub: f32 = 1.0 / (RATE * 6.0)
     let (y, yd): (f32, f32) = (0.0, 0.40 + 4.6 * v * v + 1.2 * v)
     let left: u64 = 0
@@ -400,7 +469,9 @@ pub fn Row.key(mut t: Row, at: f32, midi: f32, v: f32, long: f32, felt: f32) {
             let (sx, sz) = (x[0] + x[1] + x[2], z[0] + z[1] + z[2])
             for h in 0..3u64 { x[h] -= pull * sx; z[h] -= pull * sz }
             if i > down { g *= drop }
-            if i % 256 == 255 && (std.f32.abs(x[0]) + std.f32.abs(z[0]) + std.f32.abs(x[1]) + std.f32.abs(z[1]) + std.f32.abs(x[2]) + std.f32.abs(z[2])) * g < 0.00000015 { break }
+            if i % 256 == 255 && (std.f32.abs(x[0]) + std.f32.abs(z[0]) + std.f32.abs(x[1]) + std.f32.abs(z[1]) + std.f32.abs(x[2]) + std.f32.abs(z[2])) * g < 0.00000015 {
+                break
+            }
             t.add(start + i, sx * g, side)
         }
     }
@@ -411,9 +482,12 @@ pub fn Row.board(mut t: Row, wet: f32) {
     let (l, r) = (board_of(5u32), board_of(77u32))
     let c = audio.StereoConvolver.from_stereo(l.view_of(), r.view_of(), 1024)
     let y = c.process_buffer(t.a.view_of(), t.b.view_of(), false)
-    for i in 0..t.a.len() { t.a[i] = t.a[i] * (1.0 - wet) + y.samples[i * 2] * wet; t.b[i] = t.b[i] * (1.0 - wet) + y.samples[i * 2 + 1] * wet }
+    for i in 0..t.a.len() {
+        t.a[i] = t.a[i] * (1.0 - wet) + y.samples[i * 2] * wet
+        t.b[i] = t.b[i] * (1.0 - wet) + y.samples[i * 2 + 1] * wet
+    }
 }
-fn board_of(seed: u32) -> Vec<f32> {
+priv fn board_of(seed: u32) -> Vec<f32> {
     let k = Luck { s: seed }
     let n = frame(0.34)
     let out: Vec<f32> = Vec.filled(n, 0.0)
@@ -444,14 +518,25 @@ pub fn Row.pluck(mut t: Row, at: f32, midi: f32, v: f32, ringing: f32, spot: f32
         if f > 12000.0 { break }
         let a = 0.55 * v * std.f32.sin(m * PI * where_) / (m * where_ * (1.0 - where_) * 9.87) * std.f32.exp(-f / soft) * (if m < 1.5 { 1.0 - light } else { 1.0 })
         let c = TAU * f / RATE
-        let (cs, sn, fade) = (std.f32.cos(c), std.f32.sin(c), std.f32.exp(-6.9 / (RATE * ringing / (1.0 + dark * (0.09 * m + f * f * 0.00000009)))))
+        let (cs, sn, fade) = (
+            std.f32.cos(c), std.f32.sin(c), std.f32.exp(-6.9 / (RATE * ringing / (1.0 + dark * (0.09 * m + f * f * 0.00000009))))
+        )
         let (x, z): (f32, f32) = (a, 0.0)
-        for i in 0..n { let nx = (x * cs + z * sn) * fade; z = (z * cs - x * sn) * fade; x = nx; if i % 256 == 255 && std.f32.abs(x) + std.f32.abs(z) < 0.000002 { break }; t.add(start + i, x * (if i < 40 { i.to_f32() / 40.0 } else { 1.0 }), side) }
+        for i in 0..n {
+            let nx = (x * cs + z * sn) * fade
+            z = (z * cs - x * sn) * fade
+            x = nx
+            if i % 256 == 255 && std.f32.abs(x) + std.f32.abs(z) < 0.000002 { break }
+            t.add(start + i, x * (if i < 40 { i.to_f32() / 40.0 } else { 1.0 }), side)
+        }
         m += 1.0
     }
     // the finger leaving
     let tick = filter(1800.0, 0.8)
-    for i in 0..700u64 { tick.feed(k.next()); t.add(start + i, (tick.band + tick.high * 0.5) * 0.055 * v * std.f32.exp(-i.to_f32() / 160.0), side) }
+    for i in 0..700u64 {
+        tick.feed(k.next())
+        t.add(start + i, (tick.band + tick.high * 0.5) * 0.055 * v * std.f32.exp(-i.to_f32() / 160.0), side)
+    }
 }
 /// A whole section with fingers. Nobody is quite together.
 pub fn Row.pizz(mut t: Row, at: f32, midi: f32, v: f32, from: u32, to: u32, seats: u32, f: Fiddle) {
@@ -462,7 +547,10 @@ pub fn Row.pizz(mut t: Row, at: f32, midi: f32, v: f32, from: u32, to: u32, seat
     for i in 0..seats {
         let (late, sour, weight) = (k.next() + k.next(), k.next(), k.next())
         if i < from || i >= to { continue }
-        t.pluck(at + 0.008 + 0.011 * late, midi + 0.05 * sour, level * (0.85 + 0.15 * weight), f.sing * (0.22 + 190.0 / hz(midi)), spot, chair(i, seats), f.flesh, 0.5, f.dark)
+        t.pluck(
+            at + 0.008 + 0.011 * late, midi + 0.05 * sour, level * (0.85 + 0.15 * weight), f.sing * (0.22 + 190.0 / hz(midi)), spot,
+            chair(i, seats), f.flesh, 0.5, f.dark
+        )
     }
 }
 
@@ -470,7 +558,7 @@ pub fn Row.pizz(mut t: Row, at: f32, midi: f32, v: f32, from: u32, to: u32, seat
 
 /// The two that a ring shape of a skin really is: how much of the blow each has, and how far each is off its pitch, as a share of
 /// it. One that dies too soon to beat stays one and has all of it.
-fn twins(t60: f32, mut k: Luck) -> Vec<(f32, f32)> {
+priv fn twins(t60: f32, mut k: Luck) -> Vec<(f32, f32)> {
     let split = if t60 > 1.4 { 0.0012 * (1.0 + 0.6 * k.next()) } else { 0.0 }
     let tip = 0.65 + 0.10 * k.next()
     if split == 0.0 { [(1.0, 0.0)] } else { [(tip, split), (1.0 - tip, 0.0 - split)] }
@@ -486,10 +574,16 @@ pub fn Row.kettle(mut t: Row, at: f32, midi: f32, v: f32, side: f32) {
     let f0 = hz(midi)
     let start = frame(at + 0.002 * k.next())
     let touch = 0.0021 - 0.0014 * v
-    let shapes: Vec<(f32, f32, f32)> = [(0.85f32, 0.30f32, 0.35f32), (1.0, 0.62, 1.9), (1.504, 0.85, 3.6), (1.742, 0.20, 0.5), (2.0, 0.62, 4.8), (2.245, 0.16, 0.5), (2.494, 0.46, 5.0), (2.979, 0.33, 4.4), (3.462, 0.26, 3.6), (3.94, 0.20, 3.0)]
+    let shapes: Vec<(f32, f32, f32)> = [
+        (0.85f32, 0.30f32, 0.35f32), (1.0, 0.62, 1.9), (1.504, 0.85, 3.6), (1.742, 0.20, 0.5), (2.0, 0.62, 4.8), (2.245, 0.16, 0.5),
+        (2.494, 0.46, 5.0), (2.979, 0.33, 4.4), (3.462, 0.26, 3.6), (3.94, 0.20, 3.0)
+    ]
     // above those the shapes crowd together, and there the skin only shimmers
     let ratio: f32 = 4.4
-    while ratio < 34.0 { shapes.push((ratio * (1.0 + 0.03 * k.next()), 1.5 / ratio * (0.7 + 0.5 * std.f32.abs(k.next())), 1.15 / (1.0 + 0.055 * ratio))); ratio *= 1.085 }
+    while ratio < 34.0 {
+        shapes.push((ratio * (1.0 + 0.03 * k.next()), 1.5 / ratio * (0.7 + 0.5 * std.f32.abs(k.next())), 1.15 / (1.0 + 0.055 * ratio)))
+        ratio *= 1.085
+    }
     for (ratio_, g, t60) in shapes {
         let f = f0 * ratio_ * (1.0 + 0.002 * k.next())
         // a half-sine push, seen by a shape that swings at f; a real stick never misses a shape altogether
@@ -500,11 +594,19 @@ pub fn Row.kettle(mut t: Row, at: f32, midi: f32, v: f32, side: f32) {
             let c = TAU * f * (1.0 + slip) / RATE
             let (cs, sn, fade) = (std.f32.cos(c), std.f32.sin(c), std.f32.exp(-6.9 / (RATE * t60)))
             let (x, z): (f32, f32) = (0.0, a * part)
-            for i in 0..frame(t60 * 1.2) { let nx = (x * cs + z * sn) * fade; z = (z * cs - x * sn) * fade; x = nx; t.add(start + i, x, side) }
+            for i in 0..frame(t60 * 1.2) {
+                let nx = (x * cs + z * sn) * fade
+                z = (z * cs - x * sn) * fade
+                x = nx
+                t.add(start + i, x, side)
+            }
         }
     }
     let felt = filter(320.0 + 700.0 * v, 0.7)
-    for i in 0..2400u64 { felt.feed(k.next()); t.add(start + i, (felt.band + felt.low * 0.1) * 0.42 * v * std.f32.exp(-i.to_f32() / 260.0), side) }
+    for i in 0..2400u64 {
+        felt.feed(k.next())
+        t.add(start + i, (felt.band + felt.low * 0.1) * 0.42 * v * std.f32.exp(-i.to_f32() / 260.0), side)
+    }
 }
 
 /// A flat skin with no bowl: its shapes stay out of tune, so it has weight but no note.
@@ -512,13 +614,18 @@ pub fn Row.skin(mut t: Row, at: f32, f0: f32, v: f32, life: f32, side: f32) {
     let k = luck(at, f0, 8)
     let start = frame(at + 0.002 * k.next())
     let touch = 0.0045 - 0.0032 * v
-    let shapes: Vec<(f32, f32)> = [(1.0f32, 0.85f32), (1.593, 0.74), (2.136, 0.52), (2.296, 0.42), (2.653, 0.36), (2.918, 0.30), (3.156, 0.27), (3.501, 0.24), (3.600, 0.22), (4.060, 0.20)]
+    let shapes: Vec<(f32, f32)> = [
+        (1.0f32, 0.85f32), (1.593, 0.74), (2.136, 0.52), (2.296, 0.42), (2.653, 0.36), (2.918, 0.30), (3.156, 0.27), (3.501, 0.24),
+        (3.600, 0.22), (4.060, 0.20)
+    ]
     let far: f32 = 4.6
     while far < 30.0 { shapes.push((far * (1.0 + 0.03 * k.next()), 0.95 / far * (0.7 + 0.5 * std.f32.abs(k.next())))); far *= 1.09 }
     for (ratio, g) in shapes {
         let f = f0 * ratio * (1.0 + 0.006 * k.next())
         let x_ = f * touch
-        let a = 0.40 * v * g * std.num.min(std.num.max(std.f32.abs(std.f32.cos(PI * x_) / (1.0 - 4.0 * x_ * x_ + 0.0001)), 0.30 / (1.0 + 2.6 * x_ * x_)), 1.0)
+        let a = 0.40 * v * g * std.num.min(
+            std.num.max(std.f32.abs(std.f32.cos(PI * x_) / (1.0 - 4.0 * x_ * x_ + 0.0001)), 0.30 / (1.0 + 2.6 * x_ * x_)), 1.0
+        )
         let t60 = life / (0.75 + 0.22 * ratio)
         let (x, z): (f32, f32) = (0.0, a)
         let fade = std.f32.exp(-6.9 / (RATE * t60))
@@ -549,7 +656,11 @@ pub fn Row.wires(mut t: Row, at: f32, v: f32, long: f32, side: f32) {
         let gate = 0.55 + 0.45 * std.f32.abs(std.f32.sin(TAU * swing)) * std.f32.exp(-u * 20.0)
         let x = k.next() * gate
         a.feed(x); b.feed(x); c.feed(a.band * 0.75 + b.band * 0.62)
-        t.add(start + i, c.high * 0.34 * v * (0.86 * std.f32.exp(-u * 3.2 / long) + 0.14 * std.f32.exp(-u * 7.5)) * (1.0 - std.f32.exp(-u * 1500.0)), side)
+        t.add(
+            start + i,
+            c.high * 0.34 * v * (0.86 * std.f32.exp(-u * 3.2 / long) + 0.14 * std.f32.exp(-u * 7.5)) * (1.0 - std.f32.exp(-u * 1500.0)),
+            side
+        )
     }
 }
 
@@ -582,7 +693,7 @@ pub fn Row.typed(mut t: Row, at: f32, v: f32, f: f32) {
 }
 
 /// How alike a wave is to itself one step of `lag` later: 1 is a perfect repeat.
-fn alike(x: Vec<f32>, from: u64, n: u64, lag: f32) -> f32 {
+priv fn alike(x: Vec<f32>, from: u64, n: u64, lag: f32) -> f32 {
     let (whole, t) = (lag.to_u64(), lag - lag.to_u64().to_f32())
     let (xy, xx, yy): (f32, f32, f32) = (0.0, 0.0, 0.0)
     for i in from..(from + n) { let y = x[i + whole] * (1.0 - t) + x[i + whole + 1] * t; xy += x[i] * y; xx += x[i] * x[i]; yy += y * y }

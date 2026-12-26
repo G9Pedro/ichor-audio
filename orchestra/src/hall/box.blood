@@ -36,7 +36,7 @@ pub fn Box.building(b: Box, name: str) -> Building {
 
 /// A player in a box as its mirrors see them, in four stretches: below 400 Hz, up to 1200, up to 4000, and above. Places are measured from
 /// the left wall, from the wall behind the players, and up.
-priv struct Facing { from: [f32; 3], aim: [f32; 3], beam: [f32; 4], norm: [f32; 4], bounce: [f32; 4] }
+priv struct Facing { priv from: [f32; 3], priv aim: [f32; 3], priv beam: [f32; 4], priv norm: [f32; 4], priv bounce: [f32; 4] }
 priv fn Box.places(r: Box, c: Chair) -> Facing {
     let a = c.source()
     // how much every wall keeps, from the time the room takes to fall silent
