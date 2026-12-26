@@ -1,0 +1,60 @@
+title "Boots on the Roof"
+key G major
+metre 2/4
+tempo 110
+feel driving
+style dance
+seed 36
+hall HALL
+cell boots = B4e* B4e* G4e D5e
+part tune = violin 6 long as tune
+part step = cello 5 pluck as bass
+
+part glint = glock 1 hit as colour
+part reins = sleigh 1 hit as drum
+part hearth = viola 6 long as inner
+part horn = horn 2 long as inner
+part brass = trumpet 1 long as inner
+part harp = harp 1 as colour
+part hoof = woodblock 1 hit as drum
+
+section roof bars 8 phrases 4+4 "A pair of boots overhead, two quick knocks and a hop."
+  chords | G | D7/F# | G/B | G7 | C | G/B | A7 D7 | G6 |
+  tune: | mf boots | (C5q B4e A4e) | boots | (E5q~ D5q) , |
+        | mp (C5e E5e D5e C5e) | B4q G4q | (A4e B4e C5e A4e) | G4q rq |
+  step: | mf G3q B3q | F#3q A3q | B3q D3q | G3q B3q | C4q G3q | B3q D3q | A3q D3q | G3q D3q |
+
+  glint: | mp B5e B5e G5e D6e | C6q rq | p B5e B5e G5e D6e | E6q D6q |
+         | p C6q rq | B5q G5q | R | mp G5q rq |
+  reins: | mf xe oe xe xe | mp xe xe xe oe | mf xe oe xe xe | mp xe xe xe oe | mf xe oe xe xe | mp xe xe xe oe | xe oe xe xe | p xq xq |
+  hearth: | p D4h | (A3q F#4q) | D4h | F4h! | E4h | D4h | C#4q! C4q | B3+E4h |
+  hoof: | p xq xq | pp xq xq | p xq xq | pp xq xq | R*4 |
+
+section listen bars 8 phrases 4+4 "The steps stop just above the bed. Keep very still."
+  chords | C | G/B | E7 | Am | A7 | D7 | C | Cm |
+  tune: | p boots+3[1..3] E5e | (D5q B4q) | (G#4e! B4e D5e B4e) | A4q. re , |
+        | < A4e A4e F#4e A4e | mp (C5q D5q) | > (E5q G4q) | pp (Eb5q! D5e) re |
+  step: | p arco C4h | B3h | E3q G#3q! | A3h | C#3q! E3q | D3q F#3q | C3q E3q | pp C3h |
+
+  glint: | p E6q rq | D6q rq | R*2 | p A5q rq | C6q rq | R*2 |
+  reins: | p xe oe xe oe | xq xq | xe oe xe oe | xq xq | mp xe oe xe oe | xe xe xe oe | p xq xq | R |
+  hearth: | R*4 | p E4h | F#4h | (E4h | pp Eb4q.!) re |
+  harp: | p C4+G4h | D4+G4h | E4+G#4h! | C4+E4h | R*3 | rq pp < [s: G4 C5 Eb5! G5] mp |
+  hoof: rest
+
+section morning bars 8 phrases 4+4 "Right down the chimney. One last hop on the hearth."
+  peak 1:1
+  lift 1:1
+  chords | G | D7/F# | G/B | G7 | C | G/B | A7 D7 | G6 |
+  tune: | mf (G5q D5e B4e) | (C5q B4e A4e) | mf boots | (E5q~ D5q) , |
+        | (C5e E5e D5e C5e) | B4q G4q | (A4e B4e C5e A4e) | G4q* re B4e* |
+  step: | f pizz G3q B3q | F#3q A3q | B3q D3q | G3q B3q | mf C4q G3q | B3q D3q | A3q D3q | G3q re G3e |
+
+  glint: | mf G6q D6e B5e | p C6q rq | mp B5e B5e G5e D6e | E6q D6q |
+         | p C6q rq | B5q G5q | R | mf G5q re B5e |
+  reins: | mf xe oe xe xe | mp xe xe xe oe | mf xe oe xe xe | mp xe xe xe oe | mf xe oe xe xe | mp xe xe xe oe | xe oe xe xe | mf xq re xe |
+  horn: | mp B3+D4h | p A3+D4h | B3+D4h | B3+F4h! , | G3+C4h | G3+B3h | A3+C#4q! A3+D4q | mp B3+D4q re B3+D4e |
+  brass: | p G4h | F#4h | G4h | G4h , | pp G4h | G4h | E4q F#4q | p E4q re G4e |
+  hearth: | mp G4h | F#4h | G4h | G4h | p G4h | G4h | E4q F#4q | mp E4q re G4e |
+  harp: | mp G3+D4+G4+B4h | R*3 | p C4+E4h | R*2 | mp G3+D4+E4+B4q re G4+B4+D5e |
+  hoof: | p xq xq | pp xq xq | p xq xq | pp xq xq | R*3 | p xq re xe |

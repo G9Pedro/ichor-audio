@@ -1,0 +1,96 @@
+// Somebody's coat still hangs in the hall. Three reaches up from the same low G, each a little further: C, D, F.
+// The third reach, F giving way to E flat, is heard all through over the wrong floor. Only the last time is home under it.
+// The piano keeps calling two notes, B flat and G, and stops. Its third note is the last note of the piece.
+title  "Your Coat in the Hall"
+key    Eb major
+metre  4/4
+tempo  60
+hall   ROOM
+feel   tender
+style  lyrical
+target tears
+seed   12
+
+cell ask = 5e 3e 6h~ 5q
+
+part cello = cello 1 octave 3 long as tune
+part viola = viola 1 octave 3 long as tune
+part horn  = horn 1 octave 3 long as tune
+part keys  = piano 1 octave 4 felt as colour
+part left  = piano 1 felt as bass
+
+section hall bars 3 "the light goes on; two notes, no answer"
+  lead keys
+  chords | Eb | Eb | Abmaj7 . Bb7sus4 . |
+  rit 2:3 4:1 0.85
+  keys:   | pp rq ask[1..2] _q rq | rq > ask[1..2] _q rq ppp | R*1 |
+  cello:  | R*2 | rh. p < ask[1..2] |
+
+section one bars 9 phrases 4+5 "three reaches from the same place, and one word short"
+  lead cello
+  chords | Eb | Cm7 | Abmaj7 | Bb/Ab | Eb/G | Cm7 | Fm7 | Bb7sus4 . Bb7 . | - |
+  rit 8:1 9:1 0.78
+  fermata 9:2 1.6
+  cello:  | mp > ask[3..4] , p < ask[1..2] | mp > ask[3..4]+1 rq | re p < ask[1..2] mp > (F4q.~ Eb4q) p | (D4q. C4e Bb3h) | rq p < (Bb3q C4e Eb4q.) | mp > (G4h F4q~ Eb4q) p | < (Ab4q. G4e mf F4q) > C4q | mp > (Eb4h~ D4h) p | > _q rh. pp |
+  left:   | pp Eb2e Bb2e G3h. | C3e G3e Bb3h. | Ab2e Eb3e G3h. | Ab2e F3h.. | G2e Eb3e Bb3h. | C3e G3e Bb3q G3h | F2e C3e Ab3h. | Bb2e F3e Ab3q Bb2h | R*1 |
+  keys:   | R*1 | rh. pp ask[1..2] | _q rh. | rh F4e D4e rq | R*2 | rh Eb5q. C5e | R*2 |
+  viola:  | R*8 | rh. pp < ask[1..2] |
+
+section two bars 8 phrases 4+4 "two voices and no piano"
+  lead viola
+  tempo 58
+  chords | Gm7 | Cm7/Eb | Abmaj7/C | Bb/D | Abmaj7 | Fm7 | Cm7/Eb | Bb7sus4/F . Bb7/Ab . |
+  rit 8:1 9:1 0.75
+  keys:   rest
+  viola:  | p > ask[3..4] , < ask[1..2] | mp > ask[3..4]+1 rq | re p < ask[1..2] mp > (F4q.~ Eb4q) p | (D4q. C4e Bb3h) | rq p < (Eb4q F4e G4q.) | mp > (Ab4h G4q~ F4q) p | < (Bb4q. Ab4e mf G4q) Eb4q | > (Eb4q~ D4q~ C4q D4q) p |
+  cello:  | p G2h (D3q F3q) | Eb3h. rq | < (C3h Eb3q G3q) | p > (F3h D3h) | p Ab2h (Eb3q Ab3q) | F3h (Eb3q C3q) | < (Eb3h G3h) | mp > (F3h Ab3h) p |
+
+section floor bars 2 "it comes to the right note and the floor is gone"
+  key Gb major
+  lead viola
+  tempo 56
+  chords | Cbmaj7 | Abm6/Cb |
+  rit 1:1 3:1 0.85
+  viola:  | pp > Eb4w | ppp Eb4w |
+  cello:  | pp > Gb3w | F3h ppp rh |
+  left:   | pp Cb3e Gb3e Bb3h. | R*1 |
+  keys:   | rh ask[1..2] _q | R*1 |
+
+section far bars 8 phrases 4+4 "from another house; it starts on the note that was left"
+  key Gb major
+  lead horn
+  tempo 60
+  chords | Gb | Ebm7 | Cbmaj7 | Gb/Bb | Abm7/Cb | Ebm/Gb | Fm7b5 | Bb7 |
+  rit 7:1 9:1 0.85
+  viola:  | _q rh. | R*7 |
+  horn:   | cold mf > ask[3..4] mp , < ask[1..2] | mf > ask[3..4]+1 mp , rq | re < ask[1..2] mf > F4q.~ Eb4q mp , | > Db4h. rq p | R*4 |
+  left:   | pp Gb2e Db3h.. | R*1 | Cb3e Gb3h.. | Bb2e Gb3h.. | Cb3e Gb3h.. | Gb2e Eb3h.. | F2e Cb3e Ab3h. | Bb2e F3e Ab3q rh |
+  keys:   | R*3 | rh. pp < (Bb4e Db5e) | p > (Eb5q. Db5e Cb5q Gb4q) | (Bb4q. Ab4e Gb4h) | (Ab4q. Gb4e Eb4h) | (Eb4q~ D4q) rh pp |
+  cello:  | R*7 | rh. p < Bb3e G3e! |
+
+section both bars 10 phrases 4+6 "both of them, each in a different room"
+  key Eb major
+  lead viola cello
+  tempo 62
+  peak 7:1
+  lift 7:1
+  chords | Eb | Cm7 | Abmaj7 | Bb/Ab | Eb/G | Cm7 | Abmaj7 | Abm6 | Eb/Bb | Bb7sus4 . Bb7 . |
+  rit 8:1 9:1 0.85
+  rit 10:1 11:1 0.7
+  horn:   rest
+  cello:  | mp > ask[3..4] , p < ask[1..2] | mp > ask[3..4]+1 rq | rh. p < (Eb4e C4e) | mf > ask[3..4]+4 rq p | rq mp < (Bb3q C4e Eb4q.) | mf (Eb4h F4e G4q.) | f > (Eb4h. C4q) | p > Cb4h. rq pp | pp Bb3h. rq | p > (Eb4h~ D4h) pp |
+  viola:  | R*1 | rh. mp < ask[1..2]+3 | mf > (Bb4h.~ Ab4q) mp | rh D4h | rq mp < (D4q Eb4e G4q.) | mf (G4h Ab4e Bb4q.) | f > (D5h~ C5q Bb4q) | p > (Bb4q~ Ab4h) F4q pp | pp (G4q. F4e G4h) | R*1 |
+  left:   | pp Eb2e Bb2e G3h Bb2e G3e | C3e G3e Bb3h. | Ab2e Eb3e G3h Eb3e G3e | Ab2e F3e Bb3h. | G2e Eb3e Bb3h Eb3e G3e | C3e G3e Bb3h G3e Bb3e | p Ab2e Eb3e C4h. | pp Ab2e Eb3e Cb4h. | Bb2e G3h.. | Bb2h rh |
+  keys:   rest
+
+section home bars 6 "the same reach. This time somebody is under it"
+  lead cello
+  tempo 56
+  allow S01 "the silence before the last reach is the point: everyone has stopped, and then it is asked once more"
+  chords | - | Eb | Eb/G | Eb | Eb | Eb |
+  rit 4:1 7:1 0.7
+  others rest
+  cello:  | rh. pp < ask[1..2] | p > (F4h.~ Eb4q) | _h rh ppp | R*3 |
+  left:   | R*1 | rq pp Bb2e G3h _e | G2e Eb3h.. | R*2 | rq ppp Eb2+Bb2h. |
+  horn:   | R*2 | rh mp < Bb3h | mf > (C4h.~ Bb3q) p | R*2 |
+  keys:   | R*4 | rq pp ask[1..2] _h | Eb4w |

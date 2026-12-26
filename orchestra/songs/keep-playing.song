@@ -1,0 +1,132 @@
+// The Marrow film. "First Light On", cut to the picture: each thing that lands brings a player with it, the machine
+// takes all of them down with it when it breaks, and one line keeps going by itself until the rest come back.
+title  "Keep Playing"
+key    F major
+metre  4/4
+tempo  100
+hall   HALL
+feel   pocket
+style  minimal
+seed   9
+
+part tune   = piano 1 octave 5 as tune
+part high   = violin 12 octave 5 as counter
+part cel    = cello 8 octave 3 as inner
+part arp    = synthpluck 1 as engine
+part bed    = synthpad 1 octave 4 as pad
+part low    = synthbass 1 as bass
+part kick   = kick 1 as drum
+part stick  = crossstick 1 as drum
+part back   = backbeat 1 as drum
+part hat    = hat 1 as drum
+part open   = openhat 1 as drum
+part shake  = shaker 1 as drum
+part clap   = claps 8 as drum
+part toms   = lowtom 1 as drum
+part crash  = crash 1 as drum
+
+section this bars 1 "a small world, minding its own business"
+  chords | Bbmaj9 |
+  tune: | mf rq C5q F5q. G5e |
+  arp: | p < [s: D4 F4 A4 C5 F4 A4 D4 F4 A4 C5 F4 A4 D4 F4 A4 C5] |
+
+section things bars 2 "and then something lands in it, and something else"
+  chords | F/A | Gm9 . C7sus4 . |
+  tune: | mf A5h. rq | rq Bb4q < F5q. A5e |
+  arp: | mp [s: C4 F4 A4 C5 F4 A4 C4 F4 A4 C5 F4 A4 C4 F4 A4 C5] | mf [s: D4 F4 A4 Bb4 F4 A4 D4 F4 G4 C5 F4 G4 C4 F4 G4 C5] |
+  kick: | mf rq Xq rq Xq | [s: X . . . X . . . X . . . X . . .] |
+  stick: | mf rq Xq rq Xq | rq Xq rh |
+  low: | rh. mf A1q | G1q rq C2q rq |
+  shake: | rh. mp [s: x o X o] | [s: x o X o x o X o x o X o x o X o] |
+  bed: | rh. mp F3+A3+C4q | F3+A3+Bb3+D4h F3+G3+Bb3+C4h |
+  high: | R | rq mf < D5q F5q G5q |
+  back: | R | rh rq f < [s: x x X X] |
+
+section marrow bars 1 "so that is what was holding it up"
+  chords | Bbmaj9 |
+  crash: | f Xw |
+  tune: | f F5+F6q C6q F6q. G6e |
+  high: | f < D5h F5h |
+  cel: | f Bb3h D4h |
+  arp: | f [s: D4 F4 A4 C5 F4 A4 D4 F4 A4 C5 F4 A4 D4 F4 A4 C5] |
+  bed: | f F3+A3+C4+D4w |
+  low: | f [s: Bb1 _ _ . Bb1 _ . Bb1 _ _ . . Bb1 _ C2 _] |
+  kick: | f [s: X . . . X . . . X . . . X . . .] |
+  back: | f [s: . . . . X . . . . . . . X . . .] |
+  clap: | mf rq Xq rq Xq |
+  hat: | mf [s: x o . o x o . o x o . o x o . o] |
+  open: | mf [s: . . X . . . X . . . X . . . X .] |
+  shake: | mf [s: x o X o x o X o x o X o x o X o] |
+
+section line bars 1 "on your marks"
+  chords | F/A |
+  tune: | f A6h. C6q |
+  high: | mf < C6w |
+  arp: | mf < [s: C4 F4 A4 C5 F4 A4 C4 F4 A4 C5 F4 A4 C4 F4 A4 C5] |
+  bed: | mf F3+A3+C4w |
+  low: | mf A1h. [s: A1 . A1 .] |
+  kick: | mf [s: X . . . X . . . X . . . X . X .] |
+  shake: | mf [s: x o X o x o X o x o X o x o X o] |
+  back: | mp < [s: . . . . . . . . x . x . x x X X] |
+
+section race bars 2 "and off"
+  chords | Gm9 . C7sus4 C | Fadd9 |
+  crash: | mf Xw | f Xw |
+  tune: | f [s: Bb5 _ D6 _ F6 _ A5 _ G5 _ Bb5 _ C6 _ E6 _] | ff A5+A6h F6q. C7e |
+  high: | f < D5h G5h | ff A5h. C6q |
+  cel: | f G3h C4h | ff F4h. E4q |
+  arp: | f [s: D4 F4 A4 Bb4 F4 A4 D4 F4 C4 F4 G4 C5 E4 G4 C5 E5] | f [s: C4 F4 A4 C5 G4 A4 C4 F4 A4 C5 G4 A4 C4 F4 A4 C5] |
+  bed: | f F3+A3+Bb3+D4h F3+G3+Bb3+C4q E3+G3+C4q | F3+G3+A3+C4w |
+  low: | f [s: G1 . G1 G1 G1 . G1 . C2 . C2 C2 C2 . C2 C2] | [s: F2 _ _ . F2 _ . F2 _ _ . . F2 _ A1 _] |
+  kick: | f [s: X . . . X . . . X . . . X . X .] | [s: X . . . X . . . X . . . X . . .] |
+  back: | f [s: . . . . X . . . . . . . X . X X] | [s: . . . . X . . . . . . . X . . .] |
+  clap: | mf rq Xq rq Xq | % |
+  hat: | f [s: x x X x x x X x x x X x x x X x] | mf [s: x o . o x o . o x o . o x o . o] |
+  open: | R | mf [s: . . X . . . X . . . X . . . X .] |
+  shake: | mf [s: x o X o x o X o x o X o x o X o] | % |
+
+section cough bars 1 "is it meant to do that"
+  chords | Dm9 |
+  tune: | mp rq D5q rh |
+  arp: | mp [s: D4 F4 A4 C5 F4 A4 D4 F4 A4 C5 F4 A4 D4 F4 A4 E5] |
+  bed: | mp < F3+A3+C4+E4w |
+  low: | mp D2h. rq |
+  kick: | mp [s: X . . . X . . . X . . . . . . .] |
+  stick: | mp rq Xq rh |
+
+section alone bars 1 "one line did not stop"
+  chords | Gm9 . C7sus4 . |
+  others rest
+  arp: | mf [s: D4 F4 A4 Bb4 F4 A4 D4 F4 C4 F4 G4 Bb4 F4 G4 C4 F4] |
+  back: | rh rq mf < [s: x x X X] |
+  tune: | rh rq mf [s: C5 _ C6 _] |
+
+section again bars 2 "and here comes everybody"
+  peak 1:1
+  chords | Bbmaj9 | F/A . C C/E |
+  crash: | ff Xw | R |
+  tune: | ff D6+D7q A6q D7q. C7e | C6+C7h G6q C7q |
+  high: | ff D6h F6h | C6h G5q C6q |
+  cel: | ff Bb3h D4h | C4h G4h |
+  arp: | f [s: D4 F4 A4 C5 F4 A4 D4 F4 A4 C5 F4 A4 D4 F4 A4 C5] | [s: C4 F4 A4 C5 F4 A4 C4 F4 C4 E4 G4 C5 E4 G4 C5 E5] |
+  bed: | f F3+A3+C4+D4w | F3+A3+C4h E3+G3+C4h |
+  low: | f [s: Bb1 _ _ . Bb1 _ . Bb1 _ _ . . Bb1 _ Bb1 _] | [s: A1 _ _ . A1 _ . A1 C2 _ _ . E2 _ C2 _] |
+  kick: | ff [s: X . . . X . . . X . . . X . . .] | [s: X . . . X . . . X . . . X . X .] |
+  back: | ff [s: . . . . X . . . . . . . X . . .] | [s: . . . . X . . . . . . . X x X X] |
+  clap: | f rq Xq rq Xq | % |
+  hat: | f [s: x o . o x o . o x o . o x o . o] | % |
+  open: | f [s: . . X . . . X . . . X . . . X .] | % |
+  shake: | f [s: x o X o x o X o x o X o x o X o] | % |
+
+section home bars 2 "that is all there is to it"
+  chords | Fadd9 | Fadd9 |
+  others rest
+  crash: | f Xw | R |
+  kick: | f Xq rh. | R |
+  clap: | f Xq rh. | R |
+  low: | f F2h. rq | mp F2h rh |
+  bed: | mf F3+G3+A3+C4w | p F3+G3+A3+C4w |
+  high: | mf > A5w | p A5h rh |
+  cel: | mf > C4w | p C4h rh |
+  arp: | mf [s: C4 F4 A4 C5 G4 A4 C4 F4 A4 C5 G4 A4 C4 F4 A4 C5] | p [s: C4 F4 A4 C5 G4 A4 C4 F4 A4 . . . . . . .] |
+  tune: | f F5+F6q C5q F5q. G5e | mp > A5+C6w |

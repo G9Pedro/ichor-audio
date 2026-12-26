@@ -37,7 +37,7 @@ Each is its own package, so a program can use one without the others. `ichor com
 
 ## Finished pieces
 
-`orchestra/songs/` has whole tracks to read, play and change. `composer/songs/` has small ones to learn from, and `composer/craft/` has notes on writing.
+[`orchestra/songs/`](orchestra/songs/README.md) has 19 whole tracks to read, play and change, from a five-minute piece for orchestra to music for a launch video. `composer/songs/` has small ones to learn from, and `composer/craft/` has notes on writing.
 
 ## What to trust
 

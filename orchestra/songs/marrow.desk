@@ -1,0 +1,36 @@
+steady 0.32
+mix solo 8 -4
+mix keys 0 -6
+mix keys.piano.felt 8 -3
+mix horntwo 2
+mix first -2
+early 0.032
+mix violas 8 -3
+mix basses 2 -8
+mix kettle 1
+length 34
+mix second -2
+mix beat 4 -5
+key 18.000 2.1 900
+key 18.125 2.1 1040
+key 18.625 2.1 860
+key 18.750 2.1 1000
+key 18.875 2.1 1080
+key 19.375 2.1 940
+key 19.500 2.1 1120
+key 19.625 2.1 980
+key 18.250 3.2 520
+key 19.000 3.2 520
+key 19.750 3.2 520
+breath 19.99 0.24 0.30
+mix tuba.tuba 2.5
+mix solo.cello 2.5
+mix side.snare 2.5
+mix basses.bass 4
+mix first.violin 2
+mix boneb.trombone 2
+mix trumpa.trumpet 2
+mix cellos.cello.pluck 3
+mix basses.bass.pluck -4
+equaliser first 3300 -4
+equaliser second 3300 -3

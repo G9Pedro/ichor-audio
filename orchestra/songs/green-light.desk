@@ -1,0 +1,18 @@
+loudness -13.2
+ringing 0
+together 0
+kit tight
+mix swell -8 -99
+echo arp 0.369 0.2 -17
+far arp -13
+duck bed 7
+duck arp 3
+duck low 5
+cut arp 300 10000
+cut bed 200 7000
+mix first 3
+mix cel 9
+mix arp -5
+mix hook 6
+mix bed -5
+echo hook 0.369 0.22 -19

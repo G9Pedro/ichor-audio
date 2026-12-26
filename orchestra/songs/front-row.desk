@@ -1,0 +1,14 @@
+loudness -11.5
+ringing 0
+together 0
+kit big
+amp gtr roar
+amp gtrb bark
+pan gtr -0.75
+pan gtrb 0.75
+near clap -4
+far clap -12
+near toms -8
+near boom -99
+
+mix swell -8 -99

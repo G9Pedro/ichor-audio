@@ -1,0 +1,87 @@
+// Friends in a small room. The bass has the idea first; the brass only says out loud what it was thinking.
+title  "Good Hands"
+key    D major
+metre  4/4
+tempo  108
+hall   SMALL
+feel   pocket
+swing  54
+style  groove
+allow U01 "the bass has its own idea; the brass answers it later"
+allow D01 "it starts loud on purpose"
+seed   5
+
+cell call = [s: F#4 . . E4 . . D4 . . . A3 . B3 . D4 .]
+
+part trump  = trumpet 2 octave 4 as tune
+part bone   = trombone 1 octave 3 as tune
+part chop   = guitar 1 as engine
+part keys   = epiano 1 as pad
+part low    = ebass 1 as bass
+part kick   = kick 1 as drum
+part back   = backbeat 1 as drum
+part hat    = hat 1 as drum
+part open   = openhat 1 as drum
+part ghost  = shaker 1 as drum
+part clap   = claps 6 as drum
+part snap   = snaps 3 as drum
+part toms   = lowtom 1 as drum
+part tomh   = hightom 1 as drum
+part crash  = crash 1 as drum
+
+section alone bars 4 "just a bass and somebody snapping"
+  chords | Gmaj7 | F#m7 | Bm7 | Em7 A7 |
+  low:  | mf [s: G1 . . G1 . . G2 . G1 . B1 . D2 . F#1 .] | [s: F#1 . . F#1 . . F#2 . F#1 . A1 . C#2 . A#1! .] | [s: B1 . . B1 . . B2 . A1 . B1 . D2 . E2 .] | [s: E1 . . E1 . E2 . . A1 . . A1 . C#2 D2 F#1] |
+  chop: | R*2 | p < [s: D4 . . C#4 . . B3 . . . F#3 . A3 . B3 .] | mp [s: G3 . B3 . D4 . E4 _ . . . . . . . .] |
+  snap: | mf rq xq rq xq | % | % | % |
+  toms: | R*3 | f rh rq [s: . . x X] |
+  tomh: | R*3 | f rh rq [s: x x . .] |
+
+section groove bars 4 "the others cannot sit still"
+  chords | Gmaj7 | F#m7 | Bm7 | Em7 A7 |
+  kick: | f [s: X . . x . . x . . . X . . x . .] | % | % | % |
+  back: | f [s: . . . . X . . o . o . . X . . o] | % | % | % |
+  hat:  | mf [s: x . x o x . x . x . x o x . x .] | % | % | % |
+  chop: | mf [s: . . . A3+B3+F#4 . . A3+B3+F#4 . . . . A3+B3+F#4 . . A3+B3+F#4 .] | [s: . . . A3+C#4+E4 . . A3+C#4+E4 . . . . A3+C#4+E4 . . A3+C#4+E4 .] | [s: . . . A3+D4+F#4 . . A3+D4+F#4 . . . . A3+D4+F#4 . . A3+D4+F#4 .] | [s: . . . G3+B3+D4 . . G3+B3+D4 . . . . G3+C#4+E4 . . G3+C#4+E4 .] |
+
+section hook bars 8 phrases 4+4 "out loud"
+  sound swell 1:1 0.5 long 2.2 ring 1.5
+  peak 5:1
+  chords | Gmaj9 | F#m7 | Bm9 | Em7 A7 | Gmaj9 | F#m7 | Bm9 | Em7 A7 |
+  crash: | f Xw | R*3 | Xw | R*3 |
+  kick: | f [s: X . . . X . . . X . . . X . x .] | [s: X . . . X . . . X . . . X . . x] | [s: X . . . X . . . X . . . X . x .] | [s: X . . . X . . x X . . . X . x .] | [s: X . . . X . . . X . . . X . x .] | [s: X . . . X . . . X . . . X . . x] | [s: X . . . X . . . X . . . X . x .] | [s: X . . . X . . x X . . . . . . .] |
+  back: | f [s: . . . . X . . o . o . . X . . o] | % | % | % | % | % | % | [s: . . . . X . . o . o x x X X X X] |
+  clap: | f rq Xq rq Xq | % | % | % | % | % | % | % |
+  hat:  | mf [s: x o . o x o . o x o . o x o . o] | % | % | % | % | % | % | % |
+  open: | mf [s: . . X . . . X . . . X . . . X .] | % | % | % | % | % | % | % |
+  ghost: | mp [s: x x X x x x X x x x X x x x X x] | % | % | % | % | % | % | % |
+  trump: | f (call) | [s: E4 _ _ _ _ . . C#4 _ . . . . . . .] | (call-2) | [s: G3 . B3 . D4 . E4 _ _ _ . C#4 _ _ . .] | ff [s: F#5 . . E5 . . D5 . . . A4 . B4 . D5 .] | [s: E5 _ _ _ _ . . C#5 _ . . . A4 . C#5 .] | [s: D5 . . C#5 . . B4 . . . F#4 . A4 . B4 .] | [s: G4 . B4 . D5 . E5 _ _ _ . C#5 _ _ . .] |
+  bone:  | f [s: F#3 . . E3 . . D3 . . . A2 . B2 . D3 .] | [s: E3 _ _ _ _ . . C#3 _ . . . . . . .] | [s: D3 . . C#3 . . B2 . . . F#2 . A2 . B2 .] | [s: G2 . B2 . D3 . E3 _ _ _ . C#3 _ _ . .] | ff [s: F#4 . . E4 . . D4 . . . A3 . B3 . D4 .] | [s: E4 _ _ _ _ . . C#4 _ . . . A3 . C#4 .] | [s: D4 . . C#4 . . B3 . . . F#3 . A3 . B3 .] | [s: G3 . B3 . D4 . E4 _ _ _ . C#4 _ _ . .] |
+  keys: | mp F#3+A3+B3+D4h. rq | E3+A3+C#4h. rq | F#3+A3+C#4+D4h. rq | E3+G3+B3+D4h E3+G3+C#4h | mf F#3+A3+B3+D4h. rq | E3+A3+C#4h. rq | F#3+A3+C#4+D4h. rq | E3+G3+B3+D4h E3+G3+C#4h |
+
+section air bars 4 "the lights go down for a moment"
+  chords | Gmaj9 | A/G | F#m7 | Bm7 |
+  others rest
+  kick: | mp [s: X . . . . . . . . . x . . . . .] | % | % | mf < [s: X . . . X . . . X . X . X X X X] |
+  snap: | mf rq xq rq xq | % | % | rq xq rq rq |
+  keys: | mp F#3+A3+B3+D4w | E3+A3+C#4w | mf E3+A3+C#4+F#4w | D3+F#3+A3+D4h. rq |
+  low:  | mf G1h. D2q | G1h. E2q | F#1h. C#2q | [s: B1 . . B1 . . B1 . B1 . A1 . G1 . F#1 .] |
+  chop: | p (call) | R | mp (call-2) | R |
+  toms: | R*3 | f rh rq [s: . . X X] |
+  tomh: | R*3 | f rh rq [s: X X . .] |
+
+section again bars 5 phrases 4+1 "and everybody"
+  sound swell 1:1 0.7 long 3.2 ring 2.5
+  chords | Gmaj9 | F#m7 | Bm9 | Em7 A7 | D6 |
+  crash: | ff Xw | R*3 | Xw |
+  kick: | ff [s: X . . . X . . . X . . . X . x .] | [s: X . . . X . . . X . . . X . . x] | [s: X . . . X . . . X . . . X . x .] | [s: X . . . X . . x X . . . X . X .] | Xq rh. |
+  back: | ff [s: . . . . X . . o . o . . X . . o] | % | % | [s: . . . . X . . o . o . . X . X X] | Xq rh. |
+  clap: | ff rq Xq rq Xq | % | % | % | Xq rh. |
+  hat:  | f [s: x o . o x o . o x o . o x o . o] | % | % | % | R |
+  open: | f [s: . . X . . . X . . . X . . . X .] | % | % | % | R |
+  ghost: | mf [s: x x X x x x X x x x X x x x X x] | % | % | % | R |
+  trump: | ff [s: F#5 . . E5 . . D5 . . . A4 . B4 . D5 .] | [s: E5 _ _ _ _ . . C#5 _ . . . A4 . C#5 .] | [s: D5 . . C#5 . . B4 . . . F#4 . A4 . B4 .] | [s: G4 . B4 . D5 . E5 _ _ _ . C#5 _ _ . .] | D5e* rq. rh |
+  bone:  | ff [s: F#4 . . E4 . . D4 . . . A3 . B3 . D4 .] | [s: E4 _ _ _ _ . . C#4 _ . . . A3 . C#4 .] | [s: D4 . . C#4 . . B3 . . . F#3 . A3 . B3 .] | [s: G3 . B3 . D4 . E4 _ _ _ . C#4 _ _ . .] | F#3e* rq. rh |
+  low:  | f [s: G1 . . G1 . . G2 . G1 . B1 . D2 . F#1 .] | [s: F#1 . . F#1 . . F#2 . F#1 . A1 . C#2 . A#1! .] | [s: B1 . . B1 . . B2 . A1 . B1 . D2 . E2 .] | [s: E1 . . E1 . E2 . . A1 . . A1 . C#2 D2 C#2] | D1e* rq. rh |
+  chop: | f [s: . . . A3+B3+F#4 . . A3+B3+F#4 . . . . A3+B3+F#4 . . A3+B3+F#4 .] | [s: . . . A3+C#4+E4 . . A3+C#4+E4 . . . . A3+C#4+E4 . . A3+C#4+E4 .] | [s: . . . A3+D4+F#4 . . A3+D4+F#4 . . . . A3+D4+F#4 . . A3+D4+F#4 .] | [s: . . . G3+B3+D4 . . G3+B3+D4 . . . . G3+C#4+E4 . . G3+C#4+E4 .] | A3+D4+F#4e* rq. rh |
+  keys: | mf F#3+A3+B3+D4h. rq | E3+A3+C#4h. rq | F#3+A3+C#4+D4h. rq | E3+G3+B3+D4h E3+G3+C#4h | F#3+A3+B3+E4w |

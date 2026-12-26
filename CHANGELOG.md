@@ -9,6 +9,7 @@ What changed in Ichor, newest first.
 - **One command from a page of text to a finished recording:** `ichor play` reads a song, has it performed, and records it in a hall, with every sound worked out from how the instrument moves.
 - **A critic that reads the score and an ear that listens to the sound:** both say where, what a listener would notice, and what to try.
 - **Films of a piece:** `ichor film` draws one from the notes, as rain on a dark sea, ink on paper or an eye, in four shapes.
+- **19 finished tracks:** pieces for orchestra, music for launch videos and film cuts, with the mixing notes for each. [Songs](orchestra/songs/README.md) lists them.
 - **Open for contributions:** a guide, issue forms, and checks on every pull request.
 
 ### Command line

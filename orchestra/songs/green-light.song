@@ -1,0 +1,114 @@
+// A clock, a pulse, and a crossing full of people waiting. Then the light goes green and nobody waits.
+// The hook leans on the beat three times and lands after it: 3+3+2, then a held breath. The low line only ever answers the kick.
+title  "Green Light"
+key    A minor
+metre  4/4
+tempo  122
+hall   HALL
+feel   pocket
+style  groove
+seed   21
+
+cell go = A5e. G5e. E5e _q C5e D5e
+
+part hook   = synthlead 1 octave 5 as tune
+part first  = violin 14 octave 5 as counter
+part cel    = cello 10 octave 3 as inner
+part arp    = synthpluck 1 as engine
+part bed    = synthpad 1 octave 4 as pad
+part brass  = synthbrass 1 octave 4 as colour
+part low    = synthbass 1 as bass
+part kick   = kick 1 as drum
+part back   = backbeat 1 as drum
+part clap   = claps 6 as drum
+part hat    = hat 1 as drum
+part open   = openhat 1 as drum
+part stick  = crossstick 1 as drum
+part shake  = shaker 1 as drum
+part tomh   = hightom 1 as drum
+part toml   = lowtom 1 as drum
+part crash  = crash 1 as drum
+
+section wait bars 4 "red"
+  chords | Am9 | Fmaj7 | C/E | G |
+  stick: | mp [s: x . . . x . . . x . . . x . . .] | % | % | % |
+  arp: | pp < [s: A4 E5 C5 A4 E5 C5 A4 E5 C5 A4 E5 C5 B4 E5 C5 B4] | [s: A4 E5 C5 A4 E5 C5 A4 E5 C5 A4 E5 C5 F4 A4 C5 E5] | [s: G4 E5 C5 G4 E5 C5 G4 E5 C5 G4 E5 C5 G4 E5 D5 C5] | [s: G4 D5 B4 G4 D5 B4 G4 D5 B4 G4 D5 B4 G4 B4 D5 G5] mf |
+  bed: | pp < A3+C4+E4+B4w | A3+C4+E4+F4w | G3+C4+E4w | G3+B3+D4w mp |
+  shake: | R*2 | pp < [s: x o x o x o x o x o x o x o x o] | [s: x o x o x o x o x o x o x o x o] mp |
+  hook: | R*2 | pp go[1..3] _q | p D5h. rq |
+
+section amber bars 4 "the hook, half dressed"
+  lead hook
+  chords | Am9 | Fmaj7 | C/E | G |
+  hook: | mf go | E5h. rq | G5e. E5e. D5e _q E5e G5e | D5h. rq |
+  arp: | mf [s: A4 E5 C5 A4 E5 C5 A4 E5 C5 A4 E5 C5 B4 E5 C5 B4] | [s: A4 E5 C5 A4 E5 C5 A4 E5 C5 A4 E5 C5 F4 A4 C5 E5] | [s: G4 E5 C5 G4 E5 C5 G4 E5 C5 G4 E5 C5 G4 E5 D5 C5] | [s: G4 D5 B4 G4 D5 B4 G4 D5 B4 G4 D5 B4 G4 B4 D5 G5] |
+  bed: | mp A3+C4+E4+B4w | A3+C4+E4+F4w | G3+C4+E4w | G3+B3+D4w |
+  low: | mf A2h rh | F2h rh | E2h rh | G2h rq G2e B2e |
+  kick: | mf [s: X . . . X . . . X . . . X . . .] | % | % | [s: X . . . X . . . X . X . X X X X] |
+  stick: rest
+  shake: | R*2 | mp [s: x o X o x o X o x o X o x o X o] | % |
+  clap: | R*3 | mp < [s: . . . . x . . . x . x . x x x x] f |
+
+section green bars 8 phrases 4+4 "green"
+  lead hook
+  sound swell 1:1 0.8 long 3.4 ring 2
+  lift 1:1
+  chords | Am9 | Fmaj7 | C/E | G | Am9 | Fmaj7 | C/E | G |
+  crash: | f Xw | R*3 | Xw | R*3 |
+  hook: | f go | E5h. rq | G5e. E5e. D5e _q E5e G5e | D5h. rq | A5e. G5e. E5e _q G5e A5e | C6h. A5q | G5e. E5e. D5e _q E5e G5e | D5h B4h |
+  arp: | mf [s: A4 . . E5 . . C5 . A4 . . E5 . . B4 .] | [s: A4 . . E5 . . C5 . F4 . . C5 . . A4 .] | [s: G4 . . E5 . . C5 . G4 . . E5 . . C5 .] | [s: G4 . . D5 . . B4 . G4 . . D5 . . B4 .] | [s: A4 . . E5 . . C5 . A4 . . E5 . . B4 .] | [s: A4 . . E5 . . C5 . F4 . . C5 . . A4 .] | [s: G4 . . E5 . . C5 . G4 . . E5 . . C5 .] | [s: G4 . . D5 . . B4 . G4 . . D5 . . B4 .] |
+  bed: | mf A3+C4+E4+B4w | A3+C4+E4+F4w | G3+C4+E4w | G3+B3+D4w | A3+C4+E4+B4w | A3+C4+E4+F4w | G3+C4+E4w | G3+B3+D4w |
+  low: | f [s: . . A1 A1 . . A1 A2 . . A1 A1 . . A1 E2] | [s: . . F2 F2 . . F2 C2 . . F2 F2 . . F2 E2] | [s: . . E2 E2 . . E2 G1 . . E2 E2 . . E2 G2] | [s: . . G2 G2 . . G2 D2 . . G2 G2 . . G2 B1] | [s: . . A1 A1 . . A1 A2 . . A1 A1 . . A1 E2] | [s: . . F2 F2 . . F2 C2 . . F2 F2 . . F2 E2] | [s: . . E2 E2 . . E2 G1 . . E2 E2 . . E2 G2] | [s: . . G2 G2 . . G2 D2 . . G2 G2 . . G2 B1] |
+  kick: | f [s: X . . . X . . . X . . . X . . .] | %*7 |
+  back: | f [s: . . . . X . . . . . . . X . . .] | %*6 | [s: . . . . X . . . . . . . X . x X] |
+  clap: | mf rq Xq rq Xq | %*7 |
+  hat: rest
+  open: | mf [s: . . X . . . X . . . X . . . X .] | %*7 |
+  shake: | mp [s: x o X o x o X o x o X o x o X o] | %*7 |
+  first: | R*4 | mf < A4w | A4h C5h | C5w | B4h D5h f |
+
+section look bars 2 "one of them stops and looks up"
+  lead first
+  chords | F | G |
+  others rest
+  first: | mp < A5q. G5q. E5q | _h B5q D6q f |
+  bed: | mp < F3+A3+C4+F4w | G3+B3+D4+G4+B4w f |
+  arp: | p < [s: F4 C5 A4 F4 C5 A4 F4 C5 A4 F4 C5 A4 F4 A4 C5 F5] | [s: G4 D5 B4 G4 D5 B4 G4 D5 B4 G4 D5 B4 G4 B4 D5 G5] f |
+  kick: | mf Xq rh. | R |
+  tomh: | R | rh mf < [s: x x . x x x X X] |
+  toml: | R | rh mf < [s: . . x . . . . X] f |
+
+section all bars 8 phrases 4+4 "and then all of them"
+  lead hook first
+  tomh: rest
+  toml: rest
+  peak 7:1
+  sound swell 1:1 0.9 long 3.6 ring 2.5
+  chords | Am9 | Fmaj7 | C/E | G | F | G | Am9 | C . G/B . |
+  crash: | ff Xw | R*3 | Xw | R*3 |
+  hook: | ff go | E5h. rq | G5e. E5e. D5e _q E5e G5e | D5h. rq | A5e. G5e. F5e _q G5e A5e | B5h. G5q | C6e. B5e. A5e _q B5e C6e | E6h D6h |
+  first: | ff go | E5h. rq | G5e. E5e. D5e _q E5e G5e | D5h. rq | A5e. G5e. F5e _q G5e A5e | B5h. G5q | C6e. B5e. A5e _q B5e C6e | E6h D6h |
+  cel: | f < A3h C4h | A3w | G3h C4h | B3w | C4h A3h | B3h D4h | E4h. C4q | G3h D3h |
+  brass: | R*4 | f F4+A4+C5e. F4+A4+C5e. rh re | G4+B4+D5e. G4+B4+D5e. rh re | A4+C5+E5e. A4+C5+E5e. rh re | G4+C5+E5h G4+B4+D5h |
+  arp: | f [s: A4 . . E5 . . C5 . A4 . . E5 . . B4 .] | [s: A4 . . E5 . . C5 . F4 . . C5 . . A4 .] | [s: G4 . . E5 . . C5 . G4 . . E5 . . C5 .] | [s: G4 . . D5 . . B4 . G4 . . D5 . . B4 .] | [s: F4 . . C5 . . A4 . F4 . . C5 . . A4 .] | [s: G4 . . D5 . . B4 . G4 . . D5 . . B4 .] | [s: A4 . . E5 . . C5 . A4 . . E5 . . B4 .] | [s: G4 . . E5 . . C5 . G4 . . D5 . . B4 .] |
+  bed: | f A3+C4+E4+G4w | A3+C4+E4+F4w | G3+C4+E4w | G3+B3+D4w | F3+A3+C4w | G3+B3+D4w | A3+C4+E4+G4w | G3+C4+E4h D4+G4+B4h |
+  low: | ff [s: . . A1 A1 . . A1 A2 . . A1 A1 . . A1 E2] | [s: . . F2 F2 . . F2 C2 . . F2 F2 . . F2 E2] | [s: . . E2 E2 . . E2 G1 . . E2 E2 . . E2 G2] | [s: . . G2 G2 . . G2 D2 . . G2 G2 . . G2 G2] | [s: . . F2 F2 . . F2 C2 . . F2 F2 . . F2 E2] | [s: . . G2 G2 . . G2 D2 . . G2 G2 . . G2 G2] | [s: . . A1 A1 . . A1 A2 . . A1 A1 . . A1 B1] | [s: . . C2 C2 . . C2 C2 . . B1 B1 . . B1 B1] |
+  kick: | ff [s: X . . . X . . . X . . . X . . .] | %*7 |
+  back: | ff [s: . . . . X . . . . . . . X . . .] | %*6 | [s: . . . . X . . . . . . . X . X X] |
+  clap: | f rq Xq rq Xq | %*7 |
+  hat: rest
+  open: | f [s: . . X . . . X . . . X . . . X .] | %*7 |
+  shake: | mf [s: x o X o x o X o x o X o x o X o] | %*7 |
+
+section over bars 2 "across"
+  lead hook
+  chords | Cadd9 | Cadd9 |
+  others rest
+  crash: | f Xw | R |
+  kick: | ff Xq rh. | R |
+  hook: | f > go[1..3] _q | _q mp rq rh |
+  first: | ff > G5+E6w | _h p rh |
+  cel: | f > C3+G3w | _h p rh |
+  bed: | f > G3+C4+D4+E4w | _h pp rh |
+  low: | f > C2h. mp rq | R |
+  arp: | mf > [s: G4 E5 C5 G4 E5 C5 G4 E5 C5 G4 E5 C5 G4 E5 D5 C5] | p [s: G4 . C5 . E5 . . . C5 . . . . . . .] |

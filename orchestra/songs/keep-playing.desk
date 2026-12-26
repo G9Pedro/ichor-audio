@@ -1,0 +1,161 @@
+loudness -13
+ringing 0
+together 0
+kit tight
+echo arp 0.45 0.38 -11
+far arp -12
+duck bed 6
+cut arp 260 9000
+cut bed 220 6000
+mix arp -4
+mix bed -4
+duck arp 3
+mix tune 20 -3
+mix high 9
+mix cel 8
+mix kick -1
+mix low 2
+mix hat -1
+mix open -1
+mix shake 0
+mix clap 0
+mix crate 13
+mix stone 15
+mix pass 16
+mix switch 9
+mix drum 13
+mix glass 8
+sound stone 2.450 0.30 wide 0.30 side -0.4
+sound stone 2.511 0.35 wide 0.29 side -0.4
+sound stone 2.572 0.40 wide 0.28 side -0.4
+sound stone 2.633 0.45 wide 0.27 side -0.4
+sound stone 2.694 0.50 wide 0.26 side -0.4
+sound stone 2.756 0.55 wide 0.25 side -0.4
+sound stone 2.817 0.60 wide 0.24 side -0.4
+sound stone 2.878 0.65 wide 0.23 side -0.4
+sound crate 3.000 0.55 wide 0.5 side -0.4
+sound crate 3.660 0.45 side 0.3
+sound crate 3.708 0.45 side 0.3
+sound switch 3.792 0.50 side 0.3
+sound crate 3.840 0.50 side 0.3
+sound crate 3.888 0.45 side 0.3
+sound crate 3.936 0.45 side 0.3
+sound switch 3.996 0.50 side 0.3
+sound switch 4.056 0.50 side 0.3
+sound switch 4.080 0.25 size 0.7 side 0.3
+sound switch 4.092 0.25 size 0.7 side 0.3
+sound switch 4.104 0.25 size 0.7 side 0.3
+sound switch 4.116 0.25 size 0.7 side 0.3
+sound switch 4.128 0.25 size 0.7 side 0.3
+sound switch 4.140 0.25 size 0.7 side 0.3
+sound switch 4.152 0.25 size 0.7 side 0.3
+sound switch 4.164 0.25 size 0.7 side 0.3
+sound switch 4.176 0.25 size 0.7 side 0.3
+sound pass 5.250 0.35 thick 0.10 speed 30 near 3
+sound switch 6.000 0.22 size 0.6 side -0.80
+sound switch 6.043 0.22 size 0.6 side -0.69
+sound switch 6.086 0.22 size 0.6 side -0.57
+sound switch 6.129 0.22 size 0.6 side -0.46
+sound switch 6.171 0.22 size 0.6 side -0.34
+sound switch 6.214 0.22 size 0.6 side -0.23
+sound switch 6.257 0.22 size 0.6 side -0.11
+sound switch 6.300 0.22 size 0.6 side 0.00
+sound switch 6.343 0.22 size 0.6 side 0.11
+sound switch 6.386 0.22 size 0.6 side 0.23
+sound switch 6.429 0.22 size 0.6 side 0.34
+sound switch 6.471 0.22 size 0.6 side 0.46
+sound switch 6.514 0.22 size 0.6 side 0.57
+sound switch 6.557 0.22 size 0.6 side 0.69
+sound crate 6.480 0.50 wide 0.4 side -0.2
+sound crate 6.600 0.50 wide 0.4 side -0.1
+sound pass 7.080 0.55 thick 0.16 speed 34 near 3 before 0.5 after 0.3
+sound stone 7.200 0.95 wide 0.9
+sound drum 7.200 0.55
+sound crate 7.220 0.70 wide 0.9
+sound crate 8.900 0.20 wide 0.30 side -0.10
+sound crate 8.948 0.20 wide 0.30 side -0.02
+sound crate 8.995 0.20 wide 0.30 side 0.06
+sound crate 9.043 0.20 wide 0.30 side 0.15
+sound crate 9.091 0.20 wide 0.30 side 0.23
+sound crate 9.139 0.20 wide 0.30 side 0.31
+sound crate 9.186 0.20 wide 0.30 side 0.39
+sound crate 9.234 0.20 wide 0.30 side 0.47
+sound crate 9.282 0.20 wide 0.30 side 0.55
+sound crate 9.330 0.20 wide 0.30 side 0.64
+sound crate 9.377 0.20 wide 0.30 side 0.72
+sound crate 9.425 0.20 wide 0.30 side 0.80
+sound crate 9.473 0.20 wide 0.30 side 0.88
+sound crate 9.520 0.20 wide 0.30 side 0.90
+sound crate 9.568 0.20 wide 0.30 side 0.90
+sound switch 12.000 0.70 side -0.2
+sound switch 12.100 0.16 size 0.45 side -0.30
+sound switch 12.319 0.16 size 0.45 side -0.30
+sound switch 12.539 0.16 size 0.45 side -0.30
+sound switch 12.758 0.16 size 0.45 side -0.30
+sound switch 12.978 0.16 size 0.45 side -0.30
+sound switch 13.197 0.16 size 0.45 side -0.30
+sound switch 13.417 0.16 size 0.45 side -0.30
+sound switch 13.636 0.16 size 0.45 side -0.30
+sound switch 13.856 0.16 size 0.45 side -0.30
+sound switch 14.075 0.16 size 0.45 side -0.30
+sound switch 14.295 0.16 size 0.45 side -0.30
+sound switch 12.100 0.20 size 0.45 side 0.32
+sound switch 12.225 0.20 size 0.45 side 0.35
+sound switch 12.350 0.20 size 0.45 side 0.37
+sound switch 12.475 0.20 size 0.45 side 0.40
+sound switch 12.600 0.20 size 0.45 side 0.42
+sound switch 12.725 0.20 size 0.45 side 0.45
+sound switch 12.850 0.20 size 0.45 side 0.48
+sound switch 12.975 0.20 size 0.45 side 0.50
+sound switch 13.100 0.20 size 0.45 side 0.53
+sound switch 13.225 0.20 size 0.45 side 0.56
+sound switch 13.350 0.20 size 0.45 side 0.58
+sound switch 13.475 0.20 size 0.45 side 0.61
+sound switch 13.600 0.20 size 0.45 side 0.63
+sound switch 13.725 0.20 size 0.45 side 0.66
+sound switch 13.850 0.20 size 0.45 side 0.69
+sound switch 13.975 0.20 size 0.45 side 0.71
+sound switch 14.100 0.20 size 0.45 side 0.74
+sound switch 14.225 0.20 size 0.45 side 0.76
+sound switch 14.350 0.20 size 0.45 side 0.79
+sound crate 14.400 0.55 wide 0.35 side 0.4
+sound switch 18.000 0.60 side 0.2
+sound crate 18.020 0.55 side 0.2
+sound switch 18.600 0.70 side 0.2
+sound crate 18.620 0.65 side 0.2
+sound switch 19.000 0.55 size 1.2 side 0.12
+sound switch 19.055 0.56 size 1.2 side 0.08
+sound switch 19.110 0.58 size 1.2 side 0.17
+sound switch 19.165 0.59 size 1.2 side 0.10
+sound drum 19.200 0.95 count 2
+sound stone 19.200 1.00 wide 0.8 side 0.2
+sound crate 19.212 1.00 wide 0.8 side 0.2
+sound glass 19.220 0.55 wide 0.5 high 1.6 count 70
+sound stone 20.074 0.36 wide 0.39 side -0.34
+sound stone 19.894 0.41 wide 0.24 side -0.53
+sound stone 19.928 0.40 wide 0.25 side -0.20
+sound stone 20.532 0.23 wide 0.35 side 0.37
+sound switch 19.969 0.39 size 1.04 side 0.61
+sound stone 19.758 0.45 wide 0.27 side 0.43
+sound crate 19.975 0.39 wide 0.35 side -0.01
+sound crate 20.302 0.30 wide 0.26 side 0.58
+sound stone 20.091 0.36 wide 0.36 side 0.42
+sound crate 19.940 0.40 wide 0.25 side -0.04
+sound stone 19.895 0.41 wide 0.31 side 0.24
+sound crate 20.224 0.32 wide 0.23 side -0.60
+sound crate 19.829 0.43 wide 0.43 side -0.23
+sound crate 20.341 0.29 wide 0.37 side 0.73
+sound stone 20.297 0.30 wide 0.27 side 0.85
+sound switch 19.910 0.40 size 1.02 side 0.39
+sound switch 20.179 0.33 size 0.76 side 0.26
+sound crate 19.978 0.39 wide 0.20 side -0.63
+sound stone 20.047 0.37 wide 0.34 side 0.00
+sound crate 20.286 0.30 wide 0.25 side -0.61
+sound crate 19.950 0.39 wide 0.34 side 0.23
+sound stone 19.822 0.43 wide 0.23 side 0.15
+sound crate 19.803 0.43 wide 0.26 side -0.04
+sound crate 20.105 0.35 wide 0.31 side 0.34
+sound crate 19.969 0.39 wide 0.26 side -0.31
+sound crate 19.857 0.42 wide 0.30 side -0.28
+sound switch 20.400 0.55 size 0.8
+sound switch 20.470 0.40 size 0.6

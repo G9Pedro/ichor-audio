@@ -1,0 +1,13 @@
+loudness -17
+steady 0.2
+mix fiddle 7 -5
+mix clar -8 -6
+mix mar 7 -5
+mix strum 6 -5
+mix low 7 -5
+mix tamb 3
+mix wood 3
+mix low.cello 2
+mix clar.clarinet 3
+mix fiddle.violin.pluck -5
+equaliser fiddle 3300 -5

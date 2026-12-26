@@ -1,0 +1,432 @@
+// A run, a stop, two people, one person, two people.
+// The idea is five notes: a small step back, a wide reach, and two sighs down: D C# A G F.
+// It is a question. In the love scene somebody answers it with the same idea turned over. In the crying the answer's
+// bars are left empty, and then the reach itself goes missing. A horn, far off, gives back exactly the missing note,
+// A, and the floor turns to major under it. The top of the crying is F; the top of the joy is F sharp.
+title  "The Gate Left Open"
+key    D minor
+metre  4/4
+tempo  150
+hall   HALL
+feel   natural
+style  lyrical
+seed   12
+
+allow P03 "she has waited the whole piece for this note; the way home is short and it is a run"
+
+cell gate = D5e C#5q A5q G5e F5e       // thrown
+cell ask  = D5q C#5e A5q. G5q. F5q.    // sung in a slow two
+cell ride = D5q. C#5e A5h              // walked, run, and spread wide
+allow V01 "sections double the tune at the octave, as sections do"
+allow V02 "sections double the tune at the octave, as sections do"
+
+part vsolo  = violin 1 long as tune
+part csolo  = cello 1 long as tune
+part lone   = horn 1 long as tune
+part flute  = flute 1 long as tune
+part oboe   = oboe 1 long as tune
+part clar   = clarinet 1 long as tune
+part first  = violin 14 short as tune
+part second = violin 12 short as inner
+part horns  = horn 4 long as tune
+part trump  = trumpet 2 long as tune
+part violas = viola 10 octave 3 short as engine
+part cellos = cello 8 octave 3 short as bass
+part basses = bass 4 octave 3 short as bass
+part bonea  = trombone 2 long as inner
+part boneb  = trombone 1 long as bass
+part tuba   = tuba 1 long as bass
+part harp   = harp 1 as engine
+part left   = piano 1 hit as bass
+part kettle = timpani 1 hit as drum
+part side   = snare 1 hit as drum
+part shake  = tambourine 1 hit as drum
+part skin   = bassdrum 1 hit as drum
+part clash  = cymbals 1 hit as drum
+
+section shout bars 5 phrases 2+3 "five notes thrown at a shut gate"
+  lead first
+  chords | Dm | - | F | E7b5 | A7 |
+  first: | f [e: D5^ C#5! _ A5^ _ G5 F5 .] | R*1 | [e: F5^ E5 _ C6^ _ Bb5 A5 .] | < [e: E5^ D5 _ Bb5^ _ A5 G#5^! .] ff | R*1 |
+  second: | f [e: D4^ C#4! _ A4^ _ G4 F4 .] | R*1 | [e: F4^ E4 _ C5^ _ Bb4 A4 .] | < [e: E4^ D4 _ Bb4^ _ A4 G#4^! .] ff | R*1 |
+  horns: | f [e: D4^ C#4! . A4^ . G4 F4 .] | R*1 | [e: F4^ E4 . C5^ . Bb4 A4 .] | < [e: E4^ D4 . Bb4^ . A4 G#4^! .] ff | R*1 |
+  cellos: | f [e: D3^ C#3! _ A3^ _ G3 F3 .] | R*1 | [e: F3^ E3 _ C4^ _ Bb3 A3 .] | < [e: E3^ D3 _ Bb3^ _ A3 G#3^! .] ff | R*1 |
+  trump: | mf [e: D5^ . . A5^ . . . .] | R*1 | [e: F5^ . . F5^ . . . .] | < [e: E5^ . . D5^ . . D5^ .] ff | R*1 |
+  violas: | R*4 | rh pp [s: D4> . D4 D4 C#4 . D4 .] |
+  basses: | R*1 | mf rh D3e> D3e A2q> | R*2 | f A2e> A2e A2q> rh |
+  left: | R*1 | mf rh D2+D3e> D2+D3e A1+A2q> | R*2 | f A1+A2e> A1+A2e A1+A2q> rh |
+  kettle: | mf D3q> rh. | mf rh D3e> D3e A2q> | R*1 | R*1 | f A2e> A2e A2q> rh |
+
+section run bars 8 phrases 2+2+2+2 "quick and light, before anyone is angry"
+  lead first
+  chords | Dm | Dm/C | Bbmaj7 | F/A | Gm | Dm/F | Em7b5 | A7 |
+  first: | p < [e: D5> C#5! _ A5^ _ G5 F5 .] | [e: . D5> E5 F5 . Bb5^ A5 G5] | mp < [e: F5> E5 _ D6^ _ C6 Bb5 .] | mf > long (A5q. G5e) F5q E5q | p < short [e: D5> C5 _ Bb5^ _ A5 G5 .] | mp < [e: . A5> G5 . F6^ . E6 D6] | mf long (Bb5q. A5e) short G5q> E5q> | long < C#6q.> A5e short f E5e> re rq |
+  violas: | pp [s: D4> . D4 D4 C#4! . D4 . A4> . . A4 G4 . F4 .] | [s: D4> . D4 D4 C4 . D4 . A4> . . A4 G4 . F4 .] | [s: D4> . D4 D4 C4 . D4 . Bb4> . . Bb4 A4 . F4 .] | [s: C4> . C4 C4 Bb3 . C4 . A4> . . A4 G4> F4 G4 F4] | p [s: D4> . D4 D4 C4 . D4 . Bb4> . . Bb4 A4 . G4 .] | [s: D4> . D4 D4 C#4! . D4 . A4> . . A4 G4 . F4 .] | < [s: D4> . D4 D4 Bb3 . D4 . Bb4> . . Bb4 G4 . E4 .] | [s: C#4> . C#4 C#4 A3 . C#4 . A4> . . . . . . .] mf |
+  cellos: | pizz p [e: D3> . . D3> . . D3 .] | [e: C3> . . C3> . . C3 .] | [e: Bb2> . . Bb2> . . Bb2 .] | [e: A2> . . A2> . A2 C3> E3] | [e: G2> . . G2> . . G2 .] | [e: F2> . . F2> . . F2 .] | [e: E2> . . E2> . . E2 .] | [e: A2> . . A2> . . . .] |
+  basses: | pizz p [e: D3> . . D3> . . D3 .] | [e: C3> . . C3> . . C3 .] | [e: Bb2> . . Bb2> . . Bb2 .] | [e: A2> . . A2> . A2 C3> E3] | [e: G2> . . G2> . . G2 .] | [e: F2> . . F2> . . F2 .] | [e: E2> . . E2> . . E2 .] | [e: A2> . . A2> . . . .] |
+  left: rest
+  second: rest
+  horns: | R*7 | rh rq p < A3q |
+  trump: rest
+  kettle: rest
+  side: | R*3 | p oe oe re oe xq oe oe | R*3 | p < xe oe oe xe oe re rq mp |
+
+section road bars 9 phrases 2+2+2+3 "the same notes, four times as long: it was never a small thing"
+  lead horns
+  chords | Dm | Dm/F | Gm | A7 | Bb | Gm/Bb | Ebmaj7/G | A7 | A7 |
+  horns: | mp < D4h.> C4q | mf A4w | > A4h~ G4h , | mp < F4h~ E4h , | mp < F4h. E4q | mf D5w> | > D5h~ C5q Bb4q , | mf < A4h.> C#4q | f A4h> , rh |
+  first: | R*1 | mf [e: . . A5> G5 . F6^ . E6] | D6e> re rq rh | [e: . . E5> D5 . Bb5^ . A5] | F5e> re rq rh | [e: . . G5> F#5! . D6^ . C6] | Bb5e> re rq rh | < [e: . . A5> G5 . E6^ . C#6] | f [e: A5> G5 . E6^ . C#6 A5> C#6] ff |
+  flute: rest
+  violas: | mp [e: D4> . D4 F4> . D4 F4> D4] | [e: D4> . D4 A4> . D4 A4> D4] | [e: D4> . D4 G4> . D4 G4> D4] | [e: C#4> . C#4 G4> . C#4 G4> C#4] | [e: D4> . D4 F4> . D4 F4> D4] | [e: D4> . D4 G4> . D4 G4> D4] | [e: Eb4> . Eb4 G4> . Eb4 G4> Eb4] | < [s: C#4> . C#4 C#4 A3 . C#4 . A4> . . A4 G4> E4 G4 E4] | mf [s: C#4> . C#4 C#4 A3 . C#4 . A4> . . A4 G4> E4 G4 E4] f |
+  cellos: | arco mf D3q.> D3q.> D3q | F3q.> F3q.> A3q | G3q.> G3q.> G3q | A3q.> A3q.> A3q | Bb3q.> Bb3q.> Bb3q | Bb3q.> Bb3q.> D4q | G3q.> G3q.> Bb3q | < A2q.> A2q.> A2q | A2e> A2e A2e> A2e A2e> A2e A2e> A2e f |
+  basses: | arco mf D3q.> D3q.> D3q | F2q.> F2q.> A2q | G2q.> G2q.> G2q | A2q.> A2q.> A2q | Bb2q.> Bb2q.> Bb2q | Bb2q.> Bb2q.> D3q | G2q.> G2q.> Bb2q | < A2q.> A2q.> A2q | A2q.> A2q.> A2q f |
+  kettle: | mp D3q> rh. | R*2 | A2q.> A2q.> A2q | D3q> rh. | R*2 | < A2q.> A2q.> A2q | A2q.> A2q.> A2e A2e f |
+  side: | R*7 | p oe oe re oe oe re oe oe | < xe> oe oe xe> oe oe xe> oe mf |
+
+section steps bars 8 phrases 2+2+4 "every bar an eighth too short, every bar a step higher"
+  metre 7/8
+  tempo 300
+  pulse 4+4+6
+  lead first cellos
+  allow H11 "the bass climbs every half step from D to A and takes its chords with it"
+  allow M01 "high and low throw it to each other"
+  allow M07 "a ladder has equal rungs"
+  allow M06 "a ladder has equal rungs"
+  chords | Dm | Eb | Em7b5 | F | D7/F# | Gm | G#dim7 | A7 |
+  first: | mf [e: D5^ C#5! A5^ . G5> F5 .] | R*1 | [e: E5^ D5 Bb5^ . A5> G5 .] | R*1 | f < [e: F#5^ E5 D6^ . C6> A5 .] | [e: G5^ F#5! D6^ . C6> Bb5 .] | [e: G#5^ F5 D6^ . B5> G#5 .] | [e: A5^ G5 E6^ . C#6> A5 .] ff |
+  second: | mf [e: D4^ C#4! A4^ . G4> F4 .] | R*1 | [e: E4^ D4 Bb4^ . A4> G4 .] | R*1 | f < [e: F#4^ E4 D5^ . C5> A4 .] | [e: G4^ F#4! D5^ . C5> Bb4 .] | [e: G#4^ F4 D5^ . B4> G#4 .] | [e: A4^ G4 E5^ . C#5> A4 .] ff |
+  violas: | R*1 | mf [e: Eb4^ D4 Bb4^ . Ab4!> G4 .] | R*1 | [e: F4^ E4 C5^ . Bb4> A4 .] | mf < [e: F#4^ E4 D5^ . C5> A4 .] | [e: G4^ F#4! D5^ . C5> Bb4 .] | [e: G#4^ F4 D5^ . B4> G#4 .] | [e: A4^ G4 E5^ . C#5> A4 .] f |
+  cellos: | R*1 | mf [e: Eb3^ D3 Bb3^ . Ab3!> G3 .] | R*1 | [e: F3^ E3 C4^ . Bb3> A3 .] | f < [e: F#3^ . F#3 . A3> F#3 .] | [e: G3^ F3 D4^ . C4> Bb3 .] | [e: G#3^ . G#3 . B3> G#3 .] | [e: A3^ G3 E4^ . C#4> A3 .] ff |
+  basses: | mf D3q> D3q> rq. | Eb3q> rq rq. | E3q> E3q> rq. | F3q> rq rq. | f < F#2q> F#2q> F#2q.> | G2q> G2q> G2q.> | G#2q> G#2q> G#2q.> | A2q> A2q> A2q.> ff |
+  left: | mf D2+D3q> D2+D3q> rq. | Eb2+Eb3q> rq rq. | E2+E3q> E2+E3q> rq. | F2+F3q> rq rq. | f < F#2+F#3q> F#2+F#3q> F#2+F#3q.> | G2+G3q> G2+G3q> G2+G3q.> | G#2+G#3q> G#2+G#3q> G#2+G#3q.> | A1+A2q> A1+A2q> A1+A2q.> ff |
+  horns: | R*5 | mf < D4q> D4q> D4q.> | D4q> D4q> D4q.> | E4q> E4q> E4q.> ff |
+  trump: | R*6 | mf < G#4q> G#4q> G#4q.> | A4q> A4q> A4q.> f |
+  bonea: | R*6 | mf < B3h _q. | C#4h _q. f |
+  kettle: | R*4 | mp < D3q> rq rq. | D3q> rq rq. | D3q> rq D3e D3e D3e | A2q> A2q> A2e A2e A2e f |
+  side: | R*3 | p xe oe xe oe xe oe oe | mp < xe oe xe oe xe oe oe | xe oe xe oe xe oe oe | xe> oe xe> oe xe> xe xe | xe> xe xe> xe xe> xe xe f |
+  flute: rest
+
+section fist bars 7 phrases 2+2+3 "all of them at the gate, and it does not give"
+  tempo 150
+  metre 4/4
+  lead first horns
+  allow unresolved "A and B flat are held against each other and cut off; the answer is a silence"
+  allow L06 "A and B flat are held against each other and cut off; the answer is a silence"
+  allow H04 "A and B flat are held against each other"
+  chords | Dm . Bb . | Gm . A7 . | F . F7/Eb . | Bb/D . G#dim7 . | - | - | - |
+  first: | long mf < D5q^ C#5q!^ A5h^ | G5q^ F5q^~ E5h^ | f < F5q.^ E5e C6h^ | Bb5q^ A5q^~ G#5h^! | ff A5+Bb5w^ | short [e: A5+Bb5^ . . A5+Bb5^ . . A5+Bb5^ .] | A5+Bb5e^ re rh. |
+  second: | long mf < D4q^ C#4q!^ A4h^ | G4q^ F4q^~ E4h^ | f < F4q.^ E4e C5h^ | Bb4q^ A4q^~ G#4h^! | ff A4+Bb4w^ | short [e: A4+Bb4^ . . A4+Bb4^ . . A4+Bb4^ .] | A4+Bb4e^ re rh. |
+  horns: | mf < D4q^ C#4q!^ A4h^ | G4q^ F4q^~ E4h^ | f < F4q.^ E4e C5h^ | Bb4q^ A4q^~ G#4h^! | ff Bb4h.^ , rq | [e: Bb4^ . . Bb4^ . . Bb4^ .] | Bb4e^ re rh. |
+  trump: | mf < D5q^ C#5q!^ A5h^ , | G5q^ F5q^~ E5h^ , | f < A4q.^ G4e F5h^ , | D5q^ D5q^ D5h^ , | ff A4h.^ , rq | [e: A5^ . . A5^ . . A5^ .] | A5e^ re rh. |
+  bonea: | mf F3q^ E3q^ F3h^ , | D3q^ D3q^ C#4h^ , | A3q.^ G3e A3h^ , | F3q^ F3q^ B3h^ , | ff Bb3h.^ , rq | R*1 | Bb3e^ re rh. |
+  boneb: | mf D3h^ D3h^ , | D3h^ E3h^ , | C3h^ C3h^ , | D3h^ F3h^ , | ff A3h.^ , rq | R*1 | A3e^ re rh. |
+  tuba: | mf D3h^ Bb2h^ , | G2h^ A2h^ , | F2h^ Eb3h^ , | D3h^ G#2h^ , | ff A2h.^ , rq | A2q.^ A2q.^ A2q^ | A2e^ re rh. |
+  violas: | f [s: D4> D4 F4 D4 C#4!> D4 F4 D4 F4> D4 F4 D4 Bb3> D4 F4 D4] | [s: G4> D4 Bb3 D4 G4> D4 Bb3 D4 E4> C#4 A3 C#4 E4> C#4 A3 C#4] | [s: F4> C4 A3 C4 F4> C4 A3 C4 Eb4> C4 A3 C4 Eb4> C4 A3 C4] | [s: D4> Bb3 F4 Bb3 D4> Bb3 F4 Bb3 D4> B3 F4 B3 D4> B3 F4 B3] | ff long A3+Bb3w^ | short [e: A3+Bb3^ . . A3+Bb3^ . . A3+Bb3^ .] | A3+Bb3e^ re rh. |
+  cellos: | mf [e: D3^ D3 D3> D3 Bb2^ Bb2 Bb2> Bb2] | [e: G2^ G2 G2> G2 A2^ A2 A2> A2] | [e: F2^ F2 F2> F2 Eb3^ Eb3 Eb3> Eb3] | [e: D3^ D3 D3> D3 G#2^ G#2 G#2> G#2] | ff long A2w^ | A2q.^ A2q.^ A2q^ | A2e^ re rh. |
+  basses: | mf [e: D3^ D3 D3> D3 Bb2^ Bb2 Bb2> Bb2] | [e: G2^ G2 G2> G2 A2^ A2 A2> A2] | [e: F2^ F2 F2> F2 Eb3^ Eb3 Eb3> Eb3] | [e: D3^ D3 D3> D3 G#2^ G#2 G#2> G#2] | ff long A2w^ | A2q.^ A2q.^ A2q^ | A2e^ re rh. |
+  left: | mf [e: D3^ D3 D3> D3 Bb2^ Bb2 Bb2> Bb2] | [e: G2^ G2 G2> G2 A2^ A2 A2> A2] | [e: F2^ F2 F2> F2 Eb3^ Eb3 Eb3> Eb3] | [e: D3^ D3 D3> D3 G#2^ G#2 G#2> G#2] | ff A2+A3w^ | f A2+A3q.> A2+A3q.> A2+A3q> | A2+A3e^ re rh. |
+  kettle: | f D3q^ D3q^ D3e> D3e D3q> | D3q> rq A2e> A2e A2q> | D3q^ D3q^ D3q> rq | D3q^ rq D3e> D3e> D3q> | roll mp < A2w ff | hit mf < A2q.> A2q.> A2q> | f A2e^ re rh. |
+  skin: | f xq rh. | R*1 | xq rh. | R*1 | f xq rh. | R*2 |
+  side: | f xq^ xq^ xe> xe xq> | rh rq xq> | xq.^ xe^ xe> xe xq> | rh xe> xe xq> | R*3 |
+
+section breath bars 5 "bent over, hands on the knees"
+  allow S01 "the hole after the last blow is the point"
+  lead violas clar
+  rit 1:1 6:1 0.8
+  chords | Dm | Dm | Dm | Gm/D | Dm |
+  violas: | p [e: D4> C#4! . A4^ . G4 F4 .] | R*1 | p > [e: D4> C4 . A4> . . . .] | R*1 | pp [e: D4 C4 . . . . . .] |
+  cellos: | pizz mf D3h rh | D3h D3h | D3h rh | D3h D3h | D3h D3h |
+  basses: | pizz mf D3h rh | D3h D3h | D3h rh | D3h D3h | D3h D3h |
+  clar: | R*4 | rh pp < D4q , rq |
+  first: rest
+  second: rest
+  horns: rest
+  trump: rest
+  bonea: rest
+  boneb: rest
+  tuba: rest
+  left: rest
+  kettle: rest
+  skin: rest
+  side: rest
+
+section bare bars 10 phrases 3+2+3+2 "one voice in the quiet; nobody answers yet"
+  allow U04 "the same breath, still going"
+  tempo 62
+  lead clar oboe
+  rit 10:1 11:1 0.8
+  chords | Dm | Gm/D | Dm | F/A | Gm . Dm/F . | Dm/F . C7/E . | C7/E . A7/C# . | Dm . F/C . | Bbmaj7 . Gm7 . | Cm7 . F7 . |
+  clar: | p < D4h. C4q | mp > (A4h.~ G4q) , | p F4h , rh | p < (F4q. E4e C5h) | mp > (C5q~ Bb4q A4q) p , rq | R*2 | p < F4h A4h , | mp > D4h. , rq | p > Eb4h Eb4h pp |
+  oboe: | R*5 | mp < (A4q. G4e F5h~ | mf > E5q. D5e) (Bb4q~ A4q) p , | mp < (D5h. C5q | mf A5h~ > G5q F5q) | mp > (Eb5h D5q~ C5q) p |
+  cellos: | pizz mf D3h D3h | D3h D3h | arco pp < D3w | p A2w | G2h F2h | F2h E2h | < E2h C#3h | D3h C3h | mp > Bb2h G2h | p > C3h F2h pp |
+  basses: | pizz mf D3h D3h | D3h D3h | D3h D3h | A2h rh | G2h F2h | R*3 | arco p Bb2h G2h | C3h F2h |
+  violas: | R*3 | arco pp &1+&2w | &1+&2h &1+&2h | < &1+&2h &1+&2h | &1+&2h &1+&2h | &1+&2h &1+&2h | mp > &1+&2h &1+&2h | p > &1+&2h &1+&2h pp |
+
+section two bars 8 phrases 2+2+4 "she asks; he answers, with the same thing the other way up"
+  key Bb major
+  metre 6/8
+  tempo 55
+  lead vsolo csolo
+  chords | Bb Eb | Bb/D | Gm7 Cm7 | F7 F7/Eb | Bb/D Cm7/Eb | F7/A Bb | Eb C7/E | Bb/F F7 |
+  vsolo: | p < (Bb4q A4e F5q.~) | mp > (Eb5q.~ D5q.) p , | R*2 | p < (D5q C5e Bb5q.~) | mf > (A5q. G5q~ F5e) , | mp < rq Bb4e (C5q E5e!) | mf > (F5q. Eb5q C5e) p , |
+  csolo: | R*2 | mp < (D4q Eb4e G3q.) | (A3q Bb3e C4q.) , p | R*3 | rq. p < (A3q C4e) |
+  harp: | pp [e: Bb2> F3 D4 Eb3> Bb3 G4] | [e: D3> Bb3 F4 D3> Bb3 F4] | [e: G2> D3 Bb3 C3> G3 Eb4] | [e: F2> C3 A3 Eb3> A3 C4] | [e: D3> Bb3 F4 Eb3> Bb3 G4] | [e: A2> F3 C4 Bb2> F3 D4] | [e: Eb3> Bb3 G4 E3> Bb3 G4] | [e: F2> D4 F4 F3> A3 Eb4] |
+  violas: rest
+  basses: | pizz p Bb2q. rq. | D3q. rq. | G2q. C3q. | F2q. rq. | D3q. Eb3q. | A2q. Bb2q. | Eb3q. E3q. | F2q. rq. |
+  clar: rest
+  oboe: rest
+  cellos: rest
+
+section closer bars 9 phrases 2+2+5 "the answer comes sooner, and then they speak together"
+  key Bb major
+  metre 6/8
+  tempo 55
+  lead csolo vsolo
+  chords | Bb Eb | Bb/D Gm | F7/A F7 | Bb Gm7 | Gm Cm7/Eb | F7 Bb/D | Eb Bb/F | Bb/F F7 | Gm Ebmaj7 |
+  csolo: | mp < (Bb3q A3e F4q.~) | > (Eb4q.~ D4q.) , | mp < (C4q Bb3e G4q.~) | > (F4q. Eb4q~ D4e) , | mp < (Bb3q A3e G4q.) | (F4q. Eb4q~ D4e) , | mf < (Eb4q D4e C5q.~) | f > (Bb4q. A4q.) mf , | mp < (D4q Eb4e G4q.) p |
+  vsolo: | R*1 | mp < (D5q Eb5e G4q.) | (A4q Bb4e C5q.) | mp > D5q. , rq. | mp < (D5q C5e Bb5q.) | (A5q. G5q~ F5e) , | mf < (G5q F5e Eb6q.~) | f > (D6q. C6q.) | mf > Bb5h. p |
+  harp: rest
+  violas: | pp &1+&2h. | &1+&2q. &1+&2q. | &1+&2h. | &1+&2q. &1+&2q. | p &1+&2q. &1+&2q. | &1+&2q. &1+&2q. | < &1+&2q. &1+&2q. | mp > &1+&2q. &1+&2q. | p < &1+&2q. &1+&2q. mp |
+  basses: | pizz p Bb2q. rq. | D3q. G2q. | A2q. F2q. | Bb2q. G2q. | G2q. Eb3q. | F2q. D3q. | < Eb3q. F2q. | F2q. F2q. | arco p < G2q. Eb3q. mp |
+  cellos: | R*8 | arco p < G2q. Eb3q. mp |
+
+section open bars 9 phrases 2+2+3+2 "and the whole street hears it"
+  key Bb major
+  metre 6/8
+  tempo 57
+  lead first
+  rit 9:1 10:1 0.82
+  allow M05 "this is only the top of the love scene"
+  chords | Bb Eb | Bb/D Gm | Cm7 F7 | D7/F# Gm | Eb Eb/G | Cb | Bb/F F7 | Gm7 Eb | Bb/F F7 |
+  first: | long mf < (Bb4q A4e F5q.~) | (Eb5q.~ D5q.) , | < (C5q Bb4e G5q.) | F#5q.! G5q. , | f < (G5q F5e Eb6q.) | _h. | f > (D6q. C6q.) | mf (Bb5q. G5q F5e) | mp > (D5q. C5q.) p |
+  second: | long R*4 | mf < (G4q F4e Eb5q.) | _h. | f > (D5q. C5q.) | mf (Bb4q. G4q F4e) | p > (D4q. C4q.) pp |
+  horns: | R*1 | rq. mp < D4q Eb4e | mf G4q. A4q. , | > D4q. Bb3q. , | mp < Bb3q. Eb4q. | mf Gb4h. , | mf > F4q. Eb4q. | mp > D4h. p , | R*1 |
+  violas: | R*4 | mp < Eb4h. | mf Gb3+Eb4h. | > F3+Bb3q. F3+A3q. | mp G3+Bb3h. | p > F3+Bb3q. F3+A3q. pp |
+  cellos: | arco long mf (Bb2e F3e D4e) (Eb3e Bb3e G3e) | (D3e Bb3e F3e) (G2e D3e Bb3e) | (C3e G3e Eb4e) (F2e C3e A3e) | (F#2e D3e C4e) (G2e D3e Bb3e) | < (Eb3e Bb3e G3e) (G2e Eb3e Bb3e) | f (Cb3e Gb3e Eb4e) (Gb3e Eb4e Cb4e) | > (F2e D3e Bb3e) (F2e C3e A3e) | mf (G2e D3e Bb3e) (Eb3e Bb3e G3e) | mp > (F2e D3e Bb3e) (F2e C3e A3e) p |
+  basses: | arco mp Bb2q. Eb3q. | D3q. G2q. | C3q. F2q. | F#2q.! G2q. | < Eb3q. G2q. | mf Cb3h. | mf > F2h. | mp G2q. Eb3q. | p > F2q. F2q. pp |
+  harp: rest
+  clar: rest
+  vsolo: rest
+  csolo: rest
+
+section almost bars 4 "two again; and he stops in the middle of the word"
+  key Bb major
+  metre 6/8
+  tempo 50
+  lead vsolo csolo
+  chords | Bb Eb | Bb/D | Gm7 | Ebmaj7 |
+  vsolo: | p < (Bb4q A4e F5q.~) | > (Eb5q.~ D5q.) , | R*2 |
+  csolo: | R*2 | p > (D4q Eb4e) , rq. | R*1 |
+  harp: | p [e: Bb2> F3 D4 Eb3> Bb3 G4] | [e: D3> Bb3 F4 D3> Bb3 .] | [e: G2 D3 Bb3 . . .] | pp [e: Eb3 . . . . .] |
+  violas: | pp &1+&2h. | &1+&2h. | > &1+&2h. | ppp &1+&2h. |
+  first: rest
+  second: rest
+  horns: rest
+  cellos: rest
+  basses: rest
+  clar: rest
+
+section empty bars 8 phrases 4+4 "she asks again, the same notes. The bars where he answered are still there"
+  key G minor
+  metre 6/8
+  tempo 44
+  lead vsolo
+  allow L01 "the reach and its answer are missing; that is what the scene is about"
+  chords | Gm Cm/Eb | Gm/D | Ebmaj7 | D7sus4 D7 | Gm/Bb Cm7 | D7/A | Eb | D7/F# |
+  vsolo: | p < (Bb4q A4e F5q.~) mf | > (Eb5q.~ D5q.) p , | R*2 | mp < (D5q C5e) mf , rq. | re mp (A4q G4q~ F#4e!) p | mp < (Bb4q A4e) mf , rq. | rq mp < (Bb4e~ A4q.) f |
+  violas: | cold ppp G3+D4q. G3+Eb4q. | G3+D4h. | G3+D4h. | G3+C4q. F#3+C4q.! | pp G3+D4q. G3+Eb4q. | F#3+D4h.! | G3+Eb4h. | < F#3+D4h.! mp |
+  cellos: | cold ppp G2q. Eb3q. | D3h. | Eb3h. | D3h. | pp Bb2q. C3q. | A2h. | Eb3h. | < F#2h.! mp |
+  harp: | R*2 | pp [e: Eb3 G3 . . . .] | [e: D3 . . F#3! . .] | R*2 | [e: Eb3 G3 . . . .] | R*1 |
+  csolo: rest
+
+section flood bars 8 phrases 4+4 "then everything she did not say"
+  key G minor
+  metre 6/8
+  tempo 49
+  lead first
+  rit 7:1 9:1 0.7
+  allow M05 "the top of the crying is F; the peak of the piece is F sharp"
+  chords | Gm D7/F# | D7/F# Bb/F | C7/E Ebmaj7 | Cm/Eb D7 | Gm/Bb Cm7 | Gm/D | Cm6/Eb | D7sus4 D7 |
+  first: | warm mf < (D5q C5e Bb5q.~) | f (A5q. G5q~ F5e) , | f < (F5q~ E5e! D6q.~) | (C6q. Bb5q~ A5e) , | ff (Bb5q A5e F6q.~) | > (Eb6q.~ D6q.) , | f > (C6q Bb5e A5q G5e) | mp > (G5q.~ F#5q.!) pp |
+  second: | warm mf < (D4q C4e Bb4q.~) | f (A4q. G4q~ F4e) , | f < (F4q~ E4e! D5q.~) | (C5q. Bb4q~ A4e) , | ff (Bb4q A4e F5q.~) | > (Eb5q.~ D5q.) , | f > (C5q Bb4e A4q G4e) | mp > (G4q.~ F#4q.!) pp |
+  violas: | warm mf < [e: Bb3> D4 D4 C4> D4 D4] | [e: C4> D4 D4 Bb3> D4 D4] | [e: Bb3> C4 C4 Bb3> G3 G3] | [e: C4> G3 G3 C4> F#3! F#3!] | f [e: G3> D4 D4 G3> Eb4 Eb4] | > [e: G3> D4 D4 G3> D4 D4] | [e: G3> C4 C4 A3> C4 C4] | p > G3+C4q. F#3+C4q.! pp |
+  cellos: | warm mf < G3q. F#3q.! | f F#3q.! F3q. | < E3q.! Eb3q. | Eb3q. D3q. | ff Bb2q. C3q. | > D3h. | f > Eb3h. | mp > D3h. pp |
+  basses: | arco mf < G2q. F#2q.! | f F#2q.! F2q. | < E2q.! Eb3q. | Eb3q. D3q. | ff Bb2q. C3q. | > D3h. | f > Eb3h. | mp > D3h. pp |
+  horns: | R*4 | f < D4q. Eb4q. | > G4q. D4q. , | R*2 |
+  harp: rest
+  vsolo: rest
+
+section gate bars 6 phrases 2+4 "two notes of it are left. Then, a long way off, somebody has the third"
+  metre 6/8
+  tempo 42
+  lead vsolo lone
+  key D major
+  allow L01 "she holds the question until the floor turns and makes it an answer"
+  allow H02 "one held note, and it turns from an ache into a home"
+  chords | Gm | - | - | - | D/F# | D/F# |
+  vsolo: | p < (Bb4q! A4e~ _q.) | mp > _q. p , rq. | pp rq (Bb4q! A4q~) | _q. , rq. | R*2 |
+  lone: | R*3 | rq. p < A4q. | _h. mp | , mp < A4h. |
+  violas: | cold ppp > G3+D4h.! | R*3 | warm pp < A3+D4h. | p short [e: D4> . D4 D4> . D4] |
+  cellos: | ppp D3h. | R*3 | warm pp < F#3h. | p pizz F#3q. rq. |
+  first: rest
+  second: rest
+  horns: rest
+  basses: rest
+
+section someone bars 8 phrases 4+4 "the note comes nearer, and it has feet"
+  key D major
+  metre 4/4
+  tempo 126
+  lead lone flute clar
+  allow M01 "they call to each other across the street"
+  accel 1:1 9:1 1.19
+  chords | D/F# | G | D/F# | D | Bm | Em7 | A7sus4 | A7 |
+  lone: | mf _w | > (A4h~ G4h) | F#4h. , rq | R*4 | rh mf E4q G4q |
+  violas: | short pp [s: D4> . D4 D4 C#4 . D4 . A4> . . . . . . .] | [s: D4> . D4 D4 B3 . D4 . G4> . . . . . . .] | [s: D4> . D4 D4 C#4 . D4 . A4> . . A4 G4 . F#4 .] | [s: D4> . D4 D4 C#4 . D4 . A4> . . A4 G4 . F#4 .] | p [s: D4> . D4 D4 C#4 . D4 . B4> . . B4 A4 . F#4 .] | [s: E4> . E4 E4 D4 . E4 . B4> . . B4 G4 . E4 .] | < [s: D4> . D4 D4 A3 . D4 . A4> . . A4 G4 . E4 .] | [s: C#4> . C#4 C#4 A3 . C#4 . A4> . . A4 G4> E4 G4 E4] mp |
+  flute: | R*3 | mf < [e: . . D5> C#5 _ A5^ _ G5] | F#5e> re rq rh | R*1 | f [e: . . E5> D5 _ A5^ _ G5] | E5e> re rq rh mf |
+  clar: | R*4 | mp < re re (B4e> A4e _e F#5e> _e E5e) | G5e> re rq rh | R*1 | mf < re re (A4e> G4e _e E5e> _e C#5e) f |
+  cellos: | pizz p F#3h rh | G3h rh | F#3h rq A2q | D3h rh | B2h rh | E3h rh | < A2h A2h | A2q. A2q. A2q mp |
+  basses: | R*2 | pizz p F#2h rq A2q | D3h rh | B2h rh | E3h rh | < A2h A2h | A2q. A2q. A2q mp |
+  shake: | R*6 | pp < oe oe re oe oe re oe oe | xe oe oe xe oe oe xe oe mp |
+  vsolo: rest
+
+section feet bars 8 phrases 2+2+4 "the love tune, running"
+  key D major
+  metre 4/4
+  tempo 150
+  lead first horns
+  chords | D . G . | D/F# | Bm . Em7 . | A7 | Bm . Em7 . | A7/C# . D . | G . E7/G# . | A7sus4 . A7 . |
+  first: | long mf < D5q. C#5e A5h~ | > (G5q~ F#5q.) D5e E5q | < F#5h , rh | rh rq mf E5q | < F#5q. E5e D6h~ | f > (C#6q. B5e A5h) , | mf < B5h (A5q~ G#5q!) | f A5h. , rq |
+  horns: | R*2 | mf < F#4q. G4e B3h | C#4q. D4e E4h , | mp D4h B3h , | E4h F#4h , | mp < D4h D4h | mf D4h C#4q , rq |
+  second: | R*3 | pizz mf [e: . . E5> D5 _ B5^ _ A5] | F#5e> re rq rh | R*3 |
+  violas: | mp [s: D4> . D4 D4 C#4 . D4 . A4> . . A4 G4 . F#4 .] | [s: D4> . D4 D4 C#4 . D4 . A4> . . A4 F#4 . D4 .] | [s: D4> . D4 D4 C#4 . D4 . B4> . . B4 G4 . E4 .] | [s: C#4> . C#4 C#4 B3 . C#4 . A4> . . A4 G4 . E4 .] | [s: D4> . D4 D4 C#4 . D4 . B4> . . B4 G4 . E4 .] | [s: C#4> . C#4 C#4 B3 . C#4 . A4> . . A4 F#4 . D4 .] | [s: D4> . D4 D4 B3 . D4 . B4> . . B4 G#4! . E4 .] | < [s: D4> . D4 D4 A3 . D4 . A4> . . A4 G4> E4 G4 E4] mf |
+  cellos: | pizz mf D3q. D3e G2q. G2e | F#2q. F#2e A2q. A2e | B2q. B2e E3q. E3e | A2q. A2e A2q. A2e | B2q. B2e G2q. G2e | C#3q. C#3e D3q. D3e | G2q. G2e G#2q. G#2e | A2q. A2e A2e A2e B2e C#3e |
+  basses: | pizz mf D3q. D3e G2q. G2e | F#2q. F#2e A2q. A2e | B2q. B2e E3q. E3e | A2q. A2e A2q. A2e | B2q. B2e G2q. G2e | C#3q. C#3e D3q. D3e | G2q. G2e G#2q. G#2e | A2q. A2e A2e A2e B2e C#3e |
+  shake: | p rq xq rq xq | rq xq rq xe xe | rq xq rq xq | rq xq xe xe xq | rq xq rq xq | rq xq rq xe xe | rq xq rq xq | < xe> oe oe xe> oe oe xe> oe mf |
+  lone: rest
+  clar: rest
+  flute: rest
+
+section street bars 8 phrases 2+2+2+2 "windows go up; the brass has it"
+  key D major
+  metre 4/4
+  tempo 150
+  lead trump horns
+  chords | D . Bm7 . | G . D/F# . | Em7 . A7 . | G/B . A7/C# . | Bm . F#7/A# . | Em7/G . A7 . | G . Gm/Bb . | A7sus4 |
+  trump: | mf D5q.> C#5e A5h> | G5q. F#5e D5h , | mf E5h , < C#5q A4q | B4q C#5q D5q E5q , | mf < B4q.> A#4e! F#5h | E5q. D5e E5q F#5q , | f G5h> G5h | > E5h. , rq |
+  horns: | mf D4q.> C#4e A4h> | G4q. F#4e D4h , | E4h , < C#4q A3q | B3q C#4q D4q E4q , | mf < B3q.> A#3e! F#4h | E4q. D4e E4q F#4q , | f G4q.> A4e Bb4h>! | > A4h. , rq |
+  first: | short mf R*1 | [e: . . . . A5> G5 F#5 .] | [e: . . E6> D6 . B5> . C#6] | R*1 | < [e: . . . . F#6^ . E6 .] | [e: D6> . B5 . C#6> . D6 .] | f long < G5q.> A5e Bb5h>! | > A5h. , rq mp |
+  second: | short mf R*1 | [e: . . . . A4> G4 F#4 .] | [e: . . E5> D5 . B4> . C#5] | R*1 | < [e: . . . . F#5^ . E5 .] | [e: D5> . B4 . C#5> . D5 .] | f long < G4q.> A4e Bb4h>! | > A4h. , rq mp |
+  violas: | mf [e: . F#4 A4> F#4 . D4 F#4> D4] | [e: . D4 G4> D4 . D4 F#4> D4] | [e: . E4 G4> E4 . E4 G4> E4] | [e: . D4 G4> D4 . E4 G4> E4] | [e: . D4 F#4> D4 . C#4 E4> C#4] | [e: . D4 G4> D4 . E4 G4> E4] | [e: . D4 G4> D4 . D4 G4> D4] | [e: . D4 E4> D4 . D4 E4> D4] |
+  cellos: | arco long mp D3q.> A2e B2h> | G2q.> A2e F#2h> | E3q.> B2e A2h> | B2q.> B2e C#3h> | B2q.> C#3e A#2h>! | G2q.> B2e A2h> | < G2q.> D3e Bb2h>! | > A2q.> A2e A2q> rq mp |
+  basses: | arco long mp D3q.> A2e B2h> | G2q.> A2e F#2h> | E3q.> B2e A2h> | B2q.> B2e C#3h> | B2q.> C#3e A#2h>! | G2q.> B2e A2h> | < G2q.> D3e Bb2h>! | > A2q.> A2e A2q> rq mp |
+  bonea: | R*4 | mf < D4h C#4h | B3h C#4h , | D4h D4h> | > D4h. , rq |
+  boneb: | R*4 | mf F#3h F#3h | E3h E3h , | D3h D3h> | > E3h. , rq |
+  kettle: | mf D3q> rh. | R*1 | R*1 | rh A2q A2q | R*2 | R*1 | mf A2q.> A2q.> rq |
+  side: | p xe oe oe xe oe oe xe oe | xe oe oe xe oe oe xe oe | xe oe oe xe oe oe xe oe | xe oe xe oe xe> xe xe> xe | mp xe oe oe xe oe oe xe oe | xe oe oe xe oe oe xe oe | < xe> oe oe xe> oe oe xe> oe | xe> oe oe xe> rh p |
+  shake: | R*6 | mp < rq xq rq xq | xq> rh. f |
+  lone: | R*7 | p D4w |
+  flute: rest
+
+section cloud bars 4 "for a moment she looks back; this time he is there, and moves with her"
+  key Bb major
+  metre 4/4
+  tempo 150
+  lead vsolo csolo
+  chords | Gm . Cm/Eb . | Bb/D | Eb . Cm7 . | Gm6/Bb . A7 . |
+  vsolo: | mp < (Bb4q. A4e F5h~) | (Eb5h~ D5h) , | mf < (G5q. F5e Eb6h) | > (D6h C#6h!) mp , |
+  csolo: | mp < (D4q. Eb4e G3h) | (A3h~ Bb3h) , | mf < (Eb4q. F4e G3h) | > (G3h A3h) mp , |
+  violas: | pizz p [e: G3 D4 . D4 G3 Eb4 . Eb4] | [e: Bb3 Bb3 . D4 F4 D4 . Bb3] | [e: G3 Eb4 . Eb4 G3 C4 . Eb4] | [e: Bb3 D4 . E4! A3 C#4! . G4] |
+  lone: | pp _h. , rq | R*3 |
+  basses: | pizz p G2h Eb3h | D3h rh | Eb3h C3h | Bb2h A2h |
+  cellos: rest
+  first: rest
+  second: rest
+  trump: rest
+  horns: rest
+  bonea: rest
+  boneb: rest
+  kettle: rest
+  side: rest
+  shake: rest
+  flute: rest
+
+section stairs bars 6 phrases 2+4 "the same climb as before, but now they are laughing"
+  key D major
+  metre 7/8
+  tempo 300
+  pulse 4+4+6
+  lead first cellos
+  allow H11 "the same climb by half steps as in the run"
+  allow M07 "a ladder has equal rungs"
+  allow M06 "a ladder has equal rungs"
+  allow M01 "high and low throw it to each other"
+  allow M07 "a ladder has equal rungs"
+  allow M06 "a ladder has equal rungs"
+  chords | Em | F | F#7 | G | G#dim7 | A7 |
+  first: | short R*1 | mp < [e: F5^ E5 C6^ . Bb5!> A5 .] | R*1 | [e: G5^ F#5 D6^ . C6!> B5 .] | f < [e: G#5^ F5 D6^ . B5> G#5 .] | [e: A5^ G5 E6^ . C#6> A5 .] ff |
+  second: | short R*1 | mp < [e: F4^ E4 C5^ . Bb4!> A4 .] | R*1 | [e: G4^ F#4 D5^ . C5!> B4 .] | f < [e: G#4^ F4 D5^ . B4> G#4 .] | [e: A4^ G4 E5^ . C#5> A4 .] ff |
+  cellos: | arco short p < [e: E3^ D3 B3^ . A3> G3 .] | R*1 | [e: F#3^ E3 C#4^ . B3> A#3 .] | R*1 | f < [e: G#3^ F3 D4^ . B3> G#3 .] | [e: A3^ G3 E4^ . C#4> A3 .] ff |
+  violas: | arco short p < [e: E4^ D4 B4^ . A4> G4 .] | R*1 | [e: F#4^ E4 C#5^ . B4> A#4 .] | R*1 | f < [e: G#4^ F4 D5^ . B4> G#4 .] | [e: A4^ G4 E5^ . C#5> A4 .] ff |
+  basses: | arco p < E3q> rq rq. | F2q> F2q> rq. | F#2q> rq rq. | mf < G2q> G2q> rq. | G#2q> G#2q> G#2q.> | A2q> A2q> A2q.> ff |
+  horns: | R*3 | mf < D4q> D4q> D4q.> | D4q> D4q> D4q.> | E4q> E4q> E4q.> ff |
+  trump: | R*4 | mf < G#4q> G#4q> G#4q.> | A4q> A4q> A4q.> f |
+  side: | R*2 | p < xe oe xe oe xe oe oe | xe oe xe oe xe oe oe | xe> oe xe> oe xe> xe xe | xe> xe xe> xe xe> xe xe f |
+  kettle: | R*4 | mf < D3q> rq D3e D3e D3e | A2q> A2q> A2e A2e A2e f |
+  vsolo: rest
+  csolo: rest
+
+section home bars 12 phrases 4+3+3+2 "whole, in the light, with everybody"
+  key D major
+  metre 4/4
+  tempo 144
+  lead first trump
+  lift 1:1
+  peak 10:1
+  tempo 10:1 138
+  chords | D . A/C# . | Bm7 . D/A . | G . D/F# . | Em7 . A7 . | Bm . Bm/A . | G . E7/G# . | A7sus4 . A7 . | D/F# . G . | A7sus4 . A7 . | D . D/F# . | G . A7 . | D |
+  first: | long ff D5h. C#5q | A5w | > G5h. F#5q , | f < E5q F#5q G5q A5q | F#5h. E5q | D6w | ff > (D6h~ C#6q B5q) , | f < A5q. B5e D6h | E6w | fff F#6w | > (F#6h E6h) | D6h. mf , rq |
+  second: | long ff D5h. C#5q | A5w | > G5h. F#5q , | f < E5q F#5q G5q A5q | F#4h. E4q | D5w | ff > (D5h~ C#5q B4q) , | f < A4q. B4e D5h | E5w | fff F#5w | > (F#5h E5h) | D5h. mf , rq |
+  flute: rest
+  trump: | f D5h. C#5q | A5h. , rq | > G5h. F#5q , | f < E5q F#5q G5q , rq | f F#5h. E5q | D5h. , rq | f D5h > C#5q , rq | f < A4q. B4e D5h , | E5h. , rq | ff F#5w | > F#5h E5h | D5h. mf , rq |
+  horns: | f F#4h. E4q | F#4q. G4e A3h , | mf B3h D4h | < B3h C#4h , | f D4h D4h | G4q. A4e B3h , | mf < D4h E4h | f F#4h G4h , | A4h G4h | ff A4w , | > G4h C#4h | D4h. mf , rq |
+  bonea: | mf A3h A3h | B3h A3h , | B3h A3h | < G3h G3h , | f B3h B3h | B3h B3h , | A3h G3h | < A3h B3h , | D4h C#4h | ff F#3h A3h , | > D4h G3h | F#3h. mf , rq |
+  boneb: | mf D3h C#3h | F#3h F#3h , | D3h D3h | < E3h E3h , | f F#3h F#3h | D3h D3h , | E3h E3h | < D3h D3h , | E3h E3h | ff D3h D3h , | > D3h E3h | D3h. mf , rq |
+  tuba: | R*8 | f < A2h A2h | ff D3h F#2h , | > G2h A2h | D3h. mf , rq |
+  violas: | f short [s: D4> . D4 D4 C#4 . D4 . A4> . . A4 G4 . F#4 .] | [s: D4> . D4 D4 C#4 . D4 . B4> . . B4 A4 . F#4 .] | [s: D4> . D4 D4 B3 . D4 . G4> . . G4 F#4 . D4 .] | [s: E4> . E4 E4 D4 . E4 . B4> . . B4 G4> E4 G4 E4] | [s: D4> . D4 D4 C#4 . D4 . B4> . . B4 F#4 . D4 .] | [s: D4> . D4 D4 B3 . D4 . B4> . . B4 G#4! . E4 .] | [s: D4> . D4 D4 A3 . D4 . A4> . . A4 G4 . E4 .] | [s: D4> . D4 D4 A3 . D4 . B4> . . B4 G4> D4 G4 D4] | < [s: D4> . D4 D4 A3 . D4 . A4> . . A4 G4> E4 G4 E4] | ff [s: D4> . D4 D4 C#4 . D4 . A4> . . A4 F#4 . D4 .] | [s: D4> . D4 D4 B3 . D4 . B4> . . B4 G4 . E4 .] | [s: D4> . D4 D4 C#4 . D4 . A4> . . A4 F#4> D4 F#4 D4] |
+  cellos: | f long D3q.> D3e C#3q.> C#3e | B2q.> B2e A2q.> A2e | G2q.> G2e F#2q.> F#2e | E3q.> E3e A2q.> A2e | B2q.> B2e A2q.> A2e | G2q.> G2e G#2q.> G#2e | A2q.> A2e A2q.> A2e | F#2q.> F#2e G2q.> G2e | A2q.> A2e A2q.> A2e | D3q.> D3e D3q.> D3e | G2h> A2h> | D3q.> D3e D3q> rq |
+  basses: | f long D3q.> D3e C#3q.> C#3e | B2q.> B2e A2q.> A2e | G2q.> G2e F#2q.> F#2e | E3q.> E3e A2q.> A2e | B2q.> B2e A2q.> A2e | G2q.> G2e G#2q.> G#2e | A2q.> A2e A2q.> A2e | F#2q.> F#2e G2q.> G2e | A2q.> A2e A2q.> A2e | D3q.> D3e D3q.> D3e | G2h> A2h> | D3q.> D3e D3q> rq |
+  kettle: | f D3q.> D3e rh | R*1 | rh D3q> D3q | rh A2q> A2e A2e | D3q> rh. | R*1 | A2q.> A2e rh | R*1 | roll mp < A2w ff | hit ff D3q.> D3e D3q> D3q | rh A2q> A2e A2e | D3q.> D3e D3q> rq |
+  skin: | f xq rh. | R*3 | xq rh. | R*4 | ff xq rh. | R*2 |
+  clash: | mf xq rh. | R*8 | f xq rh. | R*2 |
+  side: | R*3 | mp < xe oe xe oe xe> xe xe> xe | mf xq> rh. | R*3 | roll mp < xw f | hit mf xe> oe oe xe> oe oe xe> oe | xe> oe oe xe> oe oe xe> oe | xe> oe xe> oe xq> rq |
+  shake: | R*9 | f rq xq rq xq | rq xq rq xe xe | xq> xq> xq> rq |
+
+section gateagain bars 8 phrases 2+3+3 "the first bar again, and the last word shared"
+  key D major
+  metre 4/4
+  tempo 150
+  lead first vsolo lone
+  fermata 4:3 1.5
+  allow L01 "she stops on purpose, to let him say it"
+  rit 6:1 7:1 0.85
+  chords | D | - | - | D/F# | D/F# | A7sus4 . A7 . | D | D |
+  first: | short ff [e: D5^ C#5 _ A5^ _ G5 F#5 .] | R*4 | long mp < (G5h E5h) | f F#5w | f F#5e^ re rh. |
+  second: | short ff [e: D4^ C#4 _ A4^ _ G4 F#4 .] | R*4 | long mp < (D4h C#4h) | f D4w | f D4e^ re rh. |
+  horns: | ff [e: D4^ C#4 . A4^ . G4 F#4 .] | R*4 | mp < G4h G4h , | f A4w | f A4e^ re rh. |
+  trump: | ff [e: D5^ . . A5^ . . . .] | R*4 | mp < A4h A4h , | f D5w | f D5e^ re rh. |
+  cellos: | short ff [e: D3^ C#3 . A3^ . G3 F#3 .] | R*2 | pizz p F#3h rh | R*1 | arco long mp < A2w | f D3w | short f D3e^ re rh. |
+  basses: | R*1 | f rh D3e> D3e A2q> | R*3 | arco mp < A2w | f D3w | f D3e^ re rh. |
+  left: | R*1 | f rh D2+D3e> D2+D3e A1+A2q> | R*4 | mf D2+D3w | f D2+D3e^ re rh. |
+  kettle: | f D3q> rh. | f rh D3e> D3e A2q> | R*3 | roll pp < A2w | mf D3w | hit f D3e^ re rh. |
+  vsolo: | R*2 | mf (D5q. C#5e) , rh | R*1 | rh mf < A5h | _h f rh | R*2 |
+  lone: | R*3 | f < A4w | _h. ff , rq | R*3 |
+  violas: | R*3 | pizz p [e: A3 D4 . D4 A3 D4 . D4] | [e: A3 D4 . D4 A3 D4 . D4] | arco long mp < A3+E4w | f A3+D4w | short f A3+D4e^ re rh. |
+  bonea: | R*5 | mp < D4h C#4h , | f F#3w | f F#3e^ re rh. |
+  boneb: | R*5 | mp < E3w , | f D3w | f D3e^ re rh. |
+  skin: | R*6 | mf xq rh. | R*1 |
+  side: | R*8 |
+  shake: | R*6 | p < roll xw f | hit xe^ re rh. |
+  flute: | R*5 | mp < (G5h~ E5h) | f F#6w | F#6e^ re rh. |
+  tuba: rest
+  clash: rest

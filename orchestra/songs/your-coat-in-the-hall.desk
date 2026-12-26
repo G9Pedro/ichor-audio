@@ -1,0 +1,9 @@
+loudness -17
+steady 0.2
+mix cello 5 -5
+mix viola -1 -6
+mix horn -11 -20
+mix keys 9 -3
+mix left 4 -3
+mix left.piano -4
+mix cello.cello 2

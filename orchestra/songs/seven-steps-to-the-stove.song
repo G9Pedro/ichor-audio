@@ -1,0 +1,180 @@
+// People dancing between the stove and the table. The step has seven beats because somebody always comes in early.
+// In the middle the missing eighth step turns up and they dance a while in eight. Then they throw it out again.
+// It has the last word: one tap on the woodblock, on the step that is not there.
+title  "Seven Steps to the Stove"
+key    G major
+metre  7/8
+tempo  292
+hall   SMALL
+feel   natural
+style  dance
+target joy
+seed   27
+
+cell hook = 1e 3e 5q> 5e 6e 5e
+
+part fiddle = violin 1 octave 4 long as tune
+part clar   = clarinet 1 octave 4 long as tune
+part mar    = marimba 1 octave 4 hit as engine
+part strum  = viola 1 octave 3 pluck as inner
+part low    = cello 1 octave 2 pluck as bass
+part tamb   = tambourine 1 hit as drum
+part wood   = woodblock 1 hit as drum
+
+section pans bars 6 phrases 4+2 "somebody taps a pan; a marimba looks for the tune and finds a bit more each time"
+  lead mar
+  pulse 4+4+6
+  chords | G | G | C/G | G | Am7 | D7 |
+  mar:     | p hook[1..3] rq. | R*1 | mp hook[1..3] C5e B4e G4e | hook | hook+1[1..3] C5q. | mf D5e> C5e A4q> F#4q.> |
+  wood:    | rq rq p xe re xe | rq xe re xe re xe | R*1 | rq rq xe re xe | R*1 | mp xq xq xq. |
+  low:     | R*2 | p G2q> rq rq. | G2q> rq G2q. | A2q> rq E3q. | mp D3q> D3q> A2q.> |
+  fiddle:  | R*5 | rq rq mp < D4e E4e F#4e |
+
+section fiddle bars 8 phrases 4+4 "the tune, over a bass that walks downstairs"
+  lead fiddle
+  pulse 4+4+6
+  chords | G | D/F# | G7/F | C/E | Am7 | G/B | D7 | G |
+  fiddle:  | mf hook | (B4q~ A4q) D4q.> | G4e B4e D5q> D5e E5e F5e! | (E5q C5q) G4q.> | hook+1 | (D5q B4q) G4e A4e B4e | C5q> A4q> F#4q.> | (B4e A4e) G4q> G4q> re |
+  low:     | mp G2q> rq D3q. | F#2q> rq D3q. | F2q>! rq D3q. | E2q> rq C3q. | A2q> rq E3q. | B2q> rq G3q. | D3q> rq A2q. | G2q> D3q> G2q> re |
+  strum:   | p [e: . B3+D4 . B3+D4 . B3+D4 .] | [e: . A3+D4 . A3+D4 . A3+D4 .] | [e: . B3+D4 . B3+D4 . B3+D4 .] | [e: . C4+E4 . C4+E4 . C4+E4 .] | [e: . C4+E4 . C4+E4 . C4+E4 .] | [e: . B3+D4 . B3+D4 . B3+D4 .] | [e: . A3+C4 . A3+C4 . A3+C4 .] | re B3+D4e re B3+D4e re rq |
+  mar:     rest
+  wood:    rest
+  clar:    | R*7 | rq rq mp < re B3q |
+  tamb:    | R*4 | pp xq oq xq. | xq oq xq. | xq oq xq. | rq xq xq> re |
+
+section reed bars 8 phrases 4+4 "the clarinet is too lazy for all the notes; the marimba puts in the ones he leaves out"
+  lead clar
+  pulse 4+4+6
+  chords | G | D/F# | G7/F | C/E | Am7 | G/B | D7 | G |
+  clar:    | f G3q D4q> D4q.> | (B3q A3q) F#3q> re , | G3q D4q> F4q.!> | (E4q C4q) G3q> re , | A3q E4q> E4q.> | (D4q B3q) D4q> re , | C4q> A3q> F#3q.> | re A3e G3q> G3q> re |
+  fiddle:  | R*7 | rq p B4q> re < E5q> |
+  low:     | p G2q> G2q B2q. | F#2q> F#2q D3q. | F2q>! F2q! D3q. | E2q> E2q C3q. | A2q> A2q C3q. | B2q> B2q G3q. | D3q> D3q A2q. | G2q> D3q> G2q> re |
+  mar:     | p [e: G4> B4 . . D5> E5 D5] | [e: . . . . D5> B4 A4] | [e: G4> B4 . . D5> E5 F5!] | [e: . . . . G5> E5 C5] | [e: A4> C5 . . E5> F#5 E5] | [e: . . . . G4> A4 B4] | [e: . C5 . A4 . F#4 A4] | B4e A4e G4q> G4q> re |
+  strum:   | pp [e: . . . B3+D4 . B3+D4 .] | [e: . A3+D4 . A3+D4 . . .] | [e: . . . B3+D4 . B3+D4 .] | [e: . C4+E4 . C4+E4 . . .] | [e: . . . C4+E4 . C4+E4 .] | [e: . B3+D4 . B3+D4 . . .] | [e: . A3+C4 . A3+C4 . A3+C4 .] | re B3+D4e re B3+D4e re rq |
+  tamb:    rest
+
+section jumps bars 8 phrases 4+4 "the second tune has a hole in it, and the woodblock lives in the hole"
+  lead fiddle mar
+  pulse 4+4+6
+  chords | C | G/B | Am7 | G | C | G/B | D7 | G |
+  fiddle:  | mf _q G5q> E5e D5e C5e | D5e E5e D5e B4e G4q.> | R*2 | E5q> G5q> E5e D5e C5e | D5e E5e G5e E5e D5q.> | A4e B4e C5q> B4e A4e F#4e | G4q> rq rq. |
+  clar:    | mp G4q> E4q> G4q.> | rq rq D4q> re , | C4q> E4q> E4q.> | D4q> G4q> D4q> re , | G4q> E4q> C4q.> | D4q> G4q> D4q> re , | F#4q> D4q> C4q.> | B3q> rq rq. |
+  low:     | mf C3q> rq G2q. | B2q> rq G2q. | A2q> rq E3q. | G2q> rq D3q. | C3q> rq G2q. | B2q> rq B2q. | D3q> rq A2q. | G2q> rq rq. |
+  strum:   | mp [e: . C4+E4 . C4+E4 . C4+E4 .] | [e: . B3+D4 . B3+D4 . B3+D4 .] | [e: . C4+E4 . C4+E4 . C4+E4 .] | [e: . B3+D4 . B3+D4 . B3+D4 .] | [e: . C4+E4 . C4+E4 . C4+E4 .] | [e: . B3+D4 . B3+D4 . B3+D4 .] | [e: . A3+C4 . A3+C4 . A3+C4 .] | B3+D4q> rq rq. |
+  mar:     | R*2 | mf C5q> E5q> C5e B4e A4e | hook | R*3 | rq rq p < re B3e D4e |
+  tamb:    | mp xe re oe oe xe re oe | xe re oe oe xe re oe | xe re oe oe xe re oe | xe re oe oe xe re oe | xe re oe oe xe re oe | xe re oe oe xe re oe | xe re oe oe xe re oe | xq rq rq. |
+  wood:    | R*7 | rq mf xe xe re xe xe |
+
+section steam bars 8 phrases 4+4 "the window has gone grey; the marimba thinks it over in the minor"
+  key E minor
+  lead mar
+  pulse 4+4+6
+  chords | Em | D | Cmaj7 | B7 | Am7 | Em/G | F#m7b5:h B7:q. | F7 |
+  others rest
+  mar:     | mf hook | (A4q F#4q) D4q.> | E4e G4e B4q> B4e C5e D5e | (D#5q!> B4q) F#4q.> | hook+3 | B4e C5e B4e G4e E4q.> | A4q> C5q> B4e A4e F#4e | > F4q> C4q> A3q.> p |
+  low:     | mp E3q> rq B2q. | D3q> rq A2q. | C3q> rq G2q. | B2q> rq B2q. | A2q> rq C3q. | G2q> rq B2q. | F#2q> rq B2q. | A2q> F2q> rq. |
+  fiddle:  | p > B4h.. | > A4h. re pp | mp > B4h.. | > A4h. re pp | R*3 | ppp F5h.. |
+  clar:    | R*4 | pp > E4h.. | > B4h. re | > (A4h B4q.) | > A4h. re pp |
+  tamb:    | pp oq oq oq. | ... |
+
+section cupboard bars 8 phrases 4+4 "the tune whispered from inside the cupboard"
+  key Bb major
+  lead fiddle
+  pulse 4+4+6
+  chords | Bb | F/A | Bb7/Ab | Eb/G | Cm7 | Bb/D | F7 | Bb |
+  others rest
+  clar:    | pp D4h.. | C4h. re | D4h.. | (Eb4h Bb3q) re , | p < G3h.. | Bb3h.. | (A3h C4q.) | rq Bb3q> Bb3q> re mp |
+  fiddle:  | pizz mf hook | D5q C5q F4q.> | Bb4e D5e F5q> F5e G5e Ab5e! | G5q Eb5q Bb4q.> | hook+1 | F5q D5q Bb4e C5e D5e | Eb5q> C5q> A4q.> | arco p < Bb4h.. mf |
+  strum:   | pp [e: . D4+F4 . . . D4+F4 .] | [e: . C4+F4 . . . C4+F4 .] | [e: . D4+F4 . . . D4+F4 .] | [e: . Eb4+G4 . . . Eb4+G4 .] | p [e: . Eb4+G4 . Eb4+G4 . Eb4+G4 .] | [e: . D4+F4 . D4+F4 . D4+F4 .] | [e: . C4+Eb4 . C4+Eb4 . C4+Eb4 .] | re D4+F4e re D4+F4e re rq |
+  low:     | p Bb2q> rq rq. | A2q> rq rq. | Ab2q>! rq rq. | G2q> rq rq. | C3q> rq G2q. | D3q> rq Bb2q. | F2q> rq C3q. | Bb2q> F2q> Bb2q> re |
+  wood:    | pp rq xe re rq. | rq xe re rq. | rq xe re rq. | rq xe re xq. | rq xe re xq. | rq xe re xq. | rq xe re xq. | R*1 |
+
+section eight bars 8 phrases 4+4 "and here is the missing step; there is room to turn round"
+  key Eb major
+  metre 8/8
+  lead fiddle
+  pulse 6+6+4
+  chords | Eb | Bb/D | Cm7 | Ab | Fm7 | Eb/G | Ab | Bb7sus4 . . . Bb7 . . . |
+  others rest
+  fiddle:  | mf < Eb5e G5e Bb5q.> Bb5e C6e Bb5e | > (G5q.~ F5q.) Bb4q | < Eb5e G5e Bb5q.> Bb5e C6e D6e | mf > (Eb6h. C6q) , | mf < F5e Ab5e C6q.> C6e D6e C6e | > (Bb5q. G5q.) Eb5q | < (Ab5q. C6q. Eb6q) | mf > (Eb6h~ D6h) |
+  clar:    | mp > G4h. Ab4q | > Bb4h. F4q , | mp > G4h. Bb4q | mf > (C5h. Ab4q) , | mp > Ab4h. F4q | > (G4q. Bb4q.) G4q | < (C5q. Ab4q. C5q) | > (Bb4h Ab4h) , |
+  mar:     | mp [e: Eb4> Bb3 G4 Eb4> Bb3 G4 Eb4> Bb3] | [e: D4> Bb3 F4 D4> Bb3 F4 D4> Bb3] | [e: C4> Bb3 G4 C4> Bb3 G4 C4> Bb3] | [e: C4> Ab3 Eb4 C4> Ab3 Eb4 C4> Ab3] | [e: C4> Ab3 F4 C4> Ab3 F4 C4> Ab3] | [e: Bb3> G3 Eb4 Bb3> G3 Eb4 Bb3> G3] | [e: C4> Ab3 Eb4 C4> Ab3 Eb4 C4> Ab3] | [e: Bb3> F3 Eb4 Bb3> Ab3 D4 Bb3> F3] |
+  low:     | mp Eb3q.> Bb2q. Eb3q | D3q.> Bb2q. D3q | C3q.> G2q. C3q | Ab2q.> Eb3q. Ab2q | F2q.> C3q. F2q | G2q.> Eb3q. G2q | Ab2q.> C3q. Ab2q | Bb2q.> F3q. Bb2q |
+  tamb:    | p xq. xq. oq | ... |
+
+section grandfather bars 8 phrases 4+4 "the cello puts down its pizzicato and sings; nobody had asked"
+  key Eb major
+  metre 8/8
+  lead low
+  pulse 6+6+4
+  chords | Eb | Bb/D | Cm7 | Ab | Abm6 | Eb/Bb | Cm | D7 |
+  others rest
+  low:     | arco mf Eb3e G3e Bb3q.> Bb3e C4e Bb3e | > (G3q.~ F3q.) Bb2q , | < Eb3e G3e Bb3q.> Bb3e C4e D4e | mf > (Eb4h. C4q) , | mp < (Cb4h. Ab3q) | mf (G3q. Bb3q.) Eb4q | > (Eb4h. D4q) | (C4h. A3q) mp |
+  mar:     | pp [e: G4> Bb4 Eb5 G4> Bb4 Eb5 G4> Bb4] | [e: F4> Bb4 D5 F4> Bb4 D5 F4> Bb4] | [e: G4> Bb4 Eb5 G4> Bb4 Eb5 G4> Bb4] | [e: Ab4> C5 Eb5 Ab4> C5 Eb5 Ab4> C5] | [e: Ab4> Cb5 Eb5 Ab4> Cb5 Eb5 Ab4> Cb5] | [e: G4> Bb4 Eb5 G4> Bb4 Eb5 G4> Bb4] | [e: G4> C5 Eb5 G4> C5 Eb5 G4> C5] | [e: F#4> A4 C5 F#4> A4 C5 F#4> A4] |
+  strum:   | p Eb3q.> rq. Eb3q | D3q.> rq. D3q | C3q.> rq. C3q | Ab3q.> rq. Ab3q | Ab3q.> rq. Ab3q | Bb3q.> rq. G3q | C3q.> rq. C3q | D3q.> rq. D3q |
+  fiddle:  | pp > Eb6h. rq | R*3 | p Cb5h. rq | Bb4h. rq | < C5w | D5h. rq mp |
+  tamb:    rest
+  clar:    | R*7 | p < F#4h. A4q mp |
+
+section argue bars 8 phrases 4+4 "seven or eight? everybody stops to prove it; the marimba says it upside down"
+  key G major
+  metre 7/8
+  lead fiddle clar mar
+  pulse 4+4+6
+  chords | D7 | D7 | D7 | D7 | G/D | C/D | D7 | D7 |
+  others rest
+  fiddle:  | mf D4e F#4e A4q> A4e B4e A4e | R*3 | hook | R*1 | mp < D5e E5e F#5e D5e E5e F#5e G5e | mf A5q> A5q> rq. |
+  clar:    | _q rq rq. | mf A3e C4e D4q> E4q.> | R*4 | p < C4h.. | mf F#4q> F#4q> rq. |
+  mar:     | R*2 | mf F#4e A4e C5q> C5e D5e C5e | R*2 | hook.inv' | R*1 | mf F#4+C5q> F#4+C5q> rq. |
+  low:     | pizz mf D3q> rq rq. | D3q> rq rq. | D3q> rq rq. | D3q> rq rq. | D3q> rq rq. | D3q> rq rq. | mp D3q> A2q> D3q.> | mf D3q> D3q> rq. |
+  strum:   | mp A3+C4q> rq rq. | A3+C4q> rq rq. | A3+C4q> rq rq. | A3+C4q> rq rq. | B3+D4q> rq rq. | C4+E4q> rq rq. | [e: . A3+C4 . A3+C4 . A3+C4 .] | mf A3+C4q> A3+C4q> rq. |
+  wood:    | R*3 | mf rq xe xe re xe xe | R*4 |
+  tamb:    | R*6 | mp < xe oe xe oe xe oe oe | mf xq xq rq. |
+
+section table bars 8 phrases 4+4 "on the table now"
+  lead fiddle
+  tempo 300
+  pulse 4+4+6
+  peak 5:5
+  chords | G | D/F# | G7/F | C/E | Am7 | G/B | D7 | G |
+  fiddle:  | mf < hook' | (B5q~ A5q) D5q.> | G5e B5e D6q> D6e E6e F6e! | (E6q C6q) G5q.> | f hook+1' | (D6q B5q) G5e A5e B5e | C6q> A5q> F#5q.> | (B5e A5e) G5q> G5q> re |
+  clar:    | mp (D4h C4q.) | D4q> D4q> F#4q> re , | (D4h F4q.!) | E4q> C4q> G4q> re , | (E4h G4q.) | D4q> B3q> G4q> re , | (F#4q D4q) C4q.> | rq B3q> B3q> re |
+  mar:     | mf [e: G4> D5 B4 D5 G4> D5 B4] | [e: F#4> D5 A4 D5 F#4> D5 A4] | [e: G4> D5 B4 D5 G4> D5 B4] | [e: G4> E5 C5 E5 G4> E5 C5] | [e: A4> E5 C5 E5 A4> E5 C5] | [e: B4> G5 D5 G5 B4> G5 D5] | [e: A4> D5 C5 D5 A4> D5 C5] | G4e D5e G4q> G4q> re |
+  strum:   rest
+  wood:    rest
+  low:     | f G2q> rq D3q. | F#2q> rq D3q. | F2q>! rq D3q. | E2q> rq C3q. | A2q> rq E3q. | B2q> rq G3q. | D3q> rq A2q. | G2q> D3q> G2q> re |
+  tamb:    | mf xe re oe oe xe re oe | xe re oe oe xe re oe | xe re oe oe xe re oe | xe re oe oe xe re oe | xe re oe oe xe re oe | xe re oe oe xe re oe | xe re oe oe xe re oe | rq xq xq> re |
+
+section jumps2 bars 8 phrases 4+4 "the hole again, on tiptoe; this time they all know who lives there"
+  lead mar
+  pulse 4+4+6
+  chords | C | G/B | Am7 | G | C | G/B | D7 | G |
+  others rest
+  mar:     | mp E5q> G5q> E5e D5e C5e | D5e E5e D5e B4e G4q.> | C5q> E5q> C5e B4e A4e | hook | E5q> G5q> E5e D5e C5e | D5e E5e G5e E5e D5q.> | A4e B4e C5q> B4e A4e F#4e | G4q> rq rq. |
+  clar:    | R*1 | rq rq mp B3q.> | C4q> E4q> C4q> re , | rq rq B3q.> | R*4 |
+  fiddle:  | pizz p rq C5q> rq. | rq B4q> rq. | rq C5q> rq. | rq B4q> rq. | rq C5q> rq. | rq B4q> rq. | rq A4q> rq. | arco rq rq mp < D5e E5e F#5e |
+  low:     | p C3q> rq rq. | B2q> rq rq. | A2q> rq rq. | G2q> rq rq. | C3q> rq rq. | B2q> rq rq. | D3q> rq A2q. | G2q> rq rq. |
+  tamb:    | R*4 | pp oq oq oq. | oq oq oq. | oq oq oq. | R*1 |
+  wood:    | R*7 | mp xe xe rq rq. |
+
+section door bars 8 phrases 6+2 "out of breath; and the step that was missing"
+  lead fiddle mar
+  pulse 4+4+6
+  chords | G | D/F# | G7/F | C/E | Am7 | D7 | G | G |
+  fiddle:  | f hook' | (B5q~ A5q) D5q.> | R*2 | hook+1' | C6q> A5q> F#5q.> | mf (B4e A4e) G4q> G4q> re | R*1 |
+  clar:    | f D4q> G4q> D4q.> | D4q> F#4q> D4q> re , | D4q> B3q> F4q.!> | E4q> C4q> G4q> re , | E4q> C4q> G4q.> | F#4q> D4q> C4q> re | rq mf B3q> B3q> re | R*1 |
+  low:     | mf G2q> rq D3q. | F#2q> rq D3q. | F2q>! rq D3q. | E2q> rq C3q. | A2q> rq E3q. | D3q> rq A2q. | G2q> D3q> G2q> re | R*1 |
+  strum:   | mf [e: . B3+D4 . B3+D4 . B3+D4 .] | [e: . A3+D4 . A3+D4 . A3+D4 .] | [e: . B3+D4 . B3+D4 . B3+D4 .] | [e: . C4+E4 . C4+E4 . C4+E4 .] | [e: . C4+E4 . C4+E4 . C4+E4 .] | [e: . A3+C4 . A3+C4 . A3+C4 .] | re B3+D4e re B3+D4e re rq | R*1 |
+  mar:     | mf [e: G4> D5 B4 D5 G4> D5 B4] | [e: F#4> D5 A4 D5 F#4> D5 A4] | f G4e B4e D5q> D5e E5e F5e! | (E5q C5q) G4q.> | mf [e: A4> E5 C5 E5 A4> E5 C5] | [e: A4> D5 C5 D5 A4> D5 C5] | R*1 | mp (B4e A4e) G4q> G4q> re |
+  tamb:    | mp xe re oe oe xe re oe | xe re oe oe xe re oe | xe re oe oe xe re oe | xe re oe oe xe re oe | xe re oe oe xe re oe | xe re oe oe xe re oe | rq xq xq> re | R*1 |
+  wood:    | R*8 |
+
+section step bars 1 "there it is"
+  metre 8/8
+  pulse 4+4+4+4
+  chords | G |
+  others rest
+  fiddle:  | pizz mp B4q> rq rq rq |
+  low:     | mp G2q> rq rq rq |
+  mar:     | mp G3q> rq rq rq |
+  wood:    | rq rq rq re mp xe |
